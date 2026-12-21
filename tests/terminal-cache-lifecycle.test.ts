@@ -15,9 +15,7 @@ function fixture() {
     meshPageFinal: false, meshStopped: false, meshPageSuspended: false, meshPageCache: null,
     meshCacheFocusRevision: 0, meshPageEpoch: 0, meshContext: {}, panes: [] as any[], document: {activeElement: null},
     renameReceipts: new Map(), renameStates: new Map(), clearTimeout: (timer: unknown) => clearedTimers.push(timer),
-    forgeGithubTarget: null, forgeGithubToken: {value: ''}, forgeGithubForm: {hidden: true},
-    forgeCredentialsRead: null, forgeCredentialsBody: {replaceChildren() {}},
-    forgeCredentialsDialog: {open: false, append() {}, close() {this.open = false;}},
+    forgeConfiguration: null, $: () => ({open: false, close() {}}),
     disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {}, syncPins: async () => {},
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
@@ -29,7 +27,7 @@ function fixture() {
     startInventory: async () => {}});
   const clearRenameReceipts = /\nfunction clearRenameReceipts\(\) \{\n[\s\S]*?\n\}\n/.exec(source);
   assert.ok(clearRenameReceipts, 'clearRenameReceipts() found in static/app.js');
-  const credentialCleanup = source.slice(source.indexOf('function clearForgeGithubForm()'), source.indexOf('$("#forge-watch-credentials-close").addEventListener'));
+  const credentialCleanup = source.slice(source.indexOf('function closeForgeCredentials()'), source.indexOf('function configTranslate'));
   vm.runInContext(clearRenameReceipts[0] + credentialCleanup + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
   function pane(id: string, created: number | null) {
     const p = {id, conn: {name: id, created} as any, actionView: 0, actionDisposed: false,
@@ -62,18 +60,15 @@ test('suspension closes account and Flow controllers; resumption restarts them o
   assert.equal(calls.length, 5);
 });
 
-test('suspension closes forge credential renewal and clears the token', () => {
+test('suspension closes the forge controller and its configuration dialog', () => {
   const {context} = fixture();
-  const read = new AbortController();
-  context.forgeCredentialsRead = read;
-  context.forgeCredentialsDialog.open = true;
-  context.forgeGithubForm.hidden = false;
-  context.forgeGithubToken.value = 'fixture-draft';
+  let closed = 0;
+  const dialog = {open: true, close() {this.open = false;}};
+  context.forgeConfiguration = {close() {closed++; return true;}};
+  context.$ = () => dialog;
   context.suspendLocalPage();
-  assert.equal(context.forgeCredentialsDialog.open, false);
-  assert.equal(context.forgeGithubForm.hidden, true);
-  assert.equal(context.forgeGithubToken.value, '');
-  assert.equal(read.signal.aborted, true);
+  assert.equal(closed, 1);
+  assert.equal(dialog.open, false);
 });
 
 test('suspension clears pending rename receipts and their timers', () => {

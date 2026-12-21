@@ -1703,14 +1703,27 @@ body.accounting #btn-new { display: none !important; }
 .public-runner-pairing button { margin: 0.5rem 0.5rem 0 0; }
 .public-runner-pin { overflow-wrap: anywhere; font-family: monospace; }
 
-#btn-forge-watch-credentials { align-self: flex-start; margin-bottom: 12px; }
-#dlg-forge-watch-credentials { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box; overflow: auto; }
-.forge-credential { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.forge-credential h3 { margin: 0 0 8px; font-size: 15px; }
-.forge-credential p { margin: 8px 0; }
-.forge-credential p:empty, #forge-watch-credentials-status:empty { margin: 0; }
-#forge-watch-github-form:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
-#forge-watch-github-token { width: min(100%, 320px); box-sizing: border-box; }
+/* Configuration / Forges: host grouping and one transient credential editor. */
+.forge-config { min-width: 0; overflow-wrap: anywhere; }
+.forge-config-heading, .forge-config-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.forge-config-heading { justify-content: space-between; }
+.forge-config h4, .forge-config h5 { margin: 0; }
+.forge-host, .forge-project { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.forge-host:first-child, .forge-project:first-child { border-top: 0; }
+.forge-host > h5 { font-size: 15px; }
+.forge-credential { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.forge-credential h5, .forge-project h5 { font-size: 14px; }
+.forge-config p { margin: 0; }
+.forge-config p:empty { display: none; }
+.forge-config .btn, .forge-config select, .forge-config input:not([type="checkbox"]) { min-height: 44px; max-width: 100%; box-sizing: border-box; }
+.forge-config-field { display: grid; gap: 6px; min-width: 0; width: 100%; }
+.forge-config-field[hidden] { display: none; }
+.forge-config-field select { width: 100%; }
+.forge-config .forge-policy { display: flex; align-items: center; flex-direction: row-reverse; justify-content: flex-end; gap: 10px; min-height: 44px; }
+.forge-policy input { width: 20px; height: 20px; flex: none; }
+.forge-credential-form:not([hidden]) { display: grid; gap: 12px; justify-items: start; width: 100%; margin-top: 10px; }
+.forge-credential-guide { display: grid; gap: 8px; justify-items: start; }
+.forge-expiry-warning { color: var(--wait); font-weight: 600; }
 #session-request-fields { max-height: 45dvh; overflow: auto; }
 #session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 

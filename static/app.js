@@ -7507,220 +7507,34 @@ function pollLocalClients(now = false) {
 setInterval(() => { if (localClientsPanel.isOpen) pollLocalClients(true); }, 1000);
 $("#btn-local-clients").addEventListener("click", () => localClientsPanel.open());
 
-const forgeCredentialsPath = "/api/forge-watch/credentials";
-const forgeCredentialsDialog = $("#dlg-forge-watch-credentials");
-const forgeCredentialsEntry = $("#btn-forge-watch-credentials");
-const forgeCredentialsBody = $("#forge-watch-credentials-body");
-const forgeCredentialsStatus = $("#forge-watch-credentials-status");
-const forgeGithubForm = $("#forge-watch-github-form");
-const forgeGithubToken = $("#forge-watch-github-token");
-const forgeCredentialResults = new Map();
-const forgeRejectedCredentialRevisions = new Map();
-const forgeCredentialsNeedingRecovery = new Map();
-let forgeCredentialsView = 0;
-const forgeRenewErrors = new Map([
-  ["invalid_fields", "forgeRenew.invalid"],
-  ["not_found", "forgeRenew.changed"],
-  ["credential_changed", "forgeRenew.changed"],
-  ["renewal_busy", "forgeRenew.busy"],
-  ["github_identity_unverified", "forgeRenew.githubIdentity"],
-  ["github_token_rejected", "forgeRenew.githubRejected"],
-  ["github_account_mismatch", "forgeRenew.githubMismatch"],
-  ["gitlab_shared_credential", "forgeRenew.gitlabShared"],
-  ["gitlab_rotation_rejected", "forgeRenew.gitlabRejected"],
-  ["gitlab_rotation_unknown", "forgeRenew.gitlabRecovery"],
-  ["gitlab_recovery_required", "forgeRenew.gitlabRecovery"],
-  ["gitlab_marker_cleanup_required", "forgeRenew.gitlabMarkerCleanup"],
-  ["credential_write_failed", "forgeRenew.writeFailed"],
-]);
-let forgeCredentialsRead = null, forgeRenewalPending = null, forgeGithubTarget = null;
 const forgeCredentialsAllowed = () => localMeshEffectsAllowed() && !meshPageFinal && meshContext.transport === localTransport;
-const forgeCredentialKey = ({host, account}) => JSON.stringify([host, account]);
-
-function clearForgeGithubForm() {
-  const target = forgeGithubTarget;
-  forgeGithubTarget = null;
-  forgeGithubToken.value = "";
-  forgeGithubForm.hidden = true;
-  forgeCredentialsDialog.append(forgeGithubForm);
-  target?.button.setAttribute("aria-expanded", "false");
-  return target;
-}
+/** @type {import("./forge-config.ts").ForgeConfigPanel | null} */
+let forgeConfiguration = null;
 function closeForgeCredentials() {
-  clearForgeGithubForm();
-  forgeCredentialsRead?.abort();
-  forgeCredentialsBody.replaceChildren();
-  if (forgeCredentialsDialog.open) forgeCredentialsDialog.close();
+  const active = forgeConfiguration?.close();
+  if (active && $("#dlg-config").open) $("#dlg-config").close();
 }
-$("#forge-watch-credentials-close").addEventListener("click", closeForgeCredentials);
-forgeCredentialsDialog.addEventListener("cancel", closeForgeCredentials);
-forgeCredentialsDialog.addEventListener("close", () => { if (!forgeCredentialsDialog.open) closeForgeCredentials(); });
-$("#forge-watch-github-cancel").addEventListener("click", () => clearForgeGithubForm()?.button.focus());
-forgeGithubForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!forgeGithubTarget || !forgeCredentialsDialog.open || !forgeCredentialsAllowed() || forgeRenewalPending) return;
-  const token = forgeGithubToken.value.trim();
-  if (!token) { forgeGithubToken.value = ""; forgeGithubToken.focus(); return; }
-  const {credential} = clearForgeGithubForm();
-  void renewForgeCredential(credential, JSON.stringify({...credential, token}));
-});
-
-function renderForgeCredential(credential) {
-  const {host, account} = credential;
-  const github = host === "github.com";
-  const key = forgeCredentialKey(credential);
-  const title = document.createElement("h3");
-  const accountLabel = account === undefined ? t("forgeRenew.default") : t("forgeRenew.account", {account});
-  title.textContent = `${host} · ${accountLabel}`;
-  const row = document.createElement("section");
-  row.className = "forge-credential";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn";
-  button.dataset.forgeCredentialAction = key;
-  button.dataset.forgeCredentialRevision = credential.revision;
-  button.textContent = t(github ? "forgeRenew.githubReplace" : "forgeRenew.gitlabRotate");
-  button.setAttribute("aria-label", `${button.textContent} · ${title.textContent}`);
-  row.append(title);
-  if (github) {
-    button.setAttribute("aria-controls", forgeGithubForm.id);
-    button.setAttribute("aria-expanded", "false");
-  } else {
-    const warning = document.createElement("p");
-    warning.id = `forge-rotate-warning-${forgeCredentialsBody.childElementCount}`;
-    warning.className = "mute";
-    warning.textContent = t("forgeRenew.gitlabWarning");
-    button.setAttribute("aria-describedby", warning.id);
-    row.append(warning);
+/** @type {import("./config-panel.ts").ConfigTranslate} */
+function configTranslate(key, params) {
+  if (MeshI18n.loaded) {
+    const translated = t(key, params);
+    if (translated !== key) return translated;
   }
-  const status = document.createElement("p");
-  status.setAttribute("role", "status");
-  status.dataset.forgeCredentialStatus = key;
-  button.addEventListener("click", () => {
-    if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed() || button.disabled || forgeRenewalPending) return;
-    const previous = clearForgeGithubForm();
-    if (!github) { void renewForgeCredential(credential, JSON.stringify(credential)); return; }
-    if (previous?.button === button) return;
-    forgeGithubTarget = {credential, button};
-    row.append(forgeGithubForm);
-    button.setAttribute("aria-expanded", "true");
-    forgeGithubForm.hidden = false;
-    forgeGithubForm.querySelector("a").focus();
-  });
-  row.append(button, status);
-  forgeCredentialsBody.append(row);
+  const fallback = window.MeshConfigFallback?.[key];
+  if (typeof fallback !== "string") return key;
+  return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
+    params && Object.hasOwn(params, name) ? String(params[name]) : match);
 }
-function showForgeCredentialResults() {
-  for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
-    const key = button.dataset.forgeCredentialAction;
-    const rejection = forgeRejectedCredentialRevisions.get(key);
-    const rejected = rejection?.revision === button.dataset.forgeCredentialRevision;
-    const recovery = forgeCredentialsNeedingRecovery.get(key);
-    button.disabled = forgeRenewalPending !== null || recovery !== undefined || rejected;
-    const status = button.parentElement.querySelector("[data-forge-credential-status]");
-    const result = forgeRenewalPending === key ? "forgeRenew.saving"
-      : recovery ?? (rejected ? rejection.result : forgeCredentialResults.get(key));
-    const message = result ? t(result) : "";
-    if (status.textContent !== message) status.textContent = message;
-  }
-}
-async function loadForgeCredentials(renewed = false) {
-  const read = new AbortController();
-  forgeCredentialsRead?.abort();
-  forgeCredentialsRead = read;
-  const current = () => !read.signal.aborted && forgeCredentialsDialog.open && forgeCredentialsAllowed();
-  clearForgeGithubForm();
-  forgeCredentialsBody.replaceChildren();
-  forgeCredentialResults.clear();
-  forgeCredentialsStatus.textContent = t("forgeRenew.loading");
-  try {
-    const response = await requestLocal(forgeCredentialsPath, {
-      mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store", signal: read.signal,
-    });
-    const data = response.ok ? await response.json() : null;
-    if (!current()) return;
-    if (response.status !== 404 && !Array.isArray(data?.credentials)) throw new Error("forge-credentials");
-    const seen = new Set();
-    for (const item of data?.credentials || []) {
-      if (!item || (item.host !== "github.com" && item.host !== "gitlab.com")
-          || (item.account !== undefined && (typeof item.account !== "string" || item.account === ""))
-          || typeof item.revision !== "string" || item.revision === "") continue;
-      const credential = {host: item.host, ...(item.account !== undefined ? {account: item.account} : {}), revision: item.revision};
-      const key = forgeCredentialKey(credential);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const rejection = forgeRejectedCredentialRevisions.get(key);
-      if (rejection && rejection.revision !== credential.revision) forgeRejectedCredentialRevisions.delete(key);
-      renderForgeCredential(credential);
-    }
-    forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
-    showForgeCredentialResults();
-  } catch {
-    if (current()) {
-      const failure = t("forgeRenew.loadFailed");
-      forgeCredentialsStatus.textContent = renewed ? `${t("forgeRenew.saved")} ${failure}` : failure;
-    }
-  } finally {
-    if (forgeCredentialsRead === read) forgeCredentialsRead = null;
-  }
-}
-async function renewForgeCredential(credential, body) {
-  const view = forgeCredentialsView;
-  const key = forgeCredentialKey(credential);
-  forgeRenewalPending = key;
-  forgeCredentialsStatus.textContent = "";
-  showForgeCredentialResults();
-  const gitlab = credential.host === "gitlab.com";
-  const fallback = gitlab ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
-  let result = fallback;
-  try {
-    const request = requestLocal(`${forgeCredentialsPath}/renew`, {
-      method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
-      headers: {"Content-Type": "application/json"}, body,
-    });
-    body = null;
-    const response = await request;
-    const data = await response.json();
-    const error = data?.error;
-    if (response.ok && data?.ok === true) result = "forgeRenew.saved";
-    else if (error === "credential_durability_unknown") {
-      result = gitlab ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
-    } else if (typeof error === "string" && !error.startsWith(gitlab ? "github_" : "gitlab_")) {
-      result = forgeRenewErrors.get(error) ?? fallback;
-    }
-  } catch { /* The response might have been lost after the forge rotated the token. */ }
-  const rejected = result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
-  if (rejected) forgeRejectedCredentialRevisions.set(key, {revision: credential.revision, result});
-  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability"
-      || result === "forgeRenew.gitlabMarkerCleanup") {
-    forgeCredentialsNeedingRecovery.set(key, result);
-  }
-  forgeRenewalPending = null;
-  if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
-  if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
-  else {
-    if (!rejected && view === forgeCredentialsView) forgeCredentialResults.set(key, result);
-    showForgeCredentialResults();
-  }
-}
-forgeCredentialsEntry.addEventListener("click", () => {
-  if (!forgeCredentialsAllowed() || !$("#dlg-config").open || forgeCredentialsDialog.open) return;
-  forgeCredentialsView++;
-  forgeCredentialsDialog.showModal();
-  void loadForgeCredentials();
-});
 
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
-  t: (key, params) => {
-    if (MeshI18n.loaded) {
-      const translated = t(key, params);
-      if (translated !== key) return translated;
-    }
-    const fallback = window.MeshConfigFallback?.[key];
-    if (typeof fallback !== "string") return key;
-    return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
-      params && Object.hasOwn(params, name) ? String(params[name]) : match);
+  t: configTranslate,
+  forges: () => {
+    if (!forgeCredentialsAllowed()) return null;
+    forgeConfiguration ||= new MeshPaneActions.ForgeConfigPanel(document, {
+      t: configTranslate, allowed: forgeCredentialsAllowed, request: requestLocal,
+    });
+    return forgeConfiguration.section(configTranslate);
   },
   load: async () => {
     try {
@@ -7769,7 +7583,9 @@ const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config")
 });
 function sizeTakeoverMode() { return MeshPaneActions.sizeTakeoverMode(store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto")); }
 let configOpenAttempt = 0;
+$("#dlg-config").addEventListener("cancel", () => forgeConfiguration?.close());
 $("#dlg-config [data-close-dialog]").addEventListener("click", () => {
+  forgeConfiguration?.close();
   if (!MeshI18n.loaded) $("#dlg-config").close();
 });
 $("#btn-config").addEventListener("click", async () => {
@@ -7782,7 +7598,6 @@ $("#btn-config").addEventListener("click", async () => {
   clearTimeout(timer);
   if (attempt !== configOpenAttempt) return;
   if (!ready) flash($("#config-translation-unavailable").textContent, 8000);
-  forgeCredentialsEntry.hidden = !forgeCredentialsAllowed();
   configPanel.open();
 });
 

@@ -211,8 +211,8 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await page.evaluate(() => refresh());
       await envelope.click();
       await note.waitFor();
-      assert.equal(await note.innerText(), 'This server can approve forge watch requests automatically for configured hosts. '
-        + 'Requests using a named account and requests to resume a stopped watch still require approval.');
+      assert.equal(await note.innerText(), 'New forge watch requests may be approved automatically according to the account policy. '
+        + 'Resuming a stopped watch requires approval.');
       await page.keyboard.press('Escape');
     } finally {
       try { await browser?.close(); } finally { await fixture.close(); }
