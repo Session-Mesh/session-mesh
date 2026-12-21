@@ -252,6 +252,13 @@ let local_database_switch () =
       getenv = (fun k -> List.assoc_opt k vars);
     }
   in
+  Alcotest.(check bool) "zero still disables" false
+    (History_db_local.enabled (config [ ("MESH_HISTORY_DB_DISABLE", "0") ]));
+  List.iter (fun (raw, expected) ->
+      let getenv = (config [ ("MESH_HISTORY_CMD", raw) ]).getenv in
+      Alcotest.(check (option string)) "untrimmed override" expected
+        (History_db_process.command ~getenv))
+    [ ("", None); (" ", Some " "); ("helper", Some "helper") ];
   Alcotest.(check bool) "default" true (History_db_local.enabled (config []));
   Alcotest.(check bool)
     "disabled" false

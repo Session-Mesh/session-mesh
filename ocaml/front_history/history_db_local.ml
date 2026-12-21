@@ -10,18 +10,15 @@ type config = { database : string; getenv : string -> string option }
 let database_of_cache_file cache_file =
   Filename.concat (Filename.dirname cache_file) "history.sqlite"
 
-let non_empty = function Some "" | None -> None | Some v -> Some v
-
 let executable path =
   match Unix.access path [ Unix.X_OK ] with
   | () -> true
   | exception Unix.Unix_error _ -> false
 
 let enabled c =
-  match non_empty (c.getenv "MESH_HISTORY_DB_DISABLE") with
-  | Some _ -> false
-  | None -> (
-      match non_empty (c.getenv "MESH_HISTORY_CMD") with
+  if Mesh_environment.read ~getenv:c.getenv Mesh_environment.history_disabled then false
+  else (
+      match Mesh_environment.read ~getenv:c.getenv Mesh_environment.history_command with
       | Some command -> executable command
       | None -> true)
 

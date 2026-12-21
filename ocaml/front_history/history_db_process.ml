@@ -6,7 +6,7 @@
 (******************************************************************************)
 
 let command ~getenv =
-  match getenv "MESH_HISTORY_CMD" with Some "" | None -> None | Some c -> Some c
+  Mesh_environment.read ~getenv Mesh_environment.history_command
 
 let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> ()
 
@@ -45,7 +45,7 @@ struct
       List.filter
         (fun kv ->
           not (String.length kv >= 16 && String.sub kv 0 16 = "MESH_HISTORY_DB="))
-        (Array.to_list (Unix.environment ()))
+        (Array.to_list (Mesh_environment.snapshot ()))
     in
     Array.of_list (own @ [ "MESH_HISTORY_DB=" ^ C.config.database ])
 

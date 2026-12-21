@@ -1,5 +1,6 @@
 (library
  (name mesh_environment)
+ (libraries unix)
  (modules mesh_environment))
 
 (executable
