@@ -13,6 +13,8 @@ type backend = {
   wake : Mail_wake.t option;
   credential : account:Mesh_forge_watch_api.account option -> string -> bool;
   credentials : Forge_watch_credentials.backend;
+  settings : Forge_watch_settings.t;
+  expiry : Forge_watch_expiry.t;
   auto_approve : string -> bool;
   auto_approve_on : bool;
   live : Mesh_mail_ids.Identity.t -> bool;
@@ -77,6 +79,15 @@ let watch b ~recipient ~binding =
       | Ok () -> Ok watch
       | Error e -> Error (Watch.Storage e))
 
+let auto_follow b ~account host =
+  match account with
+  | None -> Option.value ~default:(b.auto_approve host)
+      (Forge_watch_settings.policy b.settings
+         ~account:{ Forge_watch_settings.host = host; alias = None })
+  | Some alias -> Option.value ~default:false
+      (Forge_watch_settings.policy b.settings
+         ~account:{ Forge_watch_settings.host = host; alias = Some (Api.account_name alias) })
+
 (* Validate and canonicalize, check that the host has a credential file (not
    read here), then the pair's row: nothing reaches the forge before a grant. *)
 let register b ~recipient ~account text =
@@ -89,7 +100,7 @@ let register b ~recipient ~account text =
       match
         mutate b (fun () ->
             Store.request b.store ~recipient ~binding
-              ~auto:(account = None && b.auto_approve request.host) ~now:(b.now ()))
+              ~auto:(auto_follow b ~account request.host) ~now:(b.now ()))
       with
       | Error e -> storage_error e
       | Ok (Store.Awaiting_owner grant) ->
@@ -322,6 +333,125 @@ let credentials b _owner (ctx : Route_handler.context) =
   in
   Json_api.respond response
 
+let supported_host = function "github.com" | "gitlab.com" -> true | _ -> false
+
+let credential_account_json = function
+  | None -> `Null
+  | Some account -> `String (Api.account_name account)
+
+let account_of_json = function
+  | `Null -> Some None
+  | `String alias -> Option.map Option.some (Api.account alias)
+  | _ -> None
+
+let has_account b host account =
+  List.exists (fun (row : Forge_watch_credentials.selection) ->
+      Forge_watch_credentials.host_name row.host = host && row.account = account)
+    (b.credentials.list ())
+
+let host_of_repository = function
+  | `String text when String.length text <= 4096 ->
+      (try
+         let uri = Uri.of_string text in
+         match Uri.scheme uri, Uri.host uri with
+         | Some scheme, Some host
+           when String.lowercase_ascii scheme = "https" && String.lowercase_ascii host = host
+                && Uri.userinfo uri = None && Uri.port uri = None
+                && Uri.verbatim_query uri = None && Uri.fragment uri = None
+                && Uri.path uri <> "" && not (String.contains text '?') && not (String.contains text '#')
+                && supported_host host -> Some host
+         | _ -> None
+       with Invalid_argument _ -> None)
+  | _ -> None
+
+let project_detail b id =
+  let response = b.identity.host (`Assoc [ ("op", `String "project_read");
+      ("version", `Int 1); ("project_id", `String id) ]) in
+  match response with
+  | Host_request.Reply (`Assoc fields) ->
+      (match List.assoc_opt "status" fields, List.assoc_opt "project" fields with
+      | Some (`String "ok"), Some (`Assoc project) ->
+          (match List.assoc_opt "id" project with
+          | Some (`String project_id) when project_id = id ->
+              (match List.assoc_opt "repository" project with
+              | Some (`Assoc repository) -> Option.bind (List.assoc_opt "url" repository) host_of_repository
+              | _ -> None)
+          | _ -> None)
+      | _ -> None)
+  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
+  | Host_request.Unreachable -> None
+
+let project_ids b =
+  match b.identity.host (`Assoc [ ("op", `String "project_list"); ("version", `Int 1) ]) with
+  | Host_request.Reply (`Assoc fields) ->
+      (match List.assoc_opt "status" fields, List.assoc_opt "projects" fields with
+      | Some (`String ("ok" | "uninitialized")), Some (`List projects) ->
+          List.filter_map (function
+              | `Assoc row ->
+                  (match List.assoc_opt "id" row, List.assoc_opt "title" row with
+                  | Some (`String id), Some (`String title)
+                    when String.length id <= 80 && String.length title <= 240 -> Some (id, title)
+                  | _ -> None)
+              | _ -> None) projects
+      | _ -> [])
+  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
+  | Host_request.Unreachable -> []
+
+let configuration b _owner (ctx : Route_handler.context) =
+  let account_json (row : Forge_watch_credentials.selection) =
+    let account = { Forge_watch_settings.host = Forge_watch_credentials.host_name row.host;
+                    alias = Option.map Api.account_name row.account } in
+    let automatic = Option.value ~default:(b.auto_approve account.host)
+        (Forge_watch_settings.policy b.settings ~account) in
+    let gitlab = if row.host <> Forge_watch_credentials.Gitlab then `Null else
+      match b.credentials.inspect_gitlab ~account:row.account ~revision:row.revision with
+      | None -> `Assoc [ ("available", `Bool false) ]
+      | Some metadata ->
+          let due = match metadata.expires_at with
+            | None -> None
+            | Some date -> Forge_watch_expiry.warnings b.expiry ~now:(b.now ())
+                ~account:{ Forge_watch_expiry.host = account.host; alias = account.alias }
+                ~expiry_date:date |> (function item :: _ -> Some item | [] -> None) in
+          `Assoc [ ("available", `Bool true); ("active", `Bool metadata.active);
+            ("expiresAt", Option.fold ~none:`Null ~some:(fun date -> `String date) metadata.expires_at);
+            ("scopes", `List (List.map (fun scope -> `String scope) metadata.scopes));
+            ("selfRotate", `Bool metadata.self_rotate);
+            ("dueReminder", Option.fold ~none:`Null ~some:(fun item ->
+              `String (Forge_watch_expiry.threshold_name item.Forge_watch_expiry.threshold)) due) ]
+    in
+    `Assoc ([ ("host", `String account.host); ("account", credential_account_json row.account);
+              ("revision", `String row.revision); ("automaticWatch", `Bool automatic);
+              ("gitlab", gitlab) ])
+  in
+  let default_json = match Forge_watch_settings.defaults b.settings with
+    | None -> []
+    | Some rows -> List.map (fun (host, account) ->
+        `Assoc [ ("host", `String host); ("account", Option.fold ~none:`Null
+          ~some:(fun account -> Option.fold ~none:`Null ~some:(fun a -> `String a)
+            account.Forge_watch_settings.alias) account) ]) rows
+  in
+  let projects = project_ids b |> List.filter_map (fun (id, title) ->
+      match project_detail b id with
+      | None -> None
+      | Some host ->
+          let selected = Forge_watch_settings.project b.settings ~project_id:id ~host in
+          Some (`Assoc [ ("id", `String id); ("title", `String title); ("host", `String host);
+            ("selection", (match selected with
+              | Some Forge_watch_settings.Inherit | None -> `Assoc [ ("mode", `String "inherit") ]
+              | Some (Forge_watch_settings.Explicit account) ->
+                  `Assoc [ ("mode", `String "account"); ("account", Option.fold ~none:`Null
+                    ~some:(fun alias -> `String alias) account.alias) ])) ]) )
+  in
+  let response =
+    if not (Py_request.query_empty (Py_request.query ctx.request)) then error 400 "invalid_fields"
+    else reply_json 200 (`Assoc [
+      ("accounts", `List (List.map account_json (b.credentials.list ())));
+      ("defaults", `List default_json);
+      ("projects", `List projects);
+    ])
+  in
+  Json_api.respond response
+
 let renew_credential b owner ctx =
   let request = Auth.view owner in
   let decode ~max_bytes text =
@@ -373,6 +503,135 @@ let renew_credential b owner ctx =
       | Request_view.Absent | Request_view.Many | Request_view.One _ ->
           Json_api.respond (error 415 "invalid_fields"))
 
+let owner_json_post owner ctx ~cap run =
+  let request = Auth.view owner in
+  let media_type value =
+    let media = match String.index_opt value ';' with
+      | None -> value | Some stop -> String.sub value 0 stop in
+    String.lowercase_ascii (String.trim media) = "application/json"
+  in
+  match Request_view.header request "origin" with
+  | Request_view.Absent | Request_view.Many | Request_view.One "" ->
+      Json_api.respond (error 403 "denied")
+  | Request_view.One _ ->
+      (match Request_view.header request "content-type" with
+      | Request_view.One content_type when media_type content_type ->
+          let decode ~max_bytes text =
+            match Mesh_jsonl_value.decode_no_duplicates
+              { max_bytes; max_depth = 8; invalid_utf8 = Reject } text with
+            | Ok (`Assoc fields) -> Ok fields
+            | Ok _ | Error _ -> Error `Invalid
+          in
+          with_object ~cap ~decode ctx run
+      | Request_view.Absent | Request_view.Many | Request_view.One _ ->
+          Json_api.respond (error 415 "invalid_fields"))
+
+let set_default b owner ctx =
+  owner_json_post owner ctx ~cap:4096 (fun fields ->
+      match List.sort compare fields with
+      | [ ("account", account); ("host", `String host) ] when supported_host host ->
+          (match account_of_json account with
+          | Some selected when Option.fold ~none:true ~some:(fun a -> has_account b host (Some a)) selected ->
+              let selected = Option.map (fun a -> { Forge_watch_settings.host; alias = Some (Api.account_name a) }) selected in
+              (match Forge_watch_settings.set_default b.settings ~host ~account:selected with
+              | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
+              | Error `Unavailable -> error 503 "unavailable")
+          | _ -> error 409 "account_unavailable")
+      | _ -> error 400 "invalid_fields")
+
+let add_account b owner ctx =
+  owner_json_post owner ctx ~cap:8192 (fun fields ->
+      match List.sort compare fields with
+      | [ ("account", account); ("host", `String host); ("token", `String token) ]
+        when supported_host host ->
+          (match account_of_json account with
+          | None -> error 400 "invalid_fields"
+          | Some account ->
+              (match b.credentials.add ~host ~account ~token with
+              | Error fault ->
+                  let status, code = Forge_watch_credentials.response_error fault in error status code
+              | Ok () ->
+                  let row = List.find_opt (fun (item : Forge_watch_credentials.selection) ->
+                      Forge_watch_credentials.host_name item.host = host && item.account = account)
+                      (b.credentials.list ()) in
+                  (match row with
+                  | Some item -> ok [ ("host", `String host);
+                      ("account", credential_account_json item.account); ("revision", `String item.revision) ]
+                  | None -> error 503 "credential_unavailable")))
+      | _ -> error 400 "invalid_fields")
+
+let replace_credential b owner ctx =
+  owner_json_post owner ctx ~cap:8192 (fun fields ->
+      let account, fields = match List.sort compare fields with
+        | ("account", value) :: rest -> (Some value, rest)
+        | fields -> (Some `Null, fields) in
+      match account, fields with
+      | Some account, [ ("host", `String host); ("revision", `String revision); ("token", `String token) ]
+        when supported_host host && hex64 revision ->
+          (match account_of_json account with
+          | None -> error 400 "invalid_fields"
+          | Some account ->
+              let result = if host = "github.com" then
+                  if not (Forge_watch_credentials.github_pat token) then Error Forge_watch_credentials.Github_token_rejected
+                  else b.credentials.renew ~account ~revision (Forge_watch_credentials.Replace_github token)
+                else b.credentials.replace_gitlab ~account ~revision ~token in
+              (match result with
+              | Ok () -> ok []
+              | Error fault ->
+                  let status, code = Forge_watch_credentials.response_error fault in error status code))
+      | _ -> error 400 "invalid_fields")
+
+let set_policy b owner ctx =
+  owner_json_post owner ctx ~cap:4096 (fun fields ->
+      match List.sort compare fields with
+      | [ ("account", account); ("automatic", `Bool automatic); ("host", `String host) ]
+        when supported_host host ->
+          (match account_of_json account with
+          | Some selected when has_account b host selected ->
+              let account = { Forge_watch_settings.host;
+                alias = Option.map Api.account_name selected } in
+              (match Forge_watch_settings.set_policy b.settings ~account ~automatic with
+              | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
+              | Error `Unavailable -> error 503 "unavailable")
+          | _ -> error 409 "account_unavailable")
+      | _ -> error 400 "invalid_fields")
+
+let[@warning "-4"] set_project_account b owner ctx =
+  owner_json_post owner ctx ~cap:8192 (fun fields ->
+      match List.sort compare fields with
+      | [ ("host", `String host); ("project_id", `String project_id);
+          ("selection", `Assoc selection) ]
+        when supported_host host ->
+          let mode = List.assoc_opt "mode" selection in
+          let selected = match mode, List.assoc_opt "account" selection,
+              List.sort compare (List.map fst selection) with
+            | Some (`String "inherit"), None, [ "mode" ] -> Some Forge_watch_settings.Inherit
+            | Some (`String "account"), Some value, [ "account"; "mode" ] ->
+                Option.map (fun alias -> Forge_watch_settings.Explicit
+                    { Forge_watch_settings.host; alias = Option.map Api.account_name alias })
+                  (account_of_json value)
+            | _ -> None
+          in
+          (match selected, project_detail b project_id with
+          | Some selection, Some actual_host when actual_host = host ->
+              (match selection with
+              | Forge_watch_settings.Inherit ->
+                  (match Forge_watch_settings.set_project b.settings ~project_id ~host selection with
+                  | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
+                  | Error `Unavailable -> error 503 "unavailable")
+              | Forge_watch_settings.Explicit account ->
+                  let selected = Option.map (fun alias -> Option.get (Api.account alias)) account.alias in
+                  if not (has_account b host selected) then error 409 "account_unavailable"
+                  else (match Forge_watch_settings.set_project b.settings ~project_id ~host selection with
+                    | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
+                    | Error `Unavailable -> error 503 "unavailable")
+              )
+          | Some Forge_watch_settings.Inherit, None -> error 409 "project_host_unavailable"
+          | Some _, None -> error 404 "project_unavailable"
+          | Some _, Some _ -> error 409 "project_host_mismatch"
+          | None, _ -> error 400 "invalid_fields")
+      | _ -> error 400 "invalid_fields")
+
 let route backend =
   Route_handler.Native (Route_registry.post_api_forge_watch_self, handle backend)
 
@@ -388,4 +647,16 @@ let routes backend =
     Route_handler.Native (Route_registry.get_api_forge_watch_credentials, credentials backend);
     Route_handler.Native
       (Route_registry.post_api_forge_watch_credentials_renew, renew_credential backend);
+    Route_handler.Native
+      (Route_registry.get_api_forge_watch_configuration, configuration backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_accounts, add_account backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_credentials_replace, replace_credential backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_accounts_default, set_default backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_accounts_policy, set_policy backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_projects_account, set_project_account backend);
   ]

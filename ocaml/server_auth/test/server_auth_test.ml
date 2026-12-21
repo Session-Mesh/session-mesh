@@ -732,6 +732,12 @@ let native_only_routes =
     "POST /api/forge-watch/grants/{id}/resume";
     "GET /api/forge-watch/credentials";
     "POST /api/forge-watch/credentials/renew";
+    "GET /api/forge-watch/configuration";
+    "POST /api/forge-watch/accounts";
+    "POST /api/forge-watch/credentials/replace";
+    "POST /api/forge-watch/accounts/default";
+    "POST /api/forge-watch/accounts/policy";
+    "POST /api/forge-watch/projects/account";
   ]
 
 let test_native_only_exception () =
