@@ -2,7 +2,6 @@ ocaml/accounts/carry/mesh_accounts_carry.ml
 ocaml/claude_wake/mesh_claude_policy.ml
 ocaml/client/bin/mesh_client_main.ml
 ocaml/flow/mesh_flow_cli.ml
-ocaml/front_history/history_db_process.ml
 ocaml/history/mesh_history_index.ml
 ocaml/lib/mesh_artifacts_worker.ml
 ocaml/lib/mesh_board_mcp.ml

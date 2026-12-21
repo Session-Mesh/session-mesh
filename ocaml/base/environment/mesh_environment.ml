@@ -79,8 +79,25 @@ let conversation_lifeline =
     help = "Descriptor above 2, device and inode separated by colons. Malformed values refuse the operation.";
     parse }
 
+let history_command = {
+  name = "MESH_HISTORY_CMD"; timing = Per_use; default = None;
+  describe = (function None -> "local database" | Some path -> path);
+  help = "Nonempty command override. Empty selects the local database.";
+  parse = (function "" -> None | command -> Some command);
+}
+
+let history_disabled = {
+  name = "MESH_HISTORY_DB_DISABLE"; timing = Per_use; default = false;
+  describe = string_of_bool;
+  help = "Any nonempty value disables the database, including 0.";
+  parse = (fun value -> value <> "");
+}
+
+let snapshot () = Unix.environment ()
+
 type packed = Key : 'a key -> packed
-let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline]
+let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
+                Key history_command; Key history_disabled]
 
 let documentation () =
   let row (Key k) =

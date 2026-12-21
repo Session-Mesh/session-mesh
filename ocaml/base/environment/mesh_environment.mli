@@ -13,4 +13,10 @@ val observation_runtime :
 val history_helper : string option key
 type lifeline = Absent | Invalid | Pipe of int * int * int
 val conversation_lifeline : lifeline key
+val history_command : string option key
+val history_disabled : bool key
+
+(** Fresh process environment for child process inheritance. *)
+val snapshot : unit -> string array
+
 val documentation : unit -> string
