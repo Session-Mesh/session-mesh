@@ -272,7 +272,11 @@ Prefer a dedicated read-only projection containing just display fields.
 A live row can include a local `workProject` title for its current task.
 Only the label, folder, directory basename, project title, agent type,
 pin status and rank travel alongside the identities on the encrypted channel.
-The Projects tab groups these sessions by project with a directory fallback.
+The Projects tab groups sessions by the current task's project title first.
+Otherwise, the runner uses a single catalogue attachment matching the catalogue's
+machine ID, session name and creation time. If there is no unique attachment,
+the most specific matching repository or folder wins. A tie between projects
+falls back to the directory name. These choices affect display only.
 It does not provide tracker writes or full task details.
 
 The display is captured at connection time. Missing rows retain their native
