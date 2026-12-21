@@ -1290,9 +1290,7 @@ let serve_connection t flow =
           | None -> false
           | Some fd ->
               Eio_unix.Fd.use_exn "upload peer" fd (fun socket ->
-                match Unix.select [socket] [] [socket] 0. with
-                | [], [], [] -> true
-                | _ -> false));
+                not (Mesh_platform.poll socket ~write:false ~timeout_ms:0)));
         upload_state = None;
         in_flight = 0;
         streams = [];

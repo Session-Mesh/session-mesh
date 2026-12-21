@@ -114,6 +114,9 @@ let darwin_pi_profile_overlay pid ~incarnation ~history ~overlay_root ~unset =
   | Linux | Other _ -> Error (Unsupported "Pi profile observation needs macOS")
 
 let foreground_process_group = Backend.foreground_process_group
+external poll : Unix.file_descr -> write:bool -> timeout_ms:int -> bool
+  = "mesh_descriptor_poll"
+
 let unix_socket_bound = Backend.unix_socket_bound
 
 module Parse = Parse

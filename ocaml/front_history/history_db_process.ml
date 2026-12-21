@@ -10,10 +10,6 @@ let command ~getenv =
 
 let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> ()
 
-(* poll(2) on one descriptor (history_db_poll.c): ready, or false once the
-   timeout in milliseconds passes *)
-external poll : Unix.file_descr -> bool -> int -> bool = "mesh_history_poll"
-
 module Make (C : sig
   val command : string
   val config : History_db_local.config
@@ -124,7 +120,7 @@ struct
     if left <= 0. then false
     else
       let ms = int_of_float (Float.ceil (Float.min (left *. 1000.) 3_600_000.)) in
-      match poll fd (not read) (max 1 ms) with
+      match Mesh_platform.poll fd ~write:(not read) ~timeout_ms:(max 1 ms) with
       | ready -> ready
       | exception Unix.Unix_error (Unix.EINTR, _, _) -> select_until ~read fd deadline
       | exception Unix.Unix_error (e, _, _) -> raise (Fail (Io (Unix.error_message e)))

@@ -29,7 +29,7 @@
  (libraries unix)
  (foreign_stubs
   (language c)
-  (names darwin_stubs)
+  (names darwin_stubs descriptor_poll)
   (flags :standard -Wall -Wextra)))
 
 (rule
