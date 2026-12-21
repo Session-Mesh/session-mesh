@@ -17,6 +17,7 @@ type backend = {
   expiry : Forge_watch_expiry.t;
   auto_approve : string -> bool;
   auto_approve_on : bool;
+  publish_settings : Yojson.Safe.t -> unit;
   live : Mesh_mail_ids.Identity.t -> bool;
   connect : Store.grant -> unit;
   disconnect : Store.grant -> unit;
@@ -502,8 +503,10 @@ let requests b =
   Store.requests b.store
   |> Result.map (fun pending -> `List (List.filter_map request_json pending))
 
-let settings b =
-  `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool b.auto_approve_on) ]
+let settings_json b configured_automatic =
+  `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool (b.auto_approve_on || configured_automatic)) ]
+
+let settings b = settings_json b (Forge_watch_settings.any_automatic b.settings)
 
 let credentials b _owner (ctx : Route_handler.context) =
   let credential_json (item : Forge_watch_credentials.selection) =
@@ -752,7 +755,8 @@ let set_policy b owner ctx =
           | Some selected when has_account b host selected ->
               let account = { Forge_watch_settings.host;
                 alias = Option.map Api.account_name selected } in
-              (match Forge_watch_settings.set_policy b.settings ~account ~automatic with
+              (let on_saved configured_automatic = b.publish_settings (settings_json b configured_automatic) in
+              match Forge_watch_settings.set_policy ~on_saved b.settings ~account ~automatic with
               | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
               | Error `Unavailable -> error 503 "unavailable")
           | _ -> error 409 "account_unavailable")

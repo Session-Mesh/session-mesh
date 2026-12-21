@@ -985,12 +985,20 @@ is owned by the user and has no group or world write permission.
 The operator decision is an approval in the owner's browser. The decision, stop
 (revoke) and resume routes accept only the owner's browser, with the same-origin
 check; a session token is refused, so an agent cannot approve, stop or resume a
-watch. The other decision is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting,
-read at start. Automatic approval covers default credentials only. Mesh makes no
-forge read before an approval, which binds one URL, one account choice and one live
-incarnation. Approving or resuming a named watch requires its exact alias from the
-owner's UI. Stopping a watch from the
-session's Info stops polls, notices and wakes at once. Only the owner can resume it,
+watch. The owner can also configure automatic approval for new requests per account
+in Configuration. The legacy `MESH_FORGE_WATCH_AUTO_APPROVE` environment setting is read
+at start and supplies the implicit account policy where no account policy is configured.
+Named accounts require approval by default but can be enabled explicitly. Changing an
+account-specific policy does not approve an already pending request. A PR or MR read requires a
+current approval, which binds one URL, one account choice and one live incarnation.
+When an agent omits an alias, Mesh resolves the account against its host default and any
+applicable project override in the native project registry. Matching projects share an
+exact repository identity; ambiguous matches require a unique live session membership.
+If project resolution is needed, an incomplete or changing registry fails closed. An
+unavailable selected account is refused. The selected
+binding is pinned for the request and its retries. An explicit alias selects only that
+account. Approving or resuming a named watch requires its exact alias from the owner's UI.
+Stopping a watch from the session's Info stops polls, notices and wakes at once. Only the owner can resume it,
 from Info; a new request of the agent for a stopped watch waits for the owner, also
 under auto-approve. A resumed watch takes a fresh baseline: what happened during the
 pause is not delivered.
@@ -1003,7 +1011,8 @@ the new incarnation only after verifying the resumed agent, creation stamp and
 launch nonce. The transfer preserves the watch's history and fences operations
 from the previous incarnation. An unrelated session with the same name cannot
 inherit an approval. Polling, inbox access and wakes still require the exact
-live incarnation; a conflicting destination decision aborts the transfer.
+live incarnation; a conflicting destination decision or default-account pin aborts the
+transfer. A verified transfer retains the account pin as well as the existing watch id.
 Before a page restoration resumes a conversation, Mesh records a durable
 launch nonce and a prepared phase. It marks the launch as possibly sent before
 sending it. A prepared launch can be retried with a fresh nonce; an uncertain
@@ -1032,11 +1041,18 @@ protect against a process of the same user that writes the private store or the
 environment of `mesh-web`; such a process could equally write the file that the
 earlier `MESH_FORGE_WATCH_CONFIG` setting used, which is now ignored.
 
-Credential renewal is a separate owner-browser operation. Its mutations use the owner's
-cookie and a same-origin JSON request. The account and credential revision are checked
-against the private files before replacement. GitHub.com replacement checks the account
-identity on the fixed GitHub API. Before posting to the fixed GitLab.com self-rotation endpoint,
-Mesh requires a dedicated token for the selected account and writes and syncs a private recovery
+Credential configuration is a separate owner-browser operation. Its reads require the
+owner's cookie, and its mutations also require a same-origin JSON request. Only GitHub.com
+and GitLab.com are supported by this interface. The browser receives sanitized account
+metadata, including an opaque file revision, policy and any GitLab expiry and scopes.
+Adding a credential validates the token at the provider's fixed API; an alias that already
+has a credential or is referenced by saved preferences or grants cannot be reused for a
+new principal. Aliases cannot be renamed. Replacing a credential checks the existing
+revision and account identity. GitHub.com replacement checks the account on the fixed
+GitHub API. An active GitLab token without rotation scope may be manually replaced only
+with another active token for the same principal. An active token with `self_rotate` or
+`api` uses the self-rotation route instead. Before posting to the fixed GitLab.com
+self-rotation endpoint, Mesh requires a dedicated token for the selected account and writes and syncs a private recovery
 reservation. The marker blocks another rotation for that credential after an uncertain result.
 Credential responses bypass the watch cache. The routes return
 neither token values nor raw forge errors. The service writes replacements with private
@@ -1048,7 +1064,17 @@ rename, Mesh reports the uncertainty. For GitLab the separate private recovery m
 available for inspection. After a successful installation Mesh checks and syncs marker removal.
 If cleanup is uncertain, it directs the owner to verify the credential and marker.
 
-The connector uses bounded HTTPS GET calls to the approved forge API paths. GitLab CI and
+GitLab token metadata checks can run independently of watch approvals, using the fixed
+`https://gitlab.com/api/v4/personal_access_tokens/self` endpoint. They run when the owner
+opens Forges and periodically when push is enabled and at least one device is subscribed.
+They do not read a PR or MR. For active tokens that cannot self-rotate, Mesh can send a
+generic expiry reminder via the existing Web Push channel. Its payload contains the expiry
+date and reminder threshold, with no token, account alias or session identity. Delivery state
+is persisted per account, expiry date, threshold and subscription so successful subscriptions
+are skipped on retries; a crash between delivery and its durable receipt can repeat a notice.
+A disabled push channel leaves the expiry warning visible in Configuration.
+
+The watch connector uses bounded HTTPS GET calls to the approved forge API paths. GitLab CI and
 approval reads use paths under the exact merge request. On GitHub, the connector filters Actions
 workflow runs in the authorized repository by the head commit obtained from that pull request
 in the same poll. Every call checks the watch activation. Mesh never forwards a session token
@@ -1058,7 +1084,7 @@ wakes require a current approval for a live incarnation. When a watch stops at
 its event-history limit, Mesh revokes the grant and can still let the same live
 incarnation read and acknowledge its previously accepted notices and the stop
 notice, with wakes for those notices. An explicit Stop withdraws that consent.
-Forge reads always require current approval. Wakes use a fixed inbox prompt
+PR and MR reads always require current approval. Wakes use a fixed inbox prompt
 through the existing incarnation-aware transports. An unresolved
 wake reservation expires after two minutes so a crashed worker cannot leave
 notices unwakeable indefinitely. A retry reuses the same batch identifier; a

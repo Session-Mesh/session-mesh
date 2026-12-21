@@ -13,8 +13,13 @@ val routing : t -> host:string -> (account option * (string * account) list) opt
 val set_default : t -> host:string -> account:account option -> (unit, [ `Invalid | `Unavailable ]) result
 val policy : t -> account:account -> bool option option
 (** [None] when the settings cannot be read, [Some None] when no policy is set. *)
+val any_automatic : t -> bool
+(** Whether any explicitly configured account policy enables automatic following.
+    An unreadable policy store cannot authorize a request. *)
 val references : t -> account:account -> bool option
 (** Whether a persisted selection or policy still refers to this identity. *)
-val set_policy : t -> account:account -> automatic:bool -> (unit, [ `Invalid | `Unavailable ]) result
+val set_policy : ?on_saved:(bool -> unit) -> t -> account:account -> automatic:bool -> (unit, [ `Invalid | `Unavailable ]) result
+(** [on_saved] receives whether any explicit policy is automatic, after the durable write
+    while writes remain serialized. It must not re-enter this settings store. *)
 val project : t -> project_id:string -> host:string -> selection option
 val set_project : t -> project_id:string -> host:string -> selection -> (unit, [ `Invalid | `Unavailable ]) result

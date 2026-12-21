@@ -147,6 +147,15 @@ let policy t ~account =
           List.find_map (fun (host, alias, value) ->
               if host = account.host && alias = account.alias then Some value else None) d.policies) (read t))
 
+let has_automatic_policy data =
+  List.exists (fun (_, _, automatic) -> automatic) data.policies
+
+let any_automatic t =
+  Eio.Mutex.use_ro t.lock (fun () ->
+      match read t with
+      | Some d -> has_automatic_policy d
+      | None -> false)
+
 let references t ~account =
   Eio.Mutex.use_ro t.lock (fun () ->
       Option.map (fun d ->
@@ -155,7 +164,7 @@ let references t ~account =
           || List.exists (fun (_, host, alias) -> host = account.host && alias = account.alias) d.projects)
         (read t))
 
-let set_policy t ~account ~automatic =
+let set_policy ?(on_saved = fun _ -> ()) t ~account ~automatic =
   if not (valid_account account) then Error `Invalid
   else Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
       match read t with
@@ -163,7 +172,13 @@ let set_policy t ~account ~automatic =
       | Some d ->
           let next = { d with policies = (account.host, account.alias, automatic)
               :: List.filter (fun (h,a,_) -> h <> account.host || a <> account.alias) d.policies } in
-          write t next)
+          match write t next with
+          | Error _ as error -> error
+          | Ok () ->
+              (* Publish under the same lock so concurrent policy changes cannot
+                 reverse the order of the listing's indication. *)
+              on_saved (has_automatic_policy next);
+              Ok ())
 
 let project t ~project_id ~host =
   if not (valid_project_id project_id) || not (supported host) then None
