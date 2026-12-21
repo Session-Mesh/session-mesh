@@ -27,15 +27,15 @@ type env = {
 let non_empty = function Some "" | None -> None | Some v -> Some v
 
 let abs_dir variable default =
-  match non_empty (Sys.getenv_opt variable) with
+  match non_empty (Mesh_environment.read variable) with
   | None -> default
   | Some v ->
       if Filename.is_relative v then
-        invalid_arg (variable ^ " must be an absolute path")
+        invalid_arg (Mesh_environment.name variable ^ " must be an absolute path")
       else v
 
 let which_in_path name =
-  match Sys.getenv_opt "PATH" with
+  match Mesh_environment.(read path) with
   | None -> false
   | Some p ->
       List.exists
@@ -49,12 +49,12 @@ let which_in_path name =
 
 let env_of_process () =
   let home =
-    match non_empty (Sys.getenv_opt "HOME") with
+    match non_empty (Mesh_environment.(read home)) with
     | Some h -> h
     | None -> (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir
   in
-  let conf_dir = abs_dir "MESH_CONF_DIR" (home ^ "/.config/session-mesh") in
-  let cache_dir = abs_dir "MESH_CACHE_DIR" (home ^ "/.cache/session-mesh") in
+  let conf_dir = abs_dir Mesh_environment.conf_dir (home ^ "/.config/session-mesh") in
+  let cache_dir = abs_dir Mesh_environment.cache_dir (home ^ "/.cache/session-mesh") in
   Random.self_init ();
   {
     home;
@@ -62,7 +62,7 @@ let env_of_process () =
     codex = home ^ "/.codex";
     cache_file = cache_dir ^ "/history.json";
     conf_dir;
-    getenv = (fun k -> non_empty (Sys.getenv_opt k));
+    getenv = Mesh_environment.history_source;
     now = Unix.gettimeofday;
     now_ns = (fun () -> int_of_float (Unix.gettimeofday () *. 1e9));
     mono = (fun () -> Unix.gettimeofday ());

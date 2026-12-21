@@ -169,7 +169,7 @@ let name key = key.name
 let conf_dir = {
   name = "MESH_CONF_DIR"; timing = Per_use; default = None;
   describe = (function None -> "unset" | Some path -> path); parse = Option.some;
-  help = "Raw configuration directory. Flow requires an absolute path. The artifact worker requires a value, including empty. The project store falls back to the effective user’s .config/session-mesh on empty or absent input.";
+  help = "Raw configuration directory. Flow requires an absolute path. History falls back to ~/.config/session-mesh on empty input. The artifact worker requires a value, including empty. The project store falls back to the effective user’s .config/session-mesh on empty or absent input.";
 }
 
 let xdg_data_home = {
@@ -198,7 +198,7 @@ let notes_token_file = raw_setting "MESH_NOTES_TOKEN_FILE" Per_use
     "Required absolute canonical path to a private Notes credential file."
 
 let cache_dir = raw_setting "MESH_CACHE_DIR" Per_use
-    "Update checks ignore relative paths and fall back to an absolute HOME or no cache."
+    "History requires an absolute override and falls back to ~/.cache/session-mesh on empty input. Update checks ignore relative paths and fall back to an absolute HOME or no cache."
 
 let update_notice = raw_setting "MESH_UPDATE_NOTICE" Per_use
     "The settings file takes precedence. Missing, blank or unknown levels select all."
@@ -303,6 +303,9 @@ let human_lease_grace =
 let inherited name = raw_setting name Per_use
     "Inherited unchanged by the PTY child when present and not overridden."
 
+let path = raw_setting "PATH" Per_use
+    "Inherited by PTY children. History searches empty components as the current directory and skips lookup if absent."
+
 let shell = inherited "SHELL"
 
 let whitelist =
@@ -330,9 +333,26 @@ let whitelist =
 let pty_inherited =
   List.map (fun name ->
       match List.find_opt (fun k -> k.name = name)
-              [home; shell; xdg_runtime_dir; runtime_dir; xdg_data_home] with
+              [home; path; shell; xdg_runtime_dir; runtime_dir; xdg_data_home] with
       | Some key -> key
       | None -> inherited name) whitelist
+
+let history_roots = [
+  nonempty "PI_CODING_AGENT_DIR" "Pi history base. Empty uses ~/.pi/agent.";
+  nonempty "GEMINI_CLI_HOME" "Gemini history home. Empty uses the history home.";
+  nonempty "COPILOT_HOME" "Copilot history base. Empty uses ~/.copilot.";
+  nonempty "VIBE_HOME" "Vibe history base. Empty uses ~/.vibe.";
+  nonempty "OPENCODE_DB" "Absolute database path or name under the OpenCode data directory. Empty and :memory: use opencode.db.";
+]
+
+(* Front_history parses the helper and disable switch through this same
+   callback. Preserve raw nonempty values, including "0", until then. *)
+let history_source ?(getenv = Sys.getenv_opt) name =
+  let allowed = history_command.name :: history_disabled.name ::
+    List.map (fun k -> k.name) (home :: xdg_data_home :: history_roots) in
+  if List.mem name allowed then
+    match getenv name with Some "" | None -> None | value -> value
+  else None
 
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
@@ -344,7 +364,7 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
                 Key trace_plugin; Key history_db; Key event_debug; Key agent_stop_grace; Key human_lease_grace;
                 Key pty_agent_uid; Key pty_observe_basename]
-  @ List.map (fun key -> Key key) pty_inherited
+  @ List.map (fun key -> Key key) (pty_inherited @ history_roots)
 
 let documentation () =
   let row (Key k) =

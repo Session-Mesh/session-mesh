@@ -215,6 +215,20 @@ let pty_settings () =
       Alcotest.(check (option string)) "keep empty" (Some "") (read ~getenv key))
     (pty_agent_uid :: pty_observe_basename :: pty_inherited)
 
+let history_paths () =
+  let value = ref "" in
+  let getenv _ = Some !value in
+  List.iter (fun key ->
+      value := "";
+      Alcotest.(check (option string)) "empty" None (history_source ~getenv key);
+      value := " relative ";
+      Alcotest.(check (option string)) "raw" (Some !value) (history_source ~getenv key))
+    ["PI_CODING_AGENT_DIR"; "GEMINI_CLI_HOME"; "COPILOT_HOME"; "VIBE_HOME";
+     "OPENCODE_DB"; "XDG_DATA_HOME"; "HOME"; "MESH_HISTORY_CMD"; "MESH_HISTORY_DB_DISABLE"];
+  Alcotest.(check (option string)) "scope" None (history_source ~getenv "MESH_SESSION_TOKEN");
+  value := "";
+  Alcotest.(check (option string)) "empty PATH" (Some "") (read ~getenv path)
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -232,6 +246,7 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "history paths" `Quick history_paths;
                   Alcotest.test_case "PTY host" `Quick pty_settings;
                   Alcotest.test_case "agent stop grace" `Quick stop_grace;
                   Alcotest.test_case "observation" `Quick observation]]
