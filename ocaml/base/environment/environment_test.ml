@@ -263,6 +263,26 @@ let web_workers () =
         (read ~getenv:(fun _ -> raw) history_resume_grace))
     [None; Some ""; Some " 2.5 "; Some "0x1"; Some "61"]
 
+let platform_settings () =
+  let getenv key = Some key in
+  let check source keys =
+    List.iter (fun k ->
+        Alcotest.(check (option string)) k (Some k) (source k)) keys;
+    Alcotest.(check (option string)) "unrelated" None (source "MESH_SESSION_TOKEN")
+  in
+  check (carry_source ~getenv) ["HOME"; "CODEX_HOME"; "CLAUDE_CONFIG_DIR"];
+  check (image_source ~getenv) ["MESH_UPDATE_IMAGE_TEST_HOSTS"; "HOME"; "MESH_CACHE_DIR"];
+  check (launch_source ~getenv) ["HOME"; "MESH_BIN_DIR"; "OPAMROOT";
+      "MESH_OPAM_SWITCH"; "OPAM_SWITCH_PREFIX"; "MESH_CLAUDE_TUI";
+      "MESH_NOTES_ADAPTER"; "MESH_MCP_TRACE_PLUGIN"; "MESH_MCP_TRACE_JOURNAL"];
+  let normalize v = Some (String.lowercase_ascii (String.trim v)) in
+  List.iter (fun (raw, expected) ->
+      let getenv key = if key = "CUSTOM_SWITCH" then raw else None in
+      Alcotest.(check bool) "named switch" expected
+        (project_hooks_enabled ~getenv ~normalize "CUSTOM_SWITCH"))
+    [None, true; Some "", true; Some " Off ", false; Some "0", false;
+     Some "false", false; Some "NO", false; Some "other", true]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -280,6 +300,7 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "platform" `Quick platform_settings;
                   Alcotest.test_case "web workers" `Quick web_workers;
                   Alcotest.test_case "history paths" `Quick history_paths;
                   Alcotest.test_case "PTY host" `Quick pty_settings;
