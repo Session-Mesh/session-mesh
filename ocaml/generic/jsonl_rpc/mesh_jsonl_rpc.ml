@@ -43,6 +43,9 @@ module Reader = struct
       finished = false;
     }
 
+  let has_buffered_input t =
+    not (Queue.is_empty t.ready) || Mesh_jsonl_lines.pending_bytes t.splitter > 0
+
   let push t line = Queue.push line t.ready
 
   (* At the end of the input, a last line without a newline still counts. *)

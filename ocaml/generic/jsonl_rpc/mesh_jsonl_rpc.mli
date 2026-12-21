@@ -67,6 +67,9 @@ module Reader : sig
 
   val create : max_line_bytes:int -> _ Eio.Flow.source -> t
 
+  val has_buffered_input : t -> bool
+  (** A complete or partial line remains in memory. Does not read the flow. *)
+
   val next : t -> Mesh_jsonl_lines.line option
   (** The next line, or [None] at the end of the input. *)
 end

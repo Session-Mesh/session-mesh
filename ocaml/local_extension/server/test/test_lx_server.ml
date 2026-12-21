@@ -189,6 +189,7 @@ let seed ?(credential = Lx_vectors.credential) w grants =
 type client = {
   reader : Rpc.Reader.t;
   writer : Rpc.Writer.t;
+  write_raw : string -> unit;
   w : world;
   close : unit -> unit;
 }
@@ -197,6 +198,7 @@ let connect ~sw w =
   let flow = Eio.Net.connect ~sw w.net (`Unix w.socket_path) in
   {
     reader = Rpc.Reader.create ~max_line_bytes:B.response_line_bytes flow;
+    write_raw = (fun data -> Eio.Flow.copy_string data flow);
     writer = Rpc.Writer.create ~max_line_bytes:(1 lsl 20) flow;
     w;
     close = (fun () -> Eio.Flow.shutdown flow `All);
@@ -539,6 +541,38 @@ let with_upload_client w credential upload f =
   in
   let part req = call req "uploads.part" [ ("offset", `Int 0); ("data", `String "YQ==") ] in
   f sw t c call begin_file part
+
+let upload_pending_input () =
+  with_world @@ fun w ->
+  let credential = Lx_vectors.credential in
+  seed w [ (alpha, [ P.List ]) ];
+  w.project_client_id := Some credential.client_id;
+  let links = ref 0 and aborted = ref 0 in
+  let upload _ _ _ = Some S.{
+    append = ignore;
+    commit = (fun ~publish -> publish (fun () -> incr links); "/file");
+    abort = (fun () -> incr aborted);
+  } in
+  with_upload_client w credential upload @@ fun _ t c call begin_file part ->
+  let pending req suffix =
+    begin_file req "pending";
+    ignore (part (req + 1));
+    let session = `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ] in
+    let commit = request ~req:(req + 2) "uploads.commit" [ ("session", session) ] in
+    (* A single write lets the reader consume bytes past the commit line. *)
+    c.write_raw (Yojson.Safe.to_string commit ^ "\n" ^ suffix);
+    check_code "unexpected input" "unavailable" (frame c);
+    Alcotest.(check int) "not linked" 0 !links
+  in
+  pending 2 "\n";
+  pending 5 " ";
+  c.write_raw "\n";
+  Alcotest.(check int) "staging released" 2 !aborted;
+  begin_file 8 "fresh";
+  ignore (part 9);
+  ignore (call 10 "uploads.commit" []);
+  Alcotest.(check int) "normal commit still works" 1 !links;
+  S.stop t
 
 let upload_high_descriptor () =
   with_world @@ fun w ->
@@ -2524,6 +2558,7 @@ let () =
           Alcotest.test_case "scoped row requires dedicated List grant" `Quick scoped_projection_requires_dedicated_list_grant;
           Alcotest.test_case "staged upload cleanup during begin" `Quick (staged_upload_cleanup ~during_begin:true);
           Alcotest.test_case "staged upload cleanup during append" `Quick (staged_upload_cleanup ~during_begin:false);
+          Alcotest.test_case "upload with pending input" `Quick upload_pending_input;
           Alcotest.test_case "upload above FD_SETSIZE" `Quick upload_high_descriptor;
         ] );
       ( "pairing",
