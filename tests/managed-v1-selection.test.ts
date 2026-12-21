@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {serveConnections} from '../backend/readonly-runner/runner-credential.ts';
 import {managedDiagnosticCode} from '../backend/readonly-runner/managed-diagnostic.ts';
-import {isUnfinishedChoice, selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
+import {isUnfinishedChoice, selectManagedV1Session, selectOwnerSession} from '../backend/readonly-runner/managed-v1-selection.ts';
 import type {PairingReadyHandoff} from '../backend/readonly-runner/managed-v1-proof.ts';
 
 const session = {name: 'one', created: 12};
@@ -104,7 +104,7 @@ test('only a foreground listener can move past an abandoned choice after peer te
     }, reset), /teardown/);
     await assert.rejects(serveConnections(true, undefined, async () => { throw new Error(expected); }, reset),
       (e: unknown) => managedDiagnosticCode(e) === expected);
-    assert.deepEqual(calls, []);
+    assert.equal(calls.length, 0);
     const controller = new AbortController();
     await serveConnections(true, controller.signal, async () => {
       if (calls.length) { calls.push('fresh'); controller.abort(); return; }
@@ -134,4 +134,31 @@ test('approval expiry closes an idle inventory and returns an unfinished choice'
   controller.abort();
   await assert.rejects(pending, (error: unknown) => isUnfinishedChoice(error));
   assert.equal(f.channel.readyState, 'closed');
+});
+
+test('owner menu omits unlisted sessions and keeps listening after a withdrawn choice', async () => {
+  const other = {name: 'other', created: 3};
+  for (const change of ['list', 'file', 'incarnation']) {
+    const stop = new AbortController();
+    let attempts = 0, resets = 0;
+    await serveConnections(true, stop.signal, async () => {
+      const current = ++attempts;
+      const f = fixture([selection]);
+      const withdrawn = () => current === 1 && f.channel.sent.length > 0;
+      try {
+        const picked = await selectOwnerSession(f.channel, f.ready, [session, other], {
+          listed: async row => row.name === session.name && !(withdrawn() && change === 'list'),
+          allowed: async () => withdrawn() && change === 'file' ? [] : [session, other],
+          live: async () => change === 'incarnation' && withdrawn() ? [{...session, created: 13}] : [session],
+        });
+        assert.equal(current, 2);
+        assert.deepEqual(picked, session);
+        stop.abort();
+      } finally {
+        assert.deepEqual(JSON.parse(f.channel.sent[0]!).sessions, [session]);
+        if (current === 1) assert.equal(f.channel.readyState, 'closed');
+      }
+    }, () => { ++resets; assert.equal(resets, 1); });
+    assert.equal(attempts, 2);
+  }
 });

@@ -153,7 +153,7 @@ async function attestForDecision(statePath: string, identityPkcs8: string, optio
   } finally { await releaseStateLock(lock); }
 }
 
-async function verifyDirectoryChain(directory: string): Promise<void> {
+export async function verifyDirectoryChain(directory: string): Promise<void> {
   const uid = process.geteuid?.();
   let current = path.resolve(directory);
   for (;;) {

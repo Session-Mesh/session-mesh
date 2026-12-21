@@ -135,6 +135,34 @@ and upload settings on the local Mesh web service. Restart the service first,
 then the runner. After renewal, update every enabled approval digest on both
 sides from the same locally verified approval before restarting them.
 
+### Refreshing a personal runner's session list
+
+Use `ownerSessionsFileV1` instead of `allowedSessions` to update the next
+connection without restarting the runner. Set it to the absolute path of a
+private file owned by the runner user (mode 0600) in a trusted directory.
+It requires `ownerControlV1` and the dedicated local projection client.
+
+```json
+{
+  "approval": "<same verified digest as ownerControlV1>",
+  "sessions": [{"name": "example", "created": 1764950400.25}]
+}
+```
+
+Grant the dedicated client List on each chosen incarnation. Publish the
+file by writing a private temporary file and renaming it over the previous
+one in the same directory. With a container, mount the directory read-only
+so the replacement is visible. The file accepts up to 256 exact identities
+and 64 KiB. An empty array grants nothing. An invalid file or a different
+approval stops the attempt without using an earlier list.
+
+The runner reads the file after the browser proof and filters the menu by
+local projection. A session added while the menu is open appears on the
+next connection. A removed or recreated session cannot be opened from
+the previous menu. The runner checks the file again before granting control
+or reading a document. Removing an entry does not close an existing terminal.
+Stop the runner for immediate disconnection.
+
 ### Reading documents on a personal runner
 
 Document access is a separate opt-in. Set `ownerDocumentsV1` to the same locally verified

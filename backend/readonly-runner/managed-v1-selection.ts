@@ -75,3 +75,30 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
     } catch { finish(new Error('session_selection_invalid')); }
   });
 }
+
+/** In file mode both local grants must still hold. A withdrawal during the
+ * menu ends just this choice, before any observer or writer exists. */
+export async function selectOwnerSession(channel: SelectionChannel, ready: PairingReadyHandoff,
+  candidates: readonly SessionIdentity[], scope: {
+    listed(session: SessionIdentity): Promise<boolean>;
+    allowed(): Promise<readonly SessionIdentity[]>;
+    live(): Promise<readonly SessionIdentity[]>;
+  }, signal?: AbortSignal, workspace?: string): Promise<SessionIdentity> {
+  const has = (rows: readonly SessionIdentity[], s: SessionIdentity) =>
+    rows.some(row => row.name === s.name && row.created === s.created);
+  const projected: SessionIdentity[] = [];
+  for (const session of candidates) {
+    signal?.throwIfAborted();
+    if (await scope.listed(session)) projected.push(session);
+  }
+  const allowed = await scope.allowed();
+  const visible = projected.filter(s => has(allowed, s));
+  const selected = await selectManagedV1Session(channel, ready, visible, undefined, signal, workspace);
+  if (!await scope.listed(selected) || !has(await scope.allowed(), selected) ||
+      !has(await scope.live(), selected)) {
+    channel.close();
+    throw new UnfinishedChoice('session_incarnation_unavailable');
+  }
+  signal?.throwIfAborted();
+  return selected;
+}
