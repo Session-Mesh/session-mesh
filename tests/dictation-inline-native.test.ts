@@ -204,9 +204,9 @@ nativeTest('AC-10: record edit and manually submit native prompt', async () => {
     }
     expectNoSubmission(f); await waitRetired(f);
     assert.equal(await f.page.locator('dialog[open]').count(), 0, 'main-page capture never opens a modal');
-    const mic = f.page.locator('.pane.active [data-act="dictate"]');
+    const mic = f.page.locator(f.touch ? '#line-mic' : '.pane.active [data-act="dictate"]');
     assert.ok(await mic.getAttribute('aria-label'), 'main-page microphone has an accessible name');
-    const status = f.page.locator('.pane.active .p-inline-dictation-status');
+    const status = f.page.locator(f.touch ? '#mobile-mic-status' : '.pane.active .p-inline-dictation-status');
     assert.ok(await status.getAttribute('aria-live') || await status.getAttribute('role'), 'status is accessible');
     assert.equal(await f.page.evaluate(key => localStorage.getItem(key), f.preferenceKey), 'true', 'stored auto-send remains preserved but unused');
     assert.equal(await f.page.locator('#compose-text').inputValue(), '', 'no browser-owned shadow prompt');
