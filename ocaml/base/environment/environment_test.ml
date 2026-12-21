@@ -97,6 +97,17 @@ let trace_settings () =
       check_raw session_token "MESH_SESSION_TOKEN" value)
     [None; Some ""; Some " "; Some "relative"; Some "/journal"]
 
+let raw_paths () =
+  List.iter (fun (key, expected) ->
+      List.iter (fun raw ->
+          let getenv name =
+            Alcotest.(check string) "directory key" expected name;
+            raw
+          in
+          Alcotest.(check (option string)) "unmodified directory" raw (read ~getenv key))
+        [None; Some ""; Some "/"; Some "relative"; Some " /dir "])
+    [home, "HOME"; conf_dir, "MESH_CONF_DIR"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -106,4 +117,5 @@ let () =
                   Alcotest.test_case "tracker scope" `Quick tracker_scope;
                   Alcotest.test_case "data home" `Quick data_home;
                   Alcotest.test_case "trace settings" `Quick trace_settings;
+                  Alcotest.test_case "raw paths" `Quick raw_paths;
                   Alcotest.test_case "observation" `Quick observation]]

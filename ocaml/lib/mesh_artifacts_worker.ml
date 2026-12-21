@@ -59,7 +59,11 @@ let record root v =
 
 let run v =
   let op = A.string "op" 32 v in
-  let root = Sys.getenv "MESH_CONF_DIR" in
+  let root =
+    match Mesh_environment.read Mesh_environment.conf_dir with
+    | Some path -> path
+    | None -> raise Not_found
+  in
   if op = "work-tools" then Mesh_work_tools.run root v
   else if op = "notes-call" then (
     A.exact [ "op"; "tool"; "arguments"; "session"; "nonce" ] v;

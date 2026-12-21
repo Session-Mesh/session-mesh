@@ -1,7 +1,7 @@
 (library
  (name mesh_artifacts_worker)
  (modules mesh_artifacts_worker)
- (libraries mesh_session_artifacts mesh_artifact_lifecycle mesh_notes_connector mesh_work_tools yojson unix))
+ (libraries mesh_environment mesh_session_artifacts mesh_artifact_lifecycle mesh_notes_connector mesh_work_tools yojson unix))
 
 (library
  (name mesh_work_tools)
@@ -63,7 +63,7 @@
 (library
  (name mesh_read)
  (modules mesh_read)
- (libraries mcp-kit mcp-kit.stdio yojson unix))
+ (libraries mesh_environment mcp-kit mcp-kit.stdio yojson unix))
 
 (library
  (name mesh_pty_support)
@@ -115,7 +115,7 @@
 (library
  (name mesh_project_store)
  (modules mesh_project_store mesh_project_store_io)
- (libraries mesh_project_codec yojson unix threads mtime.clock.os))
+ (libraries mesh_environment mesh_project_codec yojson unix threads mtime.clock.os))
 
 (library
  (name mesh_project_observation)
