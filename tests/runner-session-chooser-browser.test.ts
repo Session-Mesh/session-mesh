@@ -90,7 +90,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
           w.selected = await panel.selectRunnerSession(runner,
             [{name: 'one', created: 1, display}, {name: 'one', created: w.turn === 4 ? 2 : 1.5, display: {...display, pinned: false, label: 'QA', rank: 1}}], w.controller.signal);
           return 'pending';
-        }, {beginSwitch: () => true}));
+        }, {beginSwitch: (_signal: AbortSignal, target: unknown) => { w.requested = target; return true; }}));
       });
       await page.locator('button[data-runner-select]').click();
       const rows = page.locator('.account-runner-session-menu li button');
@@ -136,6 +136,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
       assert.equal(await page.evaluate(() => (window as any).turn), 2);
       await rows.first().click();
       await page.waitForFunction(() => (window as any).selected?.created === 1, null, {timeout: 3000});
+      assert.deepEqual(await page.evaluate(() => (window as any).requested), {name: "one", created: 1});
       await page.evaluate(() => (window as any).ready());
       await page.waitForFunction(() => (window as any).opened.length === 3);
       await rows.nth(1).click();

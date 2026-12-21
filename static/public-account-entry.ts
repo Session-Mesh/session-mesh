@@ -282,10 +282,17 @@ function signedIn(access: PublicAccessToken) {
         resuming = await resumeRegistration(hint, rows);
         return resuming;
       },
-      beginSwitch: (signal: AbortSignal) => {
+      beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession) => {
         const page = interactivePage;
         if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
-            currentLifetime.aborted || switching) return false;
+            currentLifetime.aborted || switching || redirecting || connected !== signal || signal.aborted) return false;
+        // Switching needs a fresh coordinator selection. Keep the current terminal
+        // intact until navigation and match the requested incarnation on return.
+        if (target && activeTarget && (!token || token.expiresAt <= Date.now() + 30_000 || navigator.onLine === false)) {
+          const [runner, account, envelope] = activeTarget;
+          void reauthenticate([runner, account, envelope, target]);
+          return false;
+        }
         if (!token || token.expiresAt <= Date.now()) {
           window.dispatchEvent(new Event('mesh-account-expired'));
           return false;

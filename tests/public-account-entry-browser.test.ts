@@ -548,7 +548,7 @@ test('account expiry retires discovery but preserves only an established termina
   } finally { await browser.close(); }
 });
 
-test('after long loss the same tab reauthenticates and finds only the approved runner and exact terminal', {skip}, async () => {
+test('after expiry network recovery and explicit switches restore only the requested terminal on the approved runner', {skip}, async () => {
   const {build} = await import('esbuild');
   const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
   const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts',
@@ -563,6 +563,7 @@ test('after long loss the same tab reauthenticates and finds only the approved r
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
             window.lose = () => bridge.networkLost(signal);
+            window.switchTo = target => window.login.selectRegistration.beginSwitch(signal, target);
             return 'pending';
           };
         }`}));
@@ -586,7 +587,8 @@ test('after long loss the same tab reauthenticates and finds only the approved r
         w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
         w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
-          start: async () => ({canSwitch: () => true, dispose() {}})};
+          start: async () => ({canSwitch: () => true, dispose() {},
+            suspendForSwitch() {throw new Error('terminal suspended before sign-in');}, replaceForSwitch() {}})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
           resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
             retained ? {retainedApproval: 'approved'} : null};
@@ -612,5 +614,27 @@ test('after long loss the same tab reauthenticates and finds only the approved r
         [{name:'same',created:2},{name:'same',created:1.75}], signal);
       return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
     }), ['reg','approved',{name:'same',created:1.75},false]);
+
+    // Switch to another row after the bearer expires, without waiting for a network loss.
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.clock.fastForward(301000);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.login.selectRegistration.beginSwitch(new AbortController().signal, {name:'same',created:1.75});
+      w.switchTo({name:'other',created:3});
+      w.switchTo({name:'same',created:1.75});
+    });
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    assert.equal(new URL(page.url()).searchParams.get('code_challenge_method'), 'S256');
+    await setup();
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any, signal = new AbortController().signal;
+      const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
+      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal);
+      const target = await w.fixtureBridge.chooseSession(runner,
+        [{name:'same',created:1.75},{name:'other',created:4},{name:'other',created:3}], signal);
+      return [trusted.retainedApproval, target];
+    }), ['approved',{name:'other',created:3}]);
   } finally { await browser.close(); }
 });
