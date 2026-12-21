@@ -628,11 +628,20 @@ let test_long_integers () =
       ("long mantissa with exponent", digits ^ "e1", true);
     ]
 
+let test_host_home () =
+  let context =
+    Mesh_claude_policy.default_context ~session_env:[ ("HOME", "/session") ]
+  in
+  Alcotest.(check (option string)) "host home" (Sys.getenv_opt "HOME")
+    (context.host_env "HOME");
+  Alcotest.(check (option string)) "only home" None (context.host_env "PATH")
+
 let () =
   Alcotest.run "claude_policy"
     [
       ( "effective value",
         [
+          Alcotest.test_case "host home" `Quick test_host_home;
           Alcotest.test_case "no value" `Quick test_no_value;
           Alcotest.test_case "bypass setting" `Quick test_bypass_setting;
           Alcotest.test_case "explicit accept" `Quick test_explicit_accept;

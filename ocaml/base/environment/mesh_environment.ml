@@ -229,6 +229,8 @@ let history_db = raw_setting "MESH_HISTORY_DB" Per_use
     "History uses a nonempty path or history.sqlite in the cache directory. The command accepts a relative cache override."
 
 (* Adapt the existing path resolvers without exposing unrelated variables. *)
+let home_source name = if name = home.name then read home else None
+
 let directory_source name =
   if name = home.name then read home
   else if name = conf_dir.name then read conf_dir
