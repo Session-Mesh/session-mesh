@@ -3,7 +3,7 @@
 
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
 import type {RunnerResizeResult} from './runner-interactive-v3.ts';
-import type {MeshTransport, TerminalChannel, TerminalEvents, TerminalOpen} from './transport-contract.ts';
+import {TransportUnavailableError, type MeshTransport, type TerminalChannel, type TerminalEvents, type TerminalOpen} from './transport-contract.ts';
 
 const HISTORY_END = '{"t":"history_end"}';
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024 + 64 * 1024;
@@ -195,7 +195,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       terminalMode: 'interactive', terminalHistory: 'blocks', terminalSizeTakeover: false}),
     async open() { if (closed || disposed) throw new Error('runner_terminal_closed'); },
     request(input, init) {
-      if (closed || disposed) throw new Error('runner_terminal_closed');
+      if (closed || disposed) return Promise.reject(new TransportUnavailableError());
       if (input === '/api/upload' || input.startsWith('/api/upload?')) {
         if (!requestUpload || control.state !== 'granted' || linked.aborted)
           return Promise.resolve(new Response(null, {status: 403}));

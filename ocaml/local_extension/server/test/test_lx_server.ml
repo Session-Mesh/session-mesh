@@ -526,10 +526,23 @@ let failed_upload_releases_handle () =
   seed w [ (alpha, [ P.List ]) ];
   w.project_client_id := Some credential.client_id;
   let aborted = ref 0 in
+  let inside, started = Eio.Promise.create () in
+  let leave, release = Eio.Promise.create () in
+  let before_link, notify = Eio.Promise.create () in
+  let proceed, resume = Eio.Promise.create () in
+  let withdrawn = ref false in
   let upload _ name _ =
     Some S.{
       append = (fun _ -> if name = "part" then failwith "append failed");
-      commit = (fun () -> failwith "commit failed");
+      commit = (fun ~publish ->
+        if name = "inside" then
+          publish (fun () -> Eio.Promise.resolve started (); Eio.Promise.await leave);
+        if name = "next" then begin
+          Eio.Promise.resolve notify true;
+          Eio.Promise.await proceed;
+          (try publish ignore with Invalid_argument _ -> withdrawn := true)
+        end;
+        failwith "commit failed");
       abort = (fun () -> incr aborted);
     }
   in
@@ -558,6 +571,31 @@ let failed_upload_releases_handle () =
   check_code "commit failed" "unavailable" (call 6 "uploads.commit" []);
   Alcotest.(check int) "commit released" 2 !aborted;
   begin_file 7 "next";
+  ignore (part 8);
+  send c (request ~req:9 "uploads.commit"
+      [ ("session", `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ]) ]);
+  Alcotest.(check bool) "current before storage" true (Eio.Promise.await before_link);
+  Alcotest.(check bool) "remove List" true
+    (S.set_grant t ~client_id:credential.client_id alpha [] = Ok ());
+  Eio.Promise.resolve resume ();
+  check_code "grant ended" "revoked" (frame c);
+  Alcotest.(check bool) "withdrawal reached the storage hook" true !withdrawn;
+  Alcotest.(check int) "withdrawal released staging" 3 !aborted;
+  let grant rights = S.set_grant t ~client_id:credential.client_id alpha rights = Ok () in
+  Alcotest.(check bool) "restore List" true (grant [ P.List ]);
+  begin_file 10 "inside";
+  ignore (part 11);
+  send c (request ~req:12 "uploads.commit"
+      [ ("session", `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ]) ]);
+  Eio.Promise.await inside;
+  let done_, resolve = Eio.Promise.create () in
+  Eio.Fiber.fork ~sw (fun () -> Eio.Promise.resolve resolve (grant []));
+  Eio.Fiber.yield ();
+  let waited = not (Eio.Promise.is_resolved done_) in
+  Eio.Promise.resolve release ();
+  Alcotest.(check bool) "waited for active publication" true waited;
+  Alcotest.(check bool) "withdrawal acknowledged" true (Eio.Promise.await done_);
+  check_code "grant ended during link" "revoked" (frame c);
   S.stop t
 
 let scoped_projection_requires_dedicated_list_grant () =

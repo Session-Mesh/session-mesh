@@ -26,6 +26,18 @@ let test () =
   Upload_store.abort first;
   Upload_store.abort first;
   Alcotest.(check int) "cancelled" 1 (Array.length (Sys.readdir folder));
+  let withdrawn = start () in
+  Upload_store.append withdrawn "xyz";
+  let attempts = ref 0 in
+  let publish link =
+    incr attempts;
+    if !attempts = 1 then link () else invalid_arg "upload no longer current"
+  in
+  Alcotest.check_raises "withdrawn after first name collision"
+    (Invalid_argument "upload no longer current")
+    (fun () -> ignore (Upload_store.commit_guarded withdrawn ~publish ~now ~log));
+  Alcotest.(check int) "one check per link attempt" 2 !attempts;
+  Alcotest.(check int) "no second link or staging file" 1 (Array.length (Sys.readdir folder));
   let previous = Unix.umask 0o777 in
   let second = Fun.protect ~finally:(fun () -> ignore (Unix.umask previous)) start in
   Upload_store.append second "a";

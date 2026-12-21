@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import type {TransportRequestInit} from './transport-contract.ts';
+import {TransportNetworkError, TransportUnavailableError, type TransportRequestInit} from './transport-contract.ts';
 
 // Leave space for the JSON envelope under the 16 KiB control limit.
 export const UPLOAD_PART = 8192;
@@ -11,7 +11,7 @@ export const UPLOAD_PROTOCOL = 'mesh-terminal-files-v3';
 
 type Channel = Readonly<{send(text: string): void}>;
 type Session = Readonly<{name: string; created: number}>;
-type Transfer = {id: number; ready(offset: number): void; finish(status: number, path?: string): void};
+type Transfer = {id: number; ready(offset: number): void; cancel(): void; finish(status: number, path?: string): void};
 
 /** A path is usable only after the runner replies to the final write. Never
  * retry an interrupted write: the file may already have been committed. */
@@ -21,7 +21,7 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
   let closed = lifetime.aborted;
   function close() {
     closed = true;
-    active?.finish(503);
+    active?.cancel();
     lifetime.removeEventListener('abort', close);
   }
   if (!closed) lifetime.addEventListener('abort', close, {once: true});
@@ -37,14 +37,15 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
       return new Response(null, {status: 400});
     if (file.size > UPLOAD_LIMIT) return new Response(null, {status: 413});
     if (init.signal?.aborted) return Promise.reject(new DOMException('Request aborted', 'AbortError'));
-    if (closed || active || sequence >= 0x7fffffff) return new Response(null, {status: 503});
+    if (closed) throw new TransportUnavailableError();
+    if (active || sequence >= 0x7fffffff) return new Response(null, {status: 503});
 
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       let sent = 0;
       let sending = false;
       const send = (frame: object) => channel.send(JSON.stringify({v: 3, seq: id, ...frame}));
-      const finish = (status: number, path?: string) => {
+      const finish = (status?: number, path?: string) => {
         if (active?.id !== id) return;
         active = undefined;
         clearTimeout(timer);
@@ -53,9 +54,13 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
           try { send({t: 'upload_cancel'}); } catch { /* disconnected */ }
         }
         if (init.signal?.aborted) { reject(new DOMException('Request aborted', 'AbortError')); return; }
+        if (status === undefined) {
+          reject(closed ? new TransportUnavailableError() : new TransportNetworkError());
+          return;
+        }
         resolve(path ? Response.json({path}, {headers: {'Cache-Control': 'no-store'}}) : new Response(null, {status}));
       };
-      const cancel = () => finish(503);
+      const cancel = () => finish();
       let timer = setTimeout(cancel, 30000);
       const ready = async (offset: number) => {
         if (sending || offset !== sent || sent >= file.size) return cancel();
@@ -75,7 +80,7 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
           }
         } catch { cancel(); } finally { sending = false; }
       };
-      active = {id, ready, finish(status, path) {
+      active = {id, ready, cancel, finish(status, path) {
         if (path && (sent !== file.size || sending)) return cancel();
         finish(status, path);
       }};

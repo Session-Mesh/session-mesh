@@ -712,6 +712,29 @@ describe('document mode "request"', {skip}, () => {
       });
   }
 
+  test('opening a document from a background terminal leaves the other desktop column active', async () => {
+    const context = await browser.newContext({...LAYOUTS[0].options, locale: BROWSER_LOCALE});
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+      await page.goto(origin);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      await page.evaluate(() => openSession('alpha'));
+      await page.waitForFunction(() => active?.id === 'alpha' && !!(active as any).conn?.terminal);
+      await page.evaluate(() => { addPane(); addPane(); openSession('beta'); });
+      await page.waitForFunction(() => active?.id === 'beta' && !!(active as any).conn?.terminal);
+      assert.ok(await page.evaluate(async () => {
+        const foreground = active;
+        const anchor = panes.find(p => p.id === 'alpha')!;
+        await openWeb('/tmp/doc/notes.md', undefined, {anchor});
+        const doc = panes.find(p => p.id === 'web:/tmp/doc/notes.md');
+        return active === foreground && foreground?.el.contains(document.activeElement) &&
+          !!doc && doc.el.getClientRects().length > 0 &&
+          (doc as any).group === (anchor as any).group && !!(anchor as any).conn?.terminal;
+      }));
+    } finally { await context.close(); }
+  });
+
   test('reopening a document in a full workspace keeps the active tab visible and the terminal connected', async () => {
     const context = await browser.newContext({...LAYOUTS[0].options, locale: BROWSER_LOCALE});
     try {
