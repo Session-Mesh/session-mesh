@@ -487,7 +487,7 @@ let run args =
             match selected with
              | `Migrate -> M.error_code M.Unsafe_configuration_root
              | _ -> "unsafe-configuration-root")
-          (Mesh_paths.conf_dir Sys.getenv_opt)
+          (Mesh_paths.conf_dir Mesh_environment.directory_source)
       in
       match selected with
       | `Request -> request root None

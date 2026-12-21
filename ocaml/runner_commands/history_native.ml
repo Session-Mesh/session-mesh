@@ -10,10 +10,10 @@
    MESH_CACHE_DIR, else ~/.cache/session-mesh. See Mesh_history_protocol. *)
 
 let cache_dir () =
-  match Sys.getenv_opt "MESH_CACHE_DIR" with
+  match Mesh_environment.read Mesh_environment.cache_dir with
   | Some d when d <> "" -> d
   | _ -> (
-      match Sys.getenv_opt "HOME" with
+      match Mesh_environment.read Mesh_environment.home with
       | Some h when h <> "" ->
           Filename.concat (Filename.concat h ".cache") "session-mesh"
       | _ ->
@@ -21,7 +21,7 @@ let cache_dir () =
           exit 78)
 
 let database_path () =
-  match Sys.getenv_opt "MESH_HISTORY_DB" with
+  match Mesh_environment.read Mesh_environment.history_db with
   | Some p when p <> "" -> p
   | _ -> Filename.concat (cache_dir ()) "history.sqlite"
 
@@ -46,12 +46,12 @@ let serve_history () =
 
 let registry_path () =
   let dir =
-    match Sys.getenv_opt "MESH_CONF_DIR" with
+    match Mesh_environment.read Mesh_environment.conf_dir with
     | Some d when d <> "" ->
         if Filename.is_relative d then invalid_arg "MESH_CONF_DIR must be absolute";
         d
     | _ ->
-        let home = match Sys.getenv_opt "HOME" with
+        let home = match Mesh_environment.read Mesh_environment.home with
           | Some d when d <> "" -> d
           | _ -> (Unix.getpwuid (Unix.getuid ())).pw_dir
         in
@@ -91,10 +91,10 @@ let serve_registry () =
 
 let board_path () =
   let dir =
-    match Sys.getenv_opt "MESH_CONF_DIR" with
+    match Mesh_environment.read Mesh_environment.conf_dir with
     | Some d when d <> "" -> d
     | _ ->
-        let home = match Sys.getenv_opt "HOME" with
+        let home = match Mesh_environment.read Mesh_environment.home with
           | Some d when d <> "" -> d
           | _ -> (Unix.getpwuid (Unix.getuid ())).pw_dir
         in
