@@ -242,7 +242,7 @@ test('the front answers an agent\'s own requests, on a real PTY host', {timeout:
       'GET query ?x=1': 400, 'HEAD control': 400,
       'body empty': 400, 'body not json': 400, 'body array': 400, 'body string': 400, 'body no action': 400,
       'body unknown action': 400, 'body extra field': 400, 'body duplicate key': 202, 'body NaN': 400,
-      'create, no preset': 400, 'create, unknown preset': 400, 'create codex-yolo': 400, 'create, invalid name': 400, 'create codex': 202,
+      'create, no preset': 400, 'create, unknown preset': 400, 'create codex-yolo': 202, 'create, invalid name': 400, 'create codex': 202,
       'create codex again': 202,
       'restart, with a preset': 400, 'restart, invalid model': 400, 'restart cx1': 202, 'restart cx1 again': 202,
       'GET own request': 200, "GET another session's request": 404,
@@ -268,6 +268,8 @@ test('the front answers an agent\'s own requests, on a real PTY host', {timeout:
       } finally { db.close(); }
     };
     for (const [index, f] of fixtures.entries()) {
+      const yolo = rows(f).find(row => row.action === 'create' && row.preset === 'codex-yolo');
+      assert.equal(yolo?.state, 'pending', `${f.side.label}: YOLO launch waits for owner consent`);
       const switches = rows(f).filter(row => row.action === 'switch_account');
       assert.deepEqual(switches.map(row => [row.account, row.switch_binding_json === null]),
         [['work', true], ['travel', true], ['travel', false]], `${f.side.label}: the switches`);

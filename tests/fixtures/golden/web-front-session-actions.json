@@ -49,6 +49,12 @@
    "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
   },
   {
+   "type": "table",
+   "name": "session_yolo_grants",
+   "tbl_name": "session_yolo_grants",
+   "sql": "CREATE TABLE session_yolo_grants (source_json TEXT PRIMARY KEY NOT NULL)"
+  },
+  {
    "type": "trigger",
    "name": "settings_legacy_insert",
    "tbl_name": "session_requests",
@@ -67,10 +73,22 @@
    "sql": null
   },
   {
+   "type": "index",
+   "name": "sqlite_autoindex_session_yolo_grants_1",
+   "tbl_name": "session_yolo_grants",
+   "sql": null
+  },
+  {
    "type": "trigger",
    "name": "title_legacy_approval",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER title_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN NEW.requested_title IS NOT NULL AND NEW.state IN\n         ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing') BEGIN\n         SELECT RAISE(ABORT, 'session title requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "yolo_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the modes of a new store": {
@@ -745,6 +763,12 @@
    "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
   },
   {
+   "type": "table",
+   "name": "session_yolo_grants",
+   "tbl_name": "session_yolo_grants",
+   "sql": "CREATE TABLE session_yolo_grants (source_json TEXT PRIMARY KEY NOT NULL)"
+  },
+  {
    "type": "trigger",
    "name": "settings_legacy_insert",
    "tbl_name": "session_requests",
@@ -763,10 +787,22 @@
    "sql": null
   },
   {
+   "type": "index",
+   "name": "sqlite_autoindex_session_yolo_grants_1",
+   "tbl_name": "session_yolo_grants",
+   "sql": null
+  },
+  {
    "type": "trigger",
    "name": "title_legacy_approval",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER title_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN NEW.requested_title IS NOT NULL AND NEW.state IN\n         ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing') BEGIN\n         SELECT RAISE(ABORT, 'session title requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "yolo_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the file modes after the server opened the store": {
@@ -3096,6 +3132,12 @@
    "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
   },
   {
+   "type": "table",
+   "name": "session_yolo_grants",
+   "tbl_name": "session_yolo_grants",
+   "sql": "CREATE TABLE session_yolo_grants (source_json TEXT PRIMARY KEY NOT NULL)"
+  },
+  {
    "type": "trigger",
    "name": "settings_legacy_insert",
    "tbl_name": "session_requests",
@@ -3114,10 +3156,22 @@
    "sql": null
   },
   {
+   "type": "index",
+   "name": "sqlite_autoindex_session_yolo_grants_1",
+   "tbl_name": "session_yolo_grants",
+   "sql": null
+  },
+  {
    "type": "trigger",
    "name": "title_legacy_approval",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER title_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN NEW.requested_title IS NOT NULL AND NEW.state IN\n         ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing') BEGIN\n         SELECT RAISE(ABORT, 'session title requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "yolo_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the file modes after the requests": {
