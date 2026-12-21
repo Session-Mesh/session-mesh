@@ -121,6 +121,20 @@ let connector_settings () =
     [port, "MESH_PORT"; notes_url, "MESH_NOTES_MCP_URL";
      notes_token_file, "MESH_NOTES_TOKEN_FILE"]
 
+let update_settings () =
+  let source = update_source ~getenv:(fun name -> Some name) in
+  List.iter (fun name ->
+      Alcotest.(check (option string)) "update source" (Some name) (source name))
+    ["MESH_UPDATE_DEBUG"; "MESH_UPDATE_CHECK"; "MESH_UPDATE_NOTICE";
+     "MESH_CONF_DIR"; "MESH_CACHE_DIR"; "HOME"];
+  Alcotest.(check (option string)) "unrelated" None (source "OTHER");
+  List.iter (fun raw ->
+      let getenv _ = raw in
+      Alcotest.(check bool) "debug" (raw = Some "1") (read ~getenv update_debug);
+      Alcotest.(check bool) "check" (raw <> Some "0") (read ~getenv update_check);
+      Alcotest.(check (option string)) "level" raw (read ~getenv update_notice))
+    [None; Some ""; Some "0"; Some "1"; Some " 0"; Some "1 "; Some "off"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -132,4 +146,5 @@ let () =
                   Alcotest.test_case "trace settings" `Quick trace_settings;
                   Alcotest.test_case "raw paths" `Quick raw_paths;
                   Alcotest.test_case "connectors" `Quick connector_settings;
+                  Alcotest.test_case "update settings" `Quick update_settings;
                   Alcotest.test_case "observation" `Quick observation]]

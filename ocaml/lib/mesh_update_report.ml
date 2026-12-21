@@ -66,7 +66,10 @@ type outcome =
 
 let cache_path getenv =
   let base =
-    match (getenv "MESH_CACHE_DIR", getenv "HOME") with
+    match
+      (Mesh_environment.read ~getenv Mesh_environment.cache_dir,
+       Mesh_environment.read ~getenv Mesh_environment.home)
+    with
     | Some dir, _ when dir <> "" && not (Filename.is_relative dir) -> Some dir
     | _, Some home when home <> "" && not (Filename.is_relative home) ->
         Some (Filename.concat (Filename.concat home ".cache") "session-mesh")
@@ -77,7 +80,7 @@ let cache_path getenv =
 (* An unknown MESH_UPDATE_NOTICE value keeps the default, [all], and says so
    under --debug. *)
 let level getenv =
-  match getenv "MESH_UPDATE_NOTICE" with
+  match Mesh_environment.read ~getenv Mesh_environment.update_notice with
   | None -> (C.All, None)
   | Some text when String.trim text = "" -> (C.All, None)
   | Some text -> (
@@ -95,7 +98,10 @@ let settings_name = "update-notice"
 let settings_limit = 4096
 
 let config_directory getenv =
-  match (getenv "MESH_CONF_DIR", getenv "HOME") with
+  match
+      (Mesh_environment.read ~getenv Mesh_environment.conf_dir,
+       Mesh_environment.read ~getenv Mesh_environment.home)
+    with
   | Some dir, _ when dir <> "" && not (Filename.is_relative dir) -> Some dir
   | _, Some home when home <> "" && not (Filename.is_relative home) ->
       Some (Filename.concat (Filename.concat home ".config") "session-mesh")
@@ -211,7 +217,7 @@ let with_settings getenv =
 
 let check ~getenv ~installation ~request ~force ~now ~fetch =
   let level, note = level getenv in
-  if getenv "MESH_UPDATE_CHECK" = Some "0" || level = C.Off then (Disabled, note)
+  if not (Mesh_environment.read ~getenv Mesh_environment.update_check) || level = C.Off then (Disabled, note)
   else
     match (installation, cache_path getenv) with
     | None, _ -> (Unknown_version, note)
