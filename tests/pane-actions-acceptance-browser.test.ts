@@ -176,6 +176,43 @@ describe('pane actions in the real app', {skip}, () => {
     assert.equal(await dialog.isVisible(), false);
   });
 
+  test('a create request shows its session-list folder, binds it to the approval and reports placement failures (#899)', async () => {
+    const tab = await newPage({viewport: {width: 1280, height: 800}});
+    const decisions: unknown[] = [];
+    const claimNonce = 'folder-claim-nonce-example';
+    await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
+    await tab.route('**/api/session-actions/*/decision', route => {
+      decisions.push(route.request().postDataJSON());
+      const url = route.request().url();
+      if (decisions.length === 1) return route.fulfill({status: 202, json: {request: {state: 'executing'}}});
+      if (url.includes('/raced/'))
+        return route.fulfill({json: {request: {state: 'completed', result: {id: 'raced', folder_error: 'unplaced'}}}});
+      if (url.includes('/gone/'))
+        return route.fulfill({json: {request: {state: 'failed', result: {error: 'Session list folder no longer exists: Brief'}}}});
+      return route.fulfill({json: {request: {state: 'completed', result: {id: 'placed', folder: 'Planning'}}}});
+    });
+    await gotoOk(tab, `${mesh.base}/`);
+    await tab.waitForFunction(() => inventoryLoaded);
+    const base = {state: 'pending', preset: 'codex', source: {id: 'requesting-agent'}, action: 'create', options_revision: 'reviewed'};
+    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
+    const approve = async (request: Record<string, unknown>) => {
+      const review = tab.evaluate(value => sessionRequestGate.consider([value]), request);
+      await dialog.waitFor();
+      const shown = [await dialog.locator('dt').allTextContents(), await dialog.locator('pre').allTextContents()];
+      await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
+      await review;
+      return shown;
+    };
+    assert.deepEqual(await approve({...base, id: 'placed', folder: 'Planning'}),
+      [[ui('paneActions.sessionRequest.listFolder')], ['Planning']]);
+    assert.deepEqual(decisions, [0, 1].map(() => ({approve: true, claim_nonce: claimNonce,
+      reviewed_details: true, reviewed_folder: 'Planning', options_revision: 'reviewed'})));
+    await approve({...base, id: 'raced', folder: 'Brief'});
+    await tab.getByText(ui('paneActions.sessionRequest.folderPlacementFailed', {folder: 'Brief'}), {exact: true}).waitFor();
+    await approve({...base, id: 'gone', folder: 'Brief'});
+    await tab.getByText(ui('server.sessionListFolderGone', {folder: 'Brief'}), {exact: true}).waitFor();
+  });
+
   for (const phone of [false, true]) {
     test(`an attach without a human lease keeps input across reconnect and reload (${phone ? 'phone-line-text' : 'desktop-xterm'})`, async () => {
       // An older host without ACK in its listing accepts legacy input on each new attachment.

@@ -2947,7 +2947,10 @@
   "paneActions.sessionRequest.titleLabel": "Libellé d’affichage",
   "paneActions.sessionRequest.launchPending": "Démarrage en attente de confirmation. Vérifiez les sessions avant toute nouvelle demande.",
   "paneActions.sessionRequest.titleSaveFailed": "La session a démarré, mais son libellé d’affichage n’a pas pu être confirmé.",
+  "paneActions.sessionRequest.folderPlacementFailed": "La session a démarré, mais elle n’a pas pu être placée dans le dossier « {folder} » de la liste des sessions : elle n’est dans aucun dossier.",
   "server.conversationNameRegistryUnavailable": "Registre des noms de conversation indisponible",
   "server.newSessionIncarnationUnverified": "Impossible de vérifier l’incarnation de la nouvelle session",
-  "server.reviewSessionTitle": "Examinez le titre de la session dans une page Mesh à jour avant de l’approuver"
+  "server.reviewSessionTitle": "Examinez le titre de la session dans une page Mesh à jour avant de l’approuver",
+  "server.reviewSessionListFolder": "Examinez le dossier de la liste des sessions dans une page Mesh à jour avant de l’approuver",
+  "server.sessionListFolderGone": "Le dossier de la liste des sessions n’existe plus : {folder}"
 }

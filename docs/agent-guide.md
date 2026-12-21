@@ -247,6 +247,12 @@ The older `name` argument is an alias for `identifier`. Supplying both requires 
 The status result returns the identifier actually assigned. If the session starts but Mesh cannot
 save the title, the completed result includes `title_error`.
 
+Use `folder` with the exact name of an existing Mesh session-list folder to place the new session
+in it. Mesh shows the folder before approval and refuses the request if the folder does not exist.
+If the folder is removed before the approved request runs, the request fails and no session starts.
+If it disappears just after the launch, the request completes with `folder_error` and the session
+stays outside any folder. To move your own session instead, use `session.assign_folder_request`.
+
 Use `session.restart_request` to restart your own conversation.
 Read the request outcome with `session.action_status`. The owner approves the request in the
 page, and an undecided request expires. A restart stops your agent and starts it

@@ -142,9 +142,9 @@ val approved : t -> json list
 val begin_execution : t -> string -> json option
 (** The row moved to executing; a create carries [_approved_options]. *)
 
-val record_titled_launch : t -> string -> json -> bool
-(** Preserve the known launch result with an unconfirmed title outcome before applying the title.
-    Startup completes an interrupted titled action with this result. *)
+val record_launch_receipt : t -> string -> json -> bool
+(** Preserve the known launch result, with unconfirmed title and folder outcomes, before applying them.
+    Startup completes an interrupted titled or placed action with this result. *)
 
 val finish : t -> string -> result:json option -> error:string option -> detail:(string * json) list -> json option
 

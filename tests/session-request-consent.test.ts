@@ -80,6 +80,33 @@ describe('session request consent', () => {
     assert.deepEqual(decided, ['a:reject']);
   });
 
+  test('a create request names its session-list folder in the dialog and the approval (#899)', async () => {
+    const dialog = new FakeDialog();
+    const asked: {fields?: readonly (readonly [string, string])[]}[] = [];
+    const prompt = createConsentPrompt<{id: string; description: string; fields?: readonly (readonly [string, string])[]}, "no" | "yes">(
+      ["no", "yes"], dialog as unknown as HTMLDialogElement,
+      {blocked: () => false, describe: ask => { dialog.shows = ask.id; asked.push(ask); }});
+    const decisions: unknown[][] = [];
+    const gate = createSessionRequestGate({
+      canAsk: () => true, choose: prompt.choose, withdraw: prompt.withdraw,
+      claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
+      decide: async (...args) => { decisions.push(args); return 'settled'; },
+      notify: () => {}, now: () => 0, deferMs: 1000,
+    });
+    const placed = gate.consider([{...pending('p'), folder: 'Planning', options_revision: 'r'}]);
+    await settle();
+    assert.deepEqual(asked[0]?.fields, [['paneActions.sessionRequest.listFolder', 'Planning']]);
+    dialog.click('yes');
+    await placed;
+    assert.deepEqual(decisions, [['p', true, 'n'.repeat(32), 'r', true, undefined, 'Planning']]);
+    // Without a folder the approval carries none, as before.
+    const plain = gate.consider([{...pending('q'), options_revision: 'r'}]);
+    await settle();
+    dialog.click('yes');
+    await plain;
+    assert.deepEqual(decisions[1], ['q', true, 'n'.repeat(32), 'r', false, undefined, undefined]);
+  });
+
   test('an answer to an outdated open dialog does not claim the revised request', async () => {
     const {dialog, gate, claims, decided, notices} = world();
     const first = gate.consider([{...pending('a'), options_revision: 'old'}]);

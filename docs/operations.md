@@ -304,6 +304,8 @@ reconciles interrupted executions, retaining any recorded launch identifier even
 outcome is unconfirmed. Wait for outstanding approvals to reach a terminal result before
 submitting another creation request, and check the session list for any session already started.
 An empty session list alone cannot resolve an `execution_unknown` result.
+The same applies to session creation requests that name a session-list folder: an older server
+neither approves nor runs them, so let them finish or resolve them on a compatible release first.
 
 ### Recovering a blocked legacy agent-mail migration
 
