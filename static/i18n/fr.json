@@ -2936,6 +2936,7 @@
   "forgeConfig.threshold.1h": "1 heure",
   "forgeConfig.gitlabHint": "Créez un jeton d’accès personnel sur GitLab avec le même compte.",
   "forgeConfig.gitlabIdentity": "GitLab n’a pas pu vérifier le compte correspondant au jeton existant.",
+  "forgeConfig.gitlabRotationRequired": "Ce jeton peut être renouvelé. Utilisez Renouveler le jeton.",
   "forgeConfig.gitlabMismatch": "Le nouveau jeton appartient à un autre compte GitLab.",
   "forgeConfig.accountExists": "Un compte avec cet alias existe déjà sur cet hôte.",
   "forgeConfig.tokenRejected": "La forge a refusé le jeton. Vérifiez sa validité et ses autorisations.",

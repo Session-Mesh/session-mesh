@@ -69,6 +69,7 @@ const errors: Readonly<Record<string, string>> = {
   gitlab_marker_cleanup_required: 'forgeRenew.gitlabMarkerCleanup', credential_write_failed: 'forgeRenew.writeFailed',
   account_exists: 'forgeConfig.accountExists', account_token_rejected: 'forgeConfig.tokenRejected',
   gitlab_identity_unverified: 'forgeConfig.gitlabIdentity', gitlab_token_rejected: 'forgeConfig.tokenRejected',
+  gitlab_rotation_required: 'forgeConfig.gitlabRotationRequired',
   gitlab_account_mismatch: 'forgeConfig.gitlabMismatch', account_unavailable: 'forgeConfig.accountUnavailable',
   project_host_mismatch: 'forgeConfig.projectChanged', project_unavailable: 'forgeConfig.projectChanged',
   project_host_unavailable: 'forgeConfig.projectChanged',
@@ -422,7 +423,8 @@ export class ForgeConfigPanel {
     this.pending = false;
     if (!this.active || !this.ports.allowed()) return;
     const focus = {action: 'credential', key: id};
-    if (result === 'forgeRenew.saved') await this.load(generation === this.generation ? result : undefined, focus);
+    if (result === 'forgeRenew.saved' || result === 'forgeConfig.gitlabRotationRequired')
+      await this.load(generation === this.generation ? result : undefined, focus);
     else {
       const current = this.data?.accounts.find(account => key(account.host, account.account) === id);
       if (current && current.revision !== row.revision) this.rejected.delete(id);

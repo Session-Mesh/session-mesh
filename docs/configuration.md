@@ -71,11 +71,10 @@ approves each request in the page. Nothing is read from the forge before that.
 ### Enable it
 
 When the native web binary includes the GitHub and GitLab forge clients, forge watch is enabled
-at start if `<MESH_CONF_DIR>/forge-watch/tokens/` exists. The directory must be owned by the
-user running `mesh-web` and must not be group- or world-writable. Create it before starting
-`mesh-web`. If the directory is missing or unsuitable, the main Mesh page shows a setup notice
-to the owner. The missing-directory notice links to token creation for GitHub.com and GitLab.com,
-with `read_api` preselected on GitLab.com. If forge watch fails to start, the notice points to
+at start, creating an empty `<MESH_CONF_DIR>/forge-watch/tokens/` directory if needed. The directory
+must be owned by the user running `mesh-web` and must not be group- or world-writable. The owner can
+add credentials from Configuration. If the directory is unsuitable, the main Mesh page shows a setup notice
+to the owner. If forge watch fails to start, the notice points to
 the `mesh-web` startup logs.
 Enabling or disabling it needs a restart of `mesh-web`. An MCP server started after that advertises the `watch` tools;
 a session whose MCP server started earlier does not list them.
@@ -105,8 +104,10 @@ An alias starts with a lowercase ASCII letter and contains up to 32 lowercase le
 digits, underscores or hyphens. The alias `default` is reserved.
 
 Tell the agent the alias to use. It passes the alias as `account` in `watch.register`.
-The approval dialog names the selected account. With no alias, Mesh uses `tokens/<host>`.
-With an alias, Mesh uses only its file. A missing file leaves that selection unavailable.
+The approval dialog names the selected account. With no alias, Mesh resolves the project's
+configured account or the forge host's default account, falling back to `tokens/<host>` when
+no default is configured. The selected account stays attached to the request on retries.
+With an explicit alias, Mesh uses only its file. A missing file leaves that selection unavailable.
 Watches on the same URL can use different accounts and show their aliases in **Info**.
 Use the same alias when renewing a token for the same account. Give a different account a
 new alias and approve its watches separately. Quota pauses can still affect all watches on
@@ -114,18 +115,22 @@ the same API host.
 
 ### Renew a credential
 
-In the local Mesh interface, open **Configuration** and choose **Forge watch credentials**.
+In the local Mesh interface, open **Configuration** and choose **Forges**.
 Select the row for the host and account you want to renew.
 
 - **GitHub.com** opens the fine-grained token form with Pull requests and Actions read access, and
   a 90-day expiration. Select the repositories on GitHub, then enter the replacement into
   Mesh. Mesh checks that the new token and the current token belong to the same GitHub account.
   Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
-- **GitLab.com** can rotate the current token before expiration if it has `self_rotate` permission.
-  Use a token with `read_api` and `self_rotate` for this workflow. The new token is requested
+- **GitLab.com** can rotate the current active token before expiration if it has the `self_rotate`
+  or `api` scope. Use a token with `read_api` and `self_rotate` for this workflow. The new token is requested
   with a 90-day expiration, and GitLab revokes the old one immediately. Mesh checks that each
   token it rotates is dedicated to a single configured account. Any other tool using the old
   token loses access as well.
+  For an active token without either rotation scope, Mesh allows manual replacement with a new
+  active token belonging to the same GitLab account. The expiry date is shown in Configuration.
+  Mesh sends reminders to subscribed devices seven days, one day, six hours and one hour before
+  the token expires at midnight UTC at the start of the displayed expiry date.
 
 Mesh saves successful replacements privately and existing watches pick them up on their next read.
 Finish any manual file edit before starting a browser renewal. If the dialog was already open,
@@ -230,7 +235,8 @@ a successful poll. Opening **Info** uses the local watch data.
 for every host, or a comma-separated list of hosts, for example `github.com,gitlab.example.org`.
 Unset or empty keeps it off. An invalid item turns the whole setting off, and the log says so.
 Mesh reads it at start. Automatic approval applies to the default credential for each
-host. Watches on named accounts always require approval.
+host. Named accounts require approval by default. Configuration can set automatic watching for
+an individual account; the account policy applies to new requests.
 
 Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
 requests are approved automatically. They stay valid if you later remove the setting. A refusal

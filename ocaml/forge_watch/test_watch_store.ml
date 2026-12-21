@@ -46,7 +46,7 @@ let signal_history () =
       close store;
       let db = Sqlite3.db_open path in
       Alcotest.(check string) "fixture has a v7 store with an existing watch" "OK"
-        (Sqlite3.exec db "DROP TABLE watch_signals; DROP INDEX watches_grant; PRAGMA user_version=7" |> Sqlite3.Rc.to_string);
+        (Sqlite3.exec db "DROP TABLE watch_signals; DROP INDEX watches_grant; DROP INDEX grants_default_url; ALTER TABLE grants DROP COLUMN default_url; PRAGMA user_version=7" |> Sqlite3.Rc.to_string);
       ignore (Sqlite3.db_close db);
       let sample id value message = { id; value; message = Some message } in
       let refs sha target =
@@ -65,6 +65,8 @@ let signal_history () =
           (List.map snd (scope store watch))
       in
       let store = ok (open_store path) in
+      Alcotest.(check (option string)) "legacy omitted account is pinned during migration" (Some binding)
+        (ok (default_binding store ~recipient:owner ~url:binding));
       ok (observe ~signals:baseline store watch [ occurrence "old"; occurrence "new" ]);
       check_messages store watch [ "New PR event new" ];
       ok (observe ~signals:(pipeline "success" (Some "Pipeline success")) store watch []);
@@ -73,7 +75,7 @@ let signal_history () =
       close store;
       let db = Sqlite3.db_open path in
       Alcotest.(check string) "fixture has a v8 store with saved signals" "OK"
-        (Sqlite3.exec db "DROP INDEX watches_grant; PRAGMA user_version=8" |> Sqlite3.Rc.to_string);
+        (Sqlite3.exec db "DROP INDEX watches_grant; DROP INDEX grants_default_url; ALTER TABLE grants DROP COLUMN default_url; PRAGMA user_version=8" |> Sqlite3.Rc.to_string);
       ignore (Sqlite3.db_close db);
       let store = ok (open_store path) in
       Fun.protect ~finally:(fun () -> close store) (fun () ->
@@ -845,7 +847,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 9" [ "9" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 10" [ "10" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]

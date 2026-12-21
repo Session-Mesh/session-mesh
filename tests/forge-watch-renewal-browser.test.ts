@@ -586,6 +586,31 @@ test('configuration manages multiple accounts, defaults, project selection and m
   } finally { await browser.close(); }
 });
 
+test('a stale manual replacement refreshes GitLab rotation eligibility', {skip, timeout: 15_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const state = fixtureConfiguration([{host: 'gitlab.com', account: 'work', revision: 'a'.repeat(64)}]);
+    state.accounts[0]!.gitlab = {available: true, active: true, expiresAt: null, selfRotate: false, dueReminder: null};
+    let posts = 0;
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({json: state});
+      assert.equal(new URL(route.request().url()).pathname, api + '/replace');
+      posts += 1;
+      state.accounts[0]!.gitlab!.selfRotate = true;
+      return route.fulfill({status: 409, json: {error: 'gitlab_rotation_required'}});
+    });
+    const dialog = await openRenewal(page);
+    await dialog.getByRole('button', {name: 'Replace token · gitlab.com · Account work'}).click();
+    await dialog.getByLabel('New token', {exact: true}).fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await dialog.getByText('This token supports rotation. Use Rotate token to renew it.').waitFor();
+    await dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account work'}).waitFor();
+    assert.equal(posts, 1, 'no automatic rotation or manual retry');
+    assert.ok(!(await page.content()).includes(fixtureToken));
+  } finally { await browser.close(); }
+});
+
 test('an empty host can add its implicit account and a missing project override can be cleared', {skip, timeout: 15_000}, async () => {
   const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
   try {
