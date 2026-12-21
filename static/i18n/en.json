@@ -889,6 +889,7 @@
   "mobile.fontDown": "Smaller text",
   "mobile.fontUp": "Larger text",
   "mobile.panels": "Panes",
+  "mobile.addTab": "Add a tab",
   "mobile.panelsAria": "Open panes",
   "mobile.panelsTitle": "Choose a pane; the session goes on",
   "mobile.piScroll": "Restore Pi full-screen scrolling",

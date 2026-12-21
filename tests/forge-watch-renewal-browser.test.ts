@@ -7,6 +7,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {chromium, type Page, type Route} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 
 const chromiumPath = process.env.MESH_CHROMIUM || '';
 const skip = !chromiumPath && !process.env.MESH_REQUIRE_BROWSER ? 'set MESH_CHROMIUM to exercise browser renewal' : false;
@@ -204,8 +205,7 @@ test('French mobile configuration handles missing routes and hides renewal on cu
     const mobile = await browser.newPage({locale: 'fr-FR', serviceWorkers: 'block', isMobile: true, hasTouch: true, viewport: {width: 390, height: 780}});
     let status = 404;
     await servePage(mobile, route => route.fulfill({status}));
-    await mobile.locator('#btn-menu').click();
-    await mobile.locator('#btn-mobile-actions').click();
+    await openMobileActions(mobile);
     await mobile.locator('[data-mobile-action="btn-config"]').click();
     const entry = mobile.locator(forges);
     await entry.click();
