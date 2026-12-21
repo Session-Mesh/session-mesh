@@ -94,6 +94,8 @@ async function openMesh(browser: Browser, phone: boolean, spy = false): Promise<
 export async function openMenu(page: Pick<Page, 'tap' | 'evaluate' | 'click' | 'getByRole' | 'waitForSelector'>, phone: boolean): Promise<void> {
   if (phone) {
     try {
+      if (!await page.evaluate(() => document.querySelector('#line-keys')?.getAttribute('aria-expanded') === 'true'))
+        await page.tap('#line-keys');
       await page.tap('#keys [data-k="file"]');
     } catch (error) {
       try {

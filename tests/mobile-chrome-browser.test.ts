@@ -153,6 +153,8 @@ describe('mobile chrome', {skip}, () => {
     await phone.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'safe-keys'));
     await phone.evaluate(() => active.show('safe-keys'));
     await phone.waitForFunction(() => active?.id === 'safe-keys' && !(document.querySelector('#keys') as HTMLElement).hidden);
+    assert.equal(await phone.locator('#keys').isVisible(), false);
+    await phone.locator('#line-keys').tap();
     await phone.evaluate(() => document.fonts.ready);
     assert.equal(await phone.evaluate(() => {
       const selected = active;
@@ -171,7 +173,7 @@ describe('mobile chrome', {skip}, () => {
       keys.scrollLeft = key.offsetLeft - keys.offsetLeft;
       await new Promise(requestAnimationFrame);
       const interrupt = key.getBoundingClientRect();
-      const send = document.querySelector('#line button[type="submit"], #line button')!.getBoundingClientRect();
+      const send = document.querySelector('#line button[type="submit"]')!.getBoundingClientRect();
       return {
         initiallyOffscreen: initial.left >= innerWidth,
         initialLeft: initial.left,
@@ -197,6 +199,7 @@ describe('mobile chrome', {skip}, () => {
     await phone.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'safe-swipe'));
     await phone.evaluate(() => active.show('safe-swipe'));
     await phone.waitForFunction(() => active?.id === 'safe-swipe' && !(document.querySelector('#keys') as HTMLElement).hidden);
+    await phone.locator('#line-keys').tap();
     await phone.evaluate(() => {
       const swiped: string[] = [];
       (window as any).__swipeKeys = swiped;

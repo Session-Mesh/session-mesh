@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {test} from 'node:test';
+import type {Page} from 'playwright-core';
+import {frames, forget, recordInputFrames} from './phone-direct-line-lib.ts';
+import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
+
+declare const active: any;
+declare const lineComposing: boolean;
+declare function openWeb(target: string): Promise<void>;
+declare function refresh(): Promise<void>;
+
+const PHONE = {width: 390, height: 780};
+const field = (page: Page) => page.locator('#line-text');
+async function fits(page: Page) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const box = await field(page).boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= page.viewportSize()!.width &&
+    box.y >= 0 && box.y + box.height <= page.viewportSize()!.height);
+}
+async function session(page: Page, name: string) {
+  await page.locator('#btn-menu').click();
+  await page.locator('[data-session-filter="all"]').click();
+  await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
+  await page.waitForFunction(name => active.id === name && active.conn?.terminal?.isOpen() && !active.conn.replaying, name);
+}
+
+test('phone navigation preserves IME, independent drafts and scroll, and fits the keyboard viewport', {skip, timeout: 90000}, async () => {
+  const mesh = new TerminalMesh();
+  try {
+    await mesh.start();
+    await mesh.newShell('mobile-a');
+    await mesh.newShell('mobile-b');
+    const page = await mesh.openPage('mobile-a', PHONE, recordInputFrames, undefined, {phone: true});
+    await fits(page);
+    assert.equal(await page.locator('#keys').isVisible(), false);
+    await page.locator('#line-keys').click();
+    assert.equal(await page.locator('#keys').isVisible(), true);
+    await page.locator('#keys [data-k="ctrl"]').click();
+    assert.equal(await page.locator('#keys [data-k="ctrl"]').evaluate(el => el.classList.contains('on')), true);
+    await page.locator('#line-keys').click();
+    assert.equal(await page.locator('#keys').isVisible(), false);
+    assert.equal(await page.locator('#keys [data-k="ctrl"]').evaluate(el => el.classList.contains('on')), false);
+    await field(page).fill('draft ');
+    await field(page).press('End');
+    await forget(page);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Input.imeSetComposition', {text: '漢', selectionStart: 1, selectionEnd: 1});
+      await page.waitForFunction(() => lineComposing);
+      assert.equal(await field(page).inputValue(), 'draft 漢');
+      await page.locator('#btn-menu').tap();
+      assert.equal(await page.locator('#side').evaluate(el => Math.round(el.getBoundingClientRect().width)), 390);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !lineComposing);
+      assert.equal(await field(page).inputValue(), 'draft 漢');
+    } finally { await cdp.detach(); }
+    await page.locator('#btn-mobile-panels').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-mobile-panels');
+    assert.ok(!(await frames(page)).join('').includes('draft'));
+    await session(page, 'mobile-b');
+    assert.equal(await field(page).inputValue(), '');
+    await field(page).fill('draft B');
+    await session(page, 'mobile-a');
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    await session(page, 'mobile-b');
+    assert.equal(await field(page).inputValue(), 'draft B');
+    await session(page, 'mobile-a');
+    await field(page).focus();
+    await page.setViewportSize({width: 390, height: 390});
+    await fits(page);
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    await page.setViewportSize({width: 320, height: 780});
+    await fits(page);
+    await page.evaluate(() => new Promise<void>(resolve => active.term.write(
+      Array.from({length: 160}, (_, i) => `scroll ${i}\r\n`).join(''), resolve)));
+    await page.locator('.pane.active .term').hover();
+    await page.mouse.wheel(0, -400);
+    await page.waitForFunction(() => !active.conn.followOutput && active.term.buffer.active.viewportY < active.term.buffer.active.baseY);
+    const oldScroll = await page.evaluate(() => active.term.buffer.active.viewportY);
+    await page.locator('#btn-menu').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => active.term.buffer.active.viewportY), oldScroll);
+    // Open a separate panel through the Panels entry so its document and the live
+    // terminal keep their individual scroll positions when switching between them.
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-add-panel').click();
+    const target = path.join(mesh.home, 'mobile-document.html');
+    fs.writeFileSync(target, '<!doctype html><html><body style="height:2400px"><input id="doc-input">Document</body></html>');
+    await page.evaluate(target => openWeb(target), target);
+    const doc = page.frameLocator('.pane.active iframe:not([hidden])');
+    await doc.locator('body').waitFor();
+    await doc.locator('#doc-input').fill('document draft');
+    await doc.locator('body').evaluate(() => window.scrollTo(0, 400));
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-a'}).click();
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    assert.equal(await page.evaluate(() => active.term.buffer.active.viewportY), oldScroll);
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-document.html'}).click();
+    assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
+    // Both adding and closing a separate tab must leave this already-loaded
+    // iframe's document connected. A reparented iframe would reset its input.
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-add-panel').click();
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-document.html'}).click();
+    assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
+    assert.equal(await doc.locator('#doc-input').inputValue(), 'document draft');
+    await page.locator('#btn-mobile-panels').click();
+    await page.locator('#mobile-panels-list .mobile-panel-row > button:last-child').last().click();
+    await page.keyboard.press('Escape');
+    assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
+    assert.equal(await doc.locator('#doc-input').inputValue(), 'document draft');
+    // The short landscape drawer retains secondary account/device controls.
+    await page.setViewportSize({width: 667, height: 375});
+    await page.locator('#btn-menu').click();
+    await page.locator('#btn-push').evaluate(el => { (el as HTMLElement).hidden = false; });
+    for (const selector of ['#lang-select', '#theme-select', '#btn-reload', '#btn-push', '[popovertarget="logout-pop"]']) {
+      const control = page.locator(selector);
+      await control.scrollIntoViewIfNeeded();
+      assert.equal(await control.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !!target && (target === el || el.contains(target));
+      }), true, selector);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(!(await frames(page)).join('').includes('draft'));
+    await page.context().close();
+  } finally { await mesh.stop(); }
+});
+
+test('phone decisions are counted, filterable, and can be reopened immediately after Later', {skip, timeout: 90000}, async () => {
+  const mesh = new TerminalMesh();
+  try {
+    await mesh.start();
+    for (const name of ['mobile-current', 'mobile-waiting', 'mobile-unread']) await mesh.newShell(name);
+    let answered = 0;
+    const page = await mesh.openPage('mobile-current', PHONE, undefined, undefined, {phone: true, routes: async page => {
+      await page.route('**/api/sessions*', async route => {
+        const response = await route.fetch({url: withoutSince(route.request().url())});
+        const listing = await response.json();
+        const source = listing.mesh?.find((row: any) => row.id === 'mobile-current');
+        if (source) {
+          const actor = {id: source.name, created: source.created, agent: 'codex'};
+          listing.sessionRequests = [{id: 'request-demo', state: 'pending', action: 'restart', source: actor}];
+          listing.agentMailConsent = [{id: 'message-demo', state: 'pending', message_id: 'message-1', source: actor, target: actor}];
+          listing.forgeWatchRequests = [{id: 'a'.repeat(32), state: 'pending', recipient: actor, request: 'https://github.com/example/project/pull/7', host: 'github.com', repository: 'example/project', number: 7, created: source.created}];
+        }
+        for (const row of listing.mesh ?? []) {
+          if (row.id === 'mobile-waiting') row.agent = {type: 'codex', status: 'waiting', since: listing.now, updated: listing.now};
+          if (row.id === 'mobile-unread') row.agent = {type: 'codex', status: 'idle', updated: listing.now + 600};
+        }
+        await route.fulfill({response, json: listing});
+      });
+      await page.route('**/api/**/decision', route => { answered++; return route.fulfill({json: {ok: true}}); });
+    }});
+    await page.evaluate(() => refresh());
+    await page.waitForFunction(() => document.querySelector('#btn-menu')?.getAttribute('data-badge') === '4');
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'pending requests do not steal the phone workspace');
+    await page.locator('#btn-menu').click();
+    await page.locator('[data-session-filter="decisions"]').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#list [data-mobile-decision]').count(), 3);
+    assert.equal(await page.locator('#list [data-id="mobile-waiting"]').count(), 1);
+    assert.equal(await page.locator('#list [data-id="mobile-unread"]').count(), 0);
+    for (const [kind, dialog] of [['session','dlg-session-request'], ['mail','dlg-agent-mail-consent'], ['forge','dlg-forge-watch-request']]) {
+      const button = page.locator(`[data-mobile-decision="${kind}"]`);
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await page.locator(`#${dialog}[open]`).waitFor();
+      await page.locator(`#${dialog} button[value="later"]`).focus();
+      await page.keyboard.press('Enter');
+      await page.locator(`#${dialog}[open]`).waitFor({state: 'hidden'});
+      assert.equal(await button.isVisible(), true);
+      assert.equal(await button.evaluate(el => document.activeElement === el), true, 'Later returns focus to the pending decision');
+      await button.click();
+      await page.locator(`#${dialog}[open]`).waitFor();
+      await page.keyboard.press('Escape');
+    }
+    assert.equal(answered, 0);
+    await page.locator('[data-session-filter="unread"]').click();
+    assert.equal(await page.locator('#list [data-id="mobile-unread"]').count(), 1);
+    assert.equal(await page.locator('#list [data-id="mobile-waiting"]').count(), 0);
+    await page.locator('[data-session-filter="all"]').click();
+    assert.equal(await page.locator('#list [data-id="mobile-current"][aria-current="true"]').count(), 1);
+    await page.locator('#filter').fill('mobile-unread');
+    assert.equal(await page.locator('#list [data-id="mobile-current"]').count(), 0);
+    await page.context().close();
+  } finally { await mesh.stop(); }
+});
