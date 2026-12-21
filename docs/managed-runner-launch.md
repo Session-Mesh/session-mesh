@@ -137,6 +137,13 @@ sides from the same locally verified approval before restarting them.
 
 ### Reading documents on a personal runner
 
+First [enable the local extension](local-extension.md#enabling-it) and pair a dedicated
+client. Set the runner's `scopedLocalV1.clientId` to the same value as
+`MESH_RUNNER_LOCAL_CLIENT_ID` on the local Mesh web service. For each session you want
+to open, grant that client only [the `list` right](local-extension.md#permissions) for
+the exact `(name, created)` pair. The service rejects requests if the client also holds
+`output` or `replay` for that session.
+
 Document access is a separate opt-in. Set `ownerDocumentsV1` to the same locally verified
 digest as `ownerControlV1`. On the local Mesh web service, set `MESH_RUNNER_DOCUMENT_CLIENT_ID`
 to the configured `MESH_RUNNER_LOCAL_CLIENT_ID` and `MESH_RUNNER_DOCUMENT_APPROVAL` to that
