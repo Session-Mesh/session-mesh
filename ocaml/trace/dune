@@ -1,7 +1,7 @@
 (library
  (name mesh_trace_journal)
  (modules mesh_trace_journal)
- (libraries mcp-kit yojson digestif unix threads))
+ (libraries mesh_environment mcp-kit yojson digestif unix threads))
 
 (executable
  (name mesh_mcp_trace_plugin)
