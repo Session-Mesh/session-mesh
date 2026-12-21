@@ -2,4 +2,4 @@
  (name mesh_runner_main)
  (public_name mesh-runner)
  (modules mesh_runner_main)
- (libraries runner_console work_read work_write work_mcp mesh_trace_journal mesh_logout_all mesh_read mesh_session_cli mesh_runner_commands mcp-kit.stdio unix))
+ (libraries mesh_environment runner_console work_read work_write work_mcp mesh_trace_journal mesh_logout_all mesh_read mesh_session_cli mesh_runner_commands mcp-kit.stdio unix))
