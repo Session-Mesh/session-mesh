@@ -17,6 +17,8 @@ import {waitFor} from './ptyhost-wire-lib.ts';
 import {fakePtyHost, type Front, startFront} from './web-front-lib.ts';
 import {createRunnerUpload, UPLOAD_WINDOW} from '../static/runner-upload-v3.ts';
 import {createUploadReceiver} from '../backend/readonly-runner/managed-v1-upload.ts';
+import {selectOwnerSession} from '../backend/readonly-runner/managed-v1-selection.ts';
+import {readOwnerSessions} from '../backend/readonly-runner/owner-session-file.ts';
 import {createScopedSessionClient} from '../backend/readonly-runner/scoped-session-client.ts';
 
 const ALPHA = {name: 'alpha', created: 1764950400.25};
@@ -352,6 +354,48 @@ test('dedicated runner reads only a fresh authoritative incarnation row', {timeo
     assert.equal((await reader.readDocument(BETA, url, authorize)).kind, 'out_of_scope');
     fs.truncateSync(target, 0);
     assert.deepEqual(await reader.readDocument(ALPHA, url, authorize), {kind: 'file', bytes: Buffer.alloc(0)});
+
+    // Keep both the native front and its client alive across all four menus.
+    // Publication and the dedicated client's List grant change independently.
+    const grantFile = path.join(fs.realpathSync(where.home), 'owner.json');
+    const publish = (sessions: typeof ALPHA[]) => {
+      fs.writeFileSync(grantFile + '.new', JSON.stringify({approval, sessions}), {mode: 0o600});
+      fs.renameSync(grantFile + '.new', grantFile);
+    };
+    const choose = async (target: typeof ALPHA, expected: typeof ALPHA[]) => {
+      const current = [ALPHA, BETA];
+      let menu;
+      const channel = {
+        readyState: 'open', addEventListener() {}, removeEventListener() {},
+        send(body: string) { menu = JSON.parse(body).sessions; },
+        close() { this.readyState = 'closed'; },
+      };
+      const ready = {handoff(next: (event: {data: unknown}) => void) {
+        next({data: JSON.stringify({v: 2, t: 'select', ...target})});
+      }};
+      const picked = await selectOwnerSession(channel, ready, current, {
+        listed: async session => (await reader.project(session)).kind === 'row',
+        allowed: () => readOwnerSessions(grantFile, approval),
+        live: async () => current,
+      });
+      assert.deepEqual(menu, expected);
+      assert.deepEqual(picked, target);
+    };
+    const setBeta = async (rights: string[]) => {
+      const result = await page(where, 'POST', '/api/local-clients/grant',
+        {client_id: credential.client_id, session: BETA, rights});
+      assert.equal(result.status, 200);
+    };
+    publish([ALPHA, BETA]);
+    await choose(ALPHA, [ALPHA]);
+    await setBeta(['list']);
+    await choose(BETA, [ALPHA, BETA]);
+    publish([BETA]);
+    await choose(BETA, [BETA]);
+    publish([ALPHA, BETA]);
+    await setBeta([]);
+    await choose(ALPHA, [ALPHA]);
+
     fs.truncateSync(target, 4194305);
     assert.equal((await reader.readDocument(ALPHA, url, authorize)).kind, 'too_large');
     assert.deepEqual(await reader.project(BETA), {kind: 'out_of_scope'});
