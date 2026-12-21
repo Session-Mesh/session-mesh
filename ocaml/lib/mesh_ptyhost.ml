@@ -64,27 +64,7 @@ let parse payload =
 
 let error = `Assoc [ ("error", `String "invalid request") ]
 
-let whitelist =
-  [
-    "HOME";
-    "USER";
-    "LOGNAME";
-    "PATH";
-    "SHELL";
-    "LANG";
-    "LC_ALL";
-    "LC_CTYPE";
-    "XDG_RUNTIME_DIR";
-    "MESH_RUNTIME_DIR";
-    "XDG_CONFIG_HOME";
-    "XDG_DATA_HOME";
-    "DBUS_SESSION_BUS_ADDRESS";
-    "DISPLAY";
-    "WAYLAND_DISPLAY";
-    "SSH_AUTH_SOCK";
-    "EDITOR";
-    "VISUAL";
-  ]
+let whitelist = Mesh_environment.pty_inherited
 
 let valid_string ?(maximum = 4096) value = valid_utf8 ~maximum ~nul:false value
 
@@ -113,7 +93,7 @@ type isolated_agent = {
 }
 
 let isolated_agent_from_environment () =
-  match Sys.getenv_opt "MESH_PTY_AGENT_UID" with
+  match Mesh_environment.(read pty_agent_uid) with
   | None -> None
   | Some value ->
       let uid =
@@ -255,9 +235,10 @@ let environment fields =
      be both): never two entries for one key. *)
   let base =
     List.filter_map
-      (fun key ->
+      (fun setting ->
+        let key = Mesh_environment.name setting in
         if List.mem_assoc key extra then None
-        else Option.map (fun v -> (key, v)) (Sys.getenv_opt key))
+        else Option.map (fun v -> (key, v)) (Mesh_environment.read setting))
       whitelist
   in
   let path =
@@ -458,14 +439,7 @@ let session_json ?(relaunch = true) s =
    is attached, the lease holds for this many more seconds, time for a
    reconnecting page to assert it again. [MESH_PTYHOST_HUMAN_LEASE_GRACE]
    sets it, when it is a finite number >= 0. *)
-let human_lease_grace =
-  lazy
-    (match
-       Option.bind (Sys.getenv_opt "MESH_PTYHOST_HUMAN_LEASE_GRACE")
-         (fun value -> float_of_string_opt (String.trim value))
-     with
-    | Some seconds when Float.is_finite seconds && seconds >= 0. -> seconds
-    | _ -> 600.)
+let human_lease_grace = lazy Mesh_environment.(read human_lease_grace)
 
 let lease_connection_opened s client_id =
   let count =
@@ -1637,7 +1611,7 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                             if selected_preset then "/bin/bash"
                             else
                               Option.value ~default:"/bin/bash"
-                                (Sys.getenv_opt "SHELL")
+                                (Mesh_environment.(read shell))
                       in
                       let spawn_cwd, arguments =
                         match isolated_agent with
@@ -3325,7 +3299,7 @@ let run_impl ~clients ?project_store_hook ?project_observation_hook
             Eio.Time.Mono.sleep (Eio.Stdenv.mono_clock env) 5.;
             failwith "child cleanup exceeded five-second budget"))
   in
-  match Sys.getenv_opt "MESH_PTY_OBSERVE_BASENAME" with
+  match Mesh_environment.(read pty_observe_basename) with
   | None -> serve None
   | Some basename ->
       Observe.with_sink ~directory ~basename
