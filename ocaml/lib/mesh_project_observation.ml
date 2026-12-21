@@ -97,9 +97,7 @@ let readable path executable =
   with Unix.Unix_error _ -> false
 let runtime_ready t = match t.runtime with Some (exe,entry) -> readable exe true && readable entry false | None -> false
 let make ?(hook = fun _ -> ()) ?(now = now_default) ~boot ~store () =
-  let runtime = match Sys.getenv_opt "MESH_PROJECT_OBSERVATION_RUNTIME", Sys.getenv_opt "MESH_PROJECT_OBSERVATION_ENTRY" with
-    | Some exe, Some entry when not (Filename.is_relative exe || Filename.is_relative entry) -> Some (exe,entry)
-    | _ -> None in
+  let runtime = Mesh_environment.observation_runtime () in
   let runtime_initial_ready = match runtime with Some (exe,entry) -> readable exe true && readable entry false | None -> false in
   let t = {boot;store;lock=Mutex.create ();hook;now;runtime;runtime_initial_ready;records=Hashtbl.create 128;active=0;controls=0;charged=fixed_charge} in
   emit t (Charge ("fixed-record-result-reservations", fixed_charge));

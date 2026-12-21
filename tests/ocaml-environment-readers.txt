@@ -9,7 +9,6 @@ ocaml/history/mesh_history_index.ml
 ocaml/lib/mesh_artifacts_worker.ml
 ocaml/lib/mesh_board_mcp.ml
 ocaml/lib/mesh_notes_connector.ml
-ocaml/lib/mesh_project_observation.ml
 ocaml/lib/mesh_project_store_io.ml
 ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml

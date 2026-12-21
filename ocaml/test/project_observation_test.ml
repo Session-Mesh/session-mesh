@@ -126,7 +126,17 @@ let unverified_reason_is_sticky () =
       Alcotest.(check bool) "unverified cleanup never acquires terminal expiry" true (U.member "identity_retention_ms" retained=`Null);
       let b=start manager revision 601 in wait manager revision b "cleanup-pending";
       check "late unverified ownership retains both active charges" "worker-capacity" (value(start manager revision 602) "code"))
+let startup_runtime () =
+  fixture (fun root _ manager _ _ _ _ ->
+      let configured m = U.to_bool (U.member "runtime_configured" (O.capability m)) in
+      Unix.putenv "MESH_PROJECT_OBSERVATION_ENTRY" "relative";
+      Alcotest.(check bool) "existing manager keeps runtime" true (configured manager);
+      let store = S.make ~root ~boot ~machine:(fun () -> "host") () in
+      let next = O.make ~boot ~store () in
+      Alcotest.(check bool) "next manager rejects relative entry" false (configured next))
+
 let ()=Alcotest.run "native observation ownership" ["ownership",[
+    Alcotest.test_case "runtime sampled at startup" `Quick startup_runtime;
     Alcotest.test_case "unverified reason survives deadline and cancellation" `Quick unverified_reason_is_sticky;
     Alcotest.test_case "completed monotonic TTL never extended by replay" `Quick completed_ttl;
     Alcotest.test_case "blocked real capture deadline accounting and retention" `Quick deadline_capture;

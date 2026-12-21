@@ -121,6 +121,7 @@
  (name mesh_project_observation)
  (modules mesh_project_observation)
  (libraries
+  mesh_environment
   mesh_project_store
   mesh_project_codec
   yojson
