@@ -10,17 +10,17 @@ function* sources(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, {withFileTypes: true})) {
     const file = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!['_build', 'test', 'tests', 'fixtures'].includes(entry.name) &&
-          file !== 'ocaml/base/environment') yield* sources(file);
+      if (!['_build', 'test', 'tests', 'fixtures'].includes(entry.name)) yield* sources(file);
     } else if (entry.isFile() && /\.ml$/.test(file) && !/^test_|_test\.ml$/.test(entry.name)) {
-      yield file;
+      if (file !== 'ocaml/base/environment/mesh_environment.ml') yield file;
     }
   }
 }
 
-test('direct OCaml environment readers stay within the migration list', () => {
+test('only the environment registry reads the process environment', () => {
   const readers = [...sources('ocaml')].filter(file =>
-    /\b(?:Sys|Unix)\s*\.\s*(?:getenv(?:_opt)?|secure_getenv|environment)\b/.test(readFileSync(file, 'utf8')));
+    /\b(?:Sys|Unix|UnixLabels)\s*\.\s*(?:getenv(?:_opt)?|secure_getenv|environment|unsafe_environment)\b/.test(readFileSync(file, 'utf8')));
   const allowed = readFileSync('tests/ocaml-environment-readers.txt', 'utf8').split('\n').filter(Boolean);
-  assert.deepEqual(readers.sort(), allowed, 'Move new reads to Mesh_environment and remove converted paths');
+  assert.deepEqual(allowed, [], 'The migration list must stay empty');
+  assert.deepEqual(readers.sort(), [], 'Move new reads to Mesh_environment and remove converted paths');
 });
