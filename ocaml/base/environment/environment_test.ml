@@ -147,6 +147,16 @@ let runner_settings () =
     [trace_plugin, "MESH_MCP_TRACE_PLUGIN"; history_db, "MESH_HISTORY_DB"];
   Alcotest.(check (option string)) "unrelated" None (directory_source "PATH")
 
+let cli_paths () =
+  List.iter (fun (raw, expected) ->
+      let source = cli_path_source ~getenv:(fun _ -> raw) in
+      Alcotest.(check (option string)) "home" expected (source "HOME");
+      List.iter (fun key ->
+          Alcotest.(check (option string)) key raw (source key))
+        ["MESH_PORT"; "MESH_CONF_DIR"; "MESH_CACHE_DIR"];
+      Alcotest.(check (option string)) "no identity" None (source "MESH_SESSION"))
+    [None, None; Some "", Some "/"; Some " ", Some " "; Some "/tmp", Some "/tmp"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -160,4 +170,5 @@ let () =
                   Alcotest.test_case "connectors" `Quick connector_settings;
                   Alcotest.test_case "update settings" `Quick update_settings;
                   Alcotest.test_case "runner settings" `Quick runner_settings;
+                  Alcotest.test_case "CLI paths" `Quick cli_paths;
                   Alcotest.test_case "observation" `Quick observation]]
