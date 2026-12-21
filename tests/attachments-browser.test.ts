@@ -94,7 +94,9 @@ async function openMesh(browser: Browser, phone: boolean, spy = false): Promise<
 export async function openMenu(page: Pick<Page, 'tap' | 'evaluate' | 'click' | 'getByRole' | 'waitForSelector'>, phone: boolean): Promise<void> {
   if (phone) {
     try {
-      if (!await page.evaluate(() => document.querySelector('#line-keys')?.getAttribute('aria-expanded') === 'true'))
+      // The optional key-strip state read may itself fail on a closing page.
+      // Let the actual tap report its failure, as with the diagnostic read.
+      if (await page.evaluate(() => document.querySelector('#line-keys')?.getAttribute('aria-expanded') === 'false').catch(() => false))
         await page.tap('#line-keys');
       await page.tap('#keys [data-k="file"]');
     } catch (error) {
@@ -170,9 +172,16 @@ describe('the attachment menu in real Chromium', {skip}, () => {
   for (const closedPage of [false, true]) {
     test(`phone menu diagnostics preserve the original failure (closed page: ${closedPage})`, async () => {
       const failure = new Error('synthetic invisible attachment button');
+      let reads = 0;
       const tab = {
-        tap: async () => { throw failure; },
-        evaluate: async () => { if (closedPage) throw new TypeError('synthetic closed page'); return {touch: true, keysHidden: true}; },
+        tap: async (selector: string) => {
+          assert.equal(selector, '#keys [data-k="file"]');
+          throw failure;
+        },
+        evaluate: async () => {
+          if (closedPage) throw new TypeError('synthetic closed page');
+          return ++reads === 1 ? false : {touch: true, keysHidden: true};
+        },
       };
       await assert.rejects(openMenu(tab as unknown as Page, true), (error: Error & {notes?: string[]}) => {
         assert.equal(error, failure);
