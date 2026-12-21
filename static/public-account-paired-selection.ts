@@ -31,9 +31,9 @@ export type PublicPairedRunnerBridge = Readonly<{
   enabled: true;
   /** Only a dedicated hosted document may start the full UI after local control consent. */
   interactiveMesh?: true;
-  resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal, retainedOnly?: boolean): Promise<TrustedPublicPairing | null>;
+  resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal, retainedOnly?: boolean, automatic?: boolean): Promise<TrustedPublicPairing | null>;
   chooseSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
-    signal: AbortSignal): Promise<ExactRunnerSession | null>;
+    signal: AbortSignal, automatic?: boolean): Promise<ExactRunnerSession | null>;
   attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal,
     pairingAccount: string): Promise<void> | void;
   /** A verified chooser can be abandoned before the page owns a transport. */
@@ -84,7 +84,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     catch { /* A host callback cannot create an unhandled pairing task or retain a failed connection. */ }
   };
   lifetime.addEventListener('abort', () => { attached?.close(); attached = null; }, {once: true});
-  const select: RemoteRunnerSelection = async (runner, attemptSignal) => {
+  const select: RemoteRunnerSelection = async (runner, attemptSignal, automatic) => {
     if (!bridge?.enabled) return 'unpaired';
     if (lifetime.aborted || attemptSignal.aborted) return 'unavailable';
     if (bridge.interactiveMesh === true) {
@@ -101,7 +101,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     if (replacing && (account !== replacing.account || runner.runnerId !== replacing.runner.runnerId ||
         runner.registrationId !== replacing.runner.registrationId)) return 'unavailable';
     let trusted: TrustedPublicPairing | null;
-    try { trusted = await bridge.resolve(runner, account, linked, !!replacing); }
+    try { trusted = await bridge.resolve(runner, account, linked, !!replacing, automatic); }
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
     if (replacing && (trusted.retainedApproval !== replacing.envelope || trusted.localQr || trusted.renewalStore)) return 'unpaired';
@@ -141,7 +141,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
           verifiedInventory = true;
           attemptSignal.addEventListener('abort', release, {once: true});
         }
-        return bridge.chooseSession(runner, sessions, signal);
+        return bridge.chooseSession(runner, sessions, signal, automatic);
       },
       requestScoped: unsupportedScopedRequest,
       directScopedInventory: trusted.directScopedInventory === true,

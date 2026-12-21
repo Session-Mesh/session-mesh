@@ -7,7 +7,7 @@ import type {MeshTransport} from './transport-contract.ts';
 import {prepareInteractiveRunnerTransport} from './runner-interactive-transport.ts';
 
 type Options = Readonly<{transport: MeshTransport; storagePrefix: string; unauthenticated: null}>;
-export type Started = Readonly<{dispose(): void; canSwitch?(): boolean;
+export type Started = Readonly<{dispose(): void; canSwitch?(): boolean; canLeaveAfterLoss?(): boolean;
   suspendForSwitch?(): void; replaceForSwitch?(options: Options): Promise<void>}>;
 type Start = (options: Options) => Promise<Started>;
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;

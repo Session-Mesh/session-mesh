@@ -563,7 +563,7 @@ test('after expiry network recovery and explicit switches restore only the reque
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
             window.lose = () => bridge.networkLost(signal);
-            window.switchTo = target => window.login.selectRegistration.beginSwitch(signal, target);
+            window.switchTo = (target, delay) => window.login.selectRegistration.beginSwitch(signal, target, delay);
             return 'pending';
           };
         }`}));
@@ -587,8 +587,10 @@ test('after expiry network recovery and explicit switches restore only the reque
         w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
         w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
-          start: async () => ({canSwitch: () => true, dispose() {},
-            suspendForSwitch() {throw new Error('terminal suspended before sign-in');}, replaceForSwitch() {}})};
+          resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
+          start: async () => ({canSwitch: () => !w.draft && !w.dead, dispose() {},
+            canLeaveAfterLoss: () => w.suspended && !w.draft,
+            suspendForSwitch() { w.suspended = true; }, replaceForSwitch() {}})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
           resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
             retained ? {retainedApproval: 'approved'} : null};
@@ -601,17 +603,46 @@ test('after expiry network recovery and explicit switches restore only the reque
     await page.evaluate(() => (window as any).login.selectRegistration(
       {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
     await page.clock.fastForward(301000);
-    await page.evaluate(() => { (window as any).lose(); (window as any).lose(); });
+    await page.evaluate(() => {
+      const w = window as any;
+      const hash = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = async (algorithm, bytes) => {
+        const result = await hash(algorithm, bytes);
+        if (bytes.byteLength === 43) {
+          crypto.subtle.digest = hash;
+          w.draft = 'unsent';
+        }
+        return result;
+      };
+      w.switchTo({name:'same',created:1.75});
+    });
+    await page.waitForFunction(() => (window as any).draft &&
+      !document.querySelector<HTMLButtonElement>('#account-public-sign-in')!.disabled, null, {timeout: 5000});
+    assert.equal(page.url(), origin);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account-auth.pending.v1')), null);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.draft = ''; w.lose(); w.dead = true;
+      if (!w.suspended) throw Error('failed peer not released before transport disposal');
+    });
+    await page.clock.fastForward(11000);
+    assert.equal(page.url(), origin);
+    await page.clock.fastForward(1100);
     await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
     assert.equal(new URL(page.url()).searchParams.get('code_challenge_method'), 'S256');
     await setup();
     assert.deepEqual(await page.evaluate(async () => {
       const w = window as any, signal = new AbortController().signal;
       const rows = [{runnerId:'run',registrationId:'other'}, {runnerId:'run',registrationId:'reg'}];
-      const runner = await w.login.selectRegistration.resumeRegistration(rows);
-      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal);
+      const candidate = w.login.selectRegistration.resumeRegistration(rows);
+      const runner = await candidate;
+      // A manual selection of the same rendered row must not inherit automatic recovery.
+      if (await w.fixtureBridge.resolve(runner, 'fixture', signal)) throw Error('manual retained-only');
+      if (await w.fixtureBridge.chooseSession(runner, [{name:'same',created:1.75}], signal))
+        throw Error('manual auto-open');
+      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal, false, true);
       const target = await w.fixtureBridge.chooseSession(runner,
-        [{name:'same',created:2},{name:'same',created:1.75}], signal);
+        [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
       return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
     }), ['reg','approved',{name:'same',created:1.75},false]);
 
@@ -631,9 +662,9 @@ test('after expiry network recovery and explicit switches restore only the reque
     assert.deepEqual(await page.evaluate(async () => {
       const w = window as any, signal = new AbortController().signal;
       const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
-      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal);
+      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal, false, true);
       const target = await w.fixtureBridge.chooseSession(runner,
-        [{name:'same',created:1.75},{name:'other',created:4},{name:'other',created:3}], signal);
+        [{name:'same',created:1.75},{name:'other',created:4},{name:'other',created:3}], signal, true);
       return [trusted.retainedApproval, target];
     }), ['approved',{name:'other',created:3}]);
   } finally { await browser.close(); }
