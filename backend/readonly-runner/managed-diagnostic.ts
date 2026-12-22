@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {CoordinationError, InvitationHttpError} from '../../static/runner-coordination-client.ts';
 import {UnapprovedPrompt} from './managed-v1-consent.ts';
 
 const MANAGED_DIAGNOSTIC_CODES = new Set([
@@ -20,6 +21,13 @@ const MANAGED_DIAGNOSTIC_CODES = new Set([
 
 /** Return only fixed diagnostic labels, never an arbitrary peer or library message. */
 export function managedDiagnosticCode(error: unknown): string {
+  if (error instanceof CoordinationError && error.operation === 'invite' && error.cause instanceof InvitationHttpError) {
+    switch (error.cause.diagnostic) {
+      case 'invite_gateway_unavailable': return 'invite_gateway_unavailable';
+      case 'invite_access_refused': return 'invite_access_refused';
+      default: return 'invite_http_error';
+    }
+  }
   if (error instanceof UnapprovedPrompt) return error.diagnostic;
   const code = error instanceof Error ? error.message : undefined;
   return typeof code === 'string' && MANAGED_DIAGNOSTIC_CODES.has(code) ? code : 'library_error';

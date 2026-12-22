@@ -314,3 +314,31 @@ test('a pending lookup crossing the lease boundary keeps its client until the ne
   await poll();
   assert.deepEqual(trace, ['Bearer synthetic-1', 'Bearer synthetic-1', 'Bearer synthetic-1', 'Bearer synthetic-2']);
 });
+
+test('persistent invitation reads survive gateway outages on one lease and stop at refusals', async () => {
+  const {createRunnerCoordination} = await import('../static/runner-coordination-client.ts');
+  const {managedDiagnosticCode} = await import('../backend/readonly-runner/managed-diagnostic.ts');
+  const signal = AbortSignal.timeout(5000);
+  const waits: number[] = [];
+  let leases = 0;
+  const statuses = [502, 503, 504, 200];
+  const api = createRunnerCoordination('https://coord.example', 'synthetic', async input => {
+    assert.equal(new URL(String(input)).pathname, '/coordination/v1/invite');
+    const status = statuses.shift();
+    assert.ok(status);
+    return status === 200 ? Response.json({id: 'selected'}) : new Response('discard', {status});
+  });
+  const client = coordinationFromLease(async () => { leases++; return api; }, async ms => { waits.push(ms); });
+  assert.equal(await client.invite('r', 'reg', signal), 'selected');
+  assert.equal(leases, 1);
+  assert.deepEqual(waits, [1000, 2000, 4000]);
+
+  for (const status of [400, 401, 403, 404, 409, 429, 500, 502, 503, 504]) {
+    const refused = createRunnerCoordination('https://coord.example', 'synthetic', async () =>
+      new Response('discard', {status, headers: status >= 502 ? {'Retry-After': '60'} : {}}));
+    const stopped = coordinationFromLease(async () => refused, async () => assert.fail('unexpected retry'));
+    await assert.rejects(stopped.invite('r', 'reg', signal), (e: unknown) =>
+      e instanceof CoordinationError && managedDiagnosticCode(e) ===
+        ([401, 403].includes(status) ? 'invite_access_refused' : 'invite_http_error'));
+  }
+});

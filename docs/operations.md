@@ -2900,6 +2900,10 @@ the page on your phone and choose the runner again. Select the session and grant
 control. If the runner reports an invalid selection or a failure closing the
 connection, check the [runner diagnostics](managed-runner-launch.md) before restarting it.
 
+While waiting for an invitation, a foreground machine runner automatically retries
+a lookup after HTTP 502, 503 or 504 without `Retry-After`. Leave the runner open.
+If it stops, check the [runner diagnostics](managed-runner-launch.md) before restarting it.
+
 If the foreground runner uses a machine identity, type `quit` and press Enter
 while it waits for an invitation. Cancelling this wait exits successfully.
 This guarantee does not apply to a single connection using a static bearer token.
