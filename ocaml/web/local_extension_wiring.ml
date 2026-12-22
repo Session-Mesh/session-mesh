@@ -251,7 +251,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
              remainder of I. This actor was attached with [draft=false], so
              the host releases its lease on detach even when H cannot arrive. *)
           let clean ~input_sent () =
-            if input_sent && not (Eio.Promise.is_resolved closed) then
+            if !input_sent && not (Eio.Promise.is_resolved closed) then
             Eio.Cancel.protect (fun () ->
                 ignore
                   (Eio.Time.with_timeout clock 2. (fun () ->

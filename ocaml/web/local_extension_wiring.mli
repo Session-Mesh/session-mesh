@@ -21,6 +21,14 @@ val binding : conf_dir:string -> Master_token.t -> unit -> string option
     creates a missing file and repairs a damaged one, so a failure is
     transient or a permission, never a logout). *)
 
+val write :
+  (module Term_session.PTY) ->
+  clock:float Eio.Time.clock_ty Eio.Resource.t ->
+  sw:Eio.Switch.t ->
+  Lx_protocol.session ->
+  (Lx_server.host_writer, [ `Unavailable | `Denied | `Unsupported ]) result
+(** Open one acknowledged, no-draft PTY-host writer for an incarnation. *)
+
 val start :
   sw:Eio.Switch.t ->
   net:[> [ `Generic | `Unix ] Eio.Net.ty ] Eio.Resource.t ->
