@@ -310,6 +310,7 @@
   "account.runnerQrTitle": "Connect to this runner",
   "account.runnerPairAgain": "Pair again",
   "account.runnerRemembered": "This browser is already paired with this runner. Confirm the connection.",
+  "account.runnerApprovalUntil": "Approval valid until",
   "account.runnerRenew": "Renew approval",
   "account.runnerRenewHelp": "This browser’s approval has expired. Renew it here and confirm on the runner’s computer, or use a new invitation.",
   "account.runnerRenewCheck": "Compare this fingerprint with the one on the runner. Approve on that computer only if they match.",
