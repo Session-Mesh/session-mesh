@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {parseSignedEnvelope} from './local-pairing-v1.ts';
 import {attachCamera} from './runner-camera.ts';
 import {takeScan, prefill, type ScannedInvitation} from './runner-invitation-link.ts';
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
@@ -93,6 +94,18 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
           browserCertificate: saved.browserCertificate, directScopedInventory: true};
         again.hidden = false;
         help.textContent = t('account.runnerRemembered');
+        if (!retainedOnly) {
+          const record = parseSignedEnvelope(saved.envelope);
+          if (record.kind === 'pairing_approval_v1') {
+            const expiry = new Date(record.approval.expiry * 1000);
+            const time = doc.createElement('time');
+            time.dateTime = expiry.toISOString();
+            time.textContent = expiry.toLocaleString(doc.documentElement.lang === 'fr' ? 'fr' : 'en', {
+              year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+            });
+            help.append(doc.createElement('br'), t('account.runnerApprovalUntil') + ' ', time);
+          }
+        }
         input.hidden = true; prepare.hidden = true; confirm.hidden = false;
         pin.textContent = t('account.runnerQrFingerprint') + ' ' + browserCertificateSha256(saved.browserCertificate);
         pin.hidden = false;

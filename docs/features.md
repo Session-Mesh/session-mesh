@@ -1585,6 +1585,9 @@ the runner asks for local consent before granting control.
 
 ### Renewing a browser approval
 
+When you connect manually from an already paired browser, the confirmation dialog shows
+when its approval expires in your local time zone. Reconnecting does not extend that date.
+
 When the saved approval expires, choose **Renew approval** on the same browser and
 compare the displayed fingerprint with the runner's local prompt. Approve only if they
 match. The browser replaces the saved approval after verifying the runner's new signed
