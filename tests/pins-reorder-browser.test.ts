@@ -562,6 +562,9 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       // Controls are excluded from drawer gestures. The top right now holds Close.
       const swipeLeft = async (target: Locator) => {
         const swipe = await position(target);
+        assert.ok(swipe.x > 65, 'the entire swipe stays inside the viewport');
+        assert.equal(await target.evaluate((el, {x, y}) => el.contains(document.elementFromPoint(x, y)), swipe),
+          true, 'the swipe starts on the intended drawer element');
         await send('touchStart', [swipe]);
         await send('touchMove', [{x: swipe.x - 65, y: swipe.y}]);
         await send('touchEnd', []);
