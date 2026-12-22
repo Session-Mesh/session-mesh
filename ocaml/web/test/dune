@@ -61,6 +61,13 @@
  (libraries mesh_web_front mesh_pty_client mesh_jsonl alcotest yojson))
 
 (test
+ (name local_extension_wiring_test)
+ (modules local_extension_wiring_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_local_extension mesh_terminal_session
+   mesh_wire alcotest eio eio_main yojson))
+
+(test
  (name mail_wake_runtime_test)
  (modules mail_wake_runtime_test)
  (build_if %{lib-available:cohttp-eio})
