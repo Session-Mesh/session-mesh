@@ -131,9 +131,41 @@ to close an active terminal immediately.
 
 To return to individual prompts, stop the runner and remove `ownerControlV1`,
 `ownerDocumentsV1`, `ownerUploadsV1` and `ownerWorkspaceV1`. Remove the corresponding document
-and upload settings on the local Mesh web service. Restart the service first,
-then the runner. After renewal, update every enabled approval digest on both
-sides from the same locally verified approval before restarting them.
+and upload settings on the local Mesh web service. If you use `ownerSessionsFileV1`,
+replace it with an explicit `allowedSessions` list of the terminals you want to keep.
+Restart the service first, then the runner.
+
+After renewal, update every enabled approval digest on both sides from the same
+locally verified approval before restarting them. When using a session file, update
+its `approval` field too. Verify the list of allowed terminals before restarting.
+
+### Refreshing a personal runner's session list
+
+Use `ownerSessionsFileV1` instead of `allowedSessions` to update the next
+connection without restarting the runner. Set it to the absolute path of a
+private file owned by the runner user (mode 0600) in a trusted directory.
+It requires `ownerControlV1` and the dedicated local projection client.
+
+```json
+{
+  "approval": "<same verified digest as ownerControlV1>",
+  "sessions": [{"name": "example", "created": 1764950400.25}]
+}
+```
+
+Grant the dedicated client List on each chosen incarnation. Publish the
+file by writing a private temporary file and renaming it over the previous
+one in the same directory. With a container, mount the directory read-only
+so the replacement is visible. The file accepts up to 256 exact identities
+and 64 KiB. An empty array grants nothing. An invalid file or a different
+approval stops the attempt without using an earlier list.
+
+The runner reads the file after the browser proof and filters the menu by
+local projection. A session added while the menu is open appears on the
+next connection. A removed or recreated session cannot be opened from
+the previous menu. The runner checks the file again before granting control
+or reading a document. Removing an entry does not close an existing terminal.
+Stop the runner for immediate disconnection.
 
 ### Reading documents on a personal runner
 
@@ -182,6 +214,9 @@ To disable local storage, remove `MESH_RUNNER_UPLOAD_APPROVAL` and restart the s
 Attachments use the existing private upload
 directory and the same 200 MiB limit as a local upload. Each acknowledgement releases at
 most another 64 KiB of data. A stalled transfer times out after 30 seconds.
+
+If storage completed but the runner can no longer confirm access, the client
+reports that the file was saved without inserting its path or retrying the write.
 
 An orderly disconnect removes the temporary file. An abrupt service exit can
 leave a private partial file in the upload directory. A restart does not resume
@@ -252,7 +287,10 @@ connection after eight seconds disconnected or upon peer failure, subject to
 a 30-second cooldown. The old selection, invitation and terminal input are
 never replayed. A normal terminal close or logout does not initiate a retry.
 
-After web access expires, recovery uses a fresh authorization code and PKCE
+When the browser reports that it is offline, automatic recovery waits for the
+online event before starting a new selection, even on the first disconnect.
+If web access expires within the cooldown plus 30 seconds or has 30 seconds
+or less left at resume, recovery uses a fresh authorization code and PKCE
 in the same tab. The issuer may require interaction. The tab stores a navigation
 hint for up to seven days, consisting of hashes of the registration, approval
 scope and exact terminal identity and a deadline. An explicit sign-out clears it.

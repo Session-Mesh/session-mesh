@@ -634,7 +634,11 @@ The default is a second TTY approval. A foreground machine runner can instead re
 explicit local owner grant (`ownerControlV1`) for one signed browser approval. Its digest
 is a selector, never a credential. The runner verifies the connected certificate and proof,
 revalidates the signed approval from local state before opening each writer and restricts
-the grant to the configured session incarnations. Approval or certificate expiry closes
+the grant to the configured session incarnations. The optional `ownerSessionsFileV1`
+replaces the fixed list with an owner-published snapshot bound to the same approval.
+The dedicated List grant alone cannot add an incarnation. Both the file and local
+projection must authorize the choice before observation. Changes to the file do
+not terminate an established stream. Approval or certificate expiry closes
 the channel. Stop the runner to disconnect immediately before removing a grant. A renewed
 or different approval needs a new local grant. These controls do not grant a general local API or access to
 other session rows. The issuer and coordinator remain trusted for account identity, signaling

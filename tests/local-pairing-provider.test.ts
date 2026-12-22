@@ -838,6 +838,16 @@ test('one owner approval covers two exact sessions across restart and cannot out
   const documents = (grant?: string, pin = fingerprint) =>
     ownerDocumentAuthority(provider, decision, {approval, sessions}, pin, grant);
   const live = new AbortController().signal;
+  let listed = true;
+  const policy = {approval, sessions, current: async () => listed};
+  const dynamicRead = ownerDocumentAuthority(provider, decision, policy, fingerprint, approval);
+  const control = () => ownerControlAllowed(provider, decision, policy,
+    {...sessions[0]!, browserFingerprint: fingerprint}, live);
+  assert.equal(await control(), true);
+  assert.equal(await dynamicRead(sessions[0]!, live), approval);
+  listed = false;
+  assert.equal(await control(), false);
+  assert.equal(await dynamicRead(sessions[0]!, live), null);
   const read = documents(approval);
   assert.equal(await documents()(sessions[0]!, live), null);
   assert.equal(await documents('A'.repeat(43))(sessions[0]!, live), null);

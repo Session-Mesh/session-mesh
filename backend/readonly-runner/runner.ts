@@ -19,12 +19,13 @@ import {createRemoteCandidateGuard, MAX_REMOTE_CANDIDATES,
   validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
 import {resolveManagedRemoteFingerprint} from '../../static/runner-peer-pin.ts';
 import {decodeBase64url32, parseSignedEnvelope} from '../../static/local-pairing-v1.ts';
+import {ownerSessionCurrent} from './owner-session-file.ts';
 import {createLocalPairingProvider} from './local-pairing-provider.ts';
 import type {LocalPairingProvider, LocalPairingAuthorizationRequest, LocalPairingDecision} from './local-pairing-provider.ts';
 import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from './managed-v1-peer.ts';
 import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
 import {managedDiagnosticCode} from './managed-diagnostic.ts';
-import {selectManagedV1Session} from './managed-v1-selection.ts';
+import {ownerProjection, requireOwnerObservation, ownerMenuSnapshot, selectManagedV1Session, selectOwnerSession} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
 import {approvalDigest} from '../../static/browser-renewal-v1.ts';
 import {ownerTerminalDeadline, ownerControlAllowed, ownerDocumentAuthority, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
@@ -76,6 +77,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   interactiveV1?: boolean;
   ownerControlV1?: string;
   ownerWorkspaceV1?: string;
+  ownerSessionsFileV1?: string;
   ownerDocumentsV1?: string;
   ownerUploadsV1?: string;
   browserRenewalV1?: boolean;
@@ -170,7 +172,8 @@ async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAM
 }
 
 async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel,
-  historyMarker = HISTORY_END_FRAME, managed = false, signal?: AbortSignal, onHistorySent?: () => void): Promise<void> {
+  historyMarker = HISTORY_END_FRAME, managed = false, signal?: AbortSignal, onHistorySent?: () => void,
+  checkOwner?: () => Promise<void>): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   let channelClosed = false, historySent = false;
   let onChannelClose: (() => void) | null = null;
@@ -188,6 +191,10 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     channel.addEventListener('close', onChannelClose);
     const next = (): Promise<PtyFrame> => reader.next();
     const request = Buffer.from(JSON.stringify({op: 'observe', name: config.name, created: config.created, replay: 'snapshot'}));
+    if (checkOwner) {
+      await checkOwner();
+      reader.throwIfFailed();
+    }
     await sendSocket(socket, encodeFrame('C', request));
     const control = await next();
     if (control.kind !== 'C') fail('pty_observe_reply_invalid');
@@ -202,7 +209,11 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     if ((replayBytes as number) > 0) {
       const replay = await next();
       if (replay.kind !== 'D' || replay.payload.length !== replayBytes) fail('pty_replay_invalid');
-      await sendBounded(channel, replay.payload, reader);
+      await sendBounded(channel, replay.payload, reader, checkOwner);
+    }
+    if (checkOwner) {
+      await checkOwner();
+      reader.throwIfFailed();
     }
     await sendHistoryEnd(channel, historyMarker);
     historySent = true;
@@ -296,15 +307,31 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
     allowed.name === session.name && allowed.created === session.created));
   managedPhase = 'selection';
-  const selected = ready ? await selectManagedV1Session(channel, ready, authorized, undefined, signal, config.ownerWorkspaceV1) :
-    await waitForSelection(channel, authorized);
-  if (!ready) channel.onmessage = () => channel.close();
-  // Check the exact incarnation again immediately before attaching to its PTY.
-  managedPhase = 'inventory_recheck';
-  const fresh = await localInventory(config.socketPath);
-  if (!fresh.some(session => session.name === selected.name && session.created === selected.created) ||
-      !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
-    fail('session_incarnation_unavailable');
+  let selected: SessionIdentity;
+  let checkOwner: (() => Promise<void>) | undefined;
+  const file = config.ownerSessionsFileV1;
+  if (file) {
+    const local = config.scopedLocalV1, approval = config.ownerControlV1;
+    if (!local || !approval || !ready) return fail('managed_config_invalid');
+    const listed = ownerProjection(local, signal);
+    selected = await selectOwnerSession(channel, ready, authorized, {
+      listed,
+      allowed: () => ownerMenuSnapshot(file, approval, ready),
+      live: () => localInventory(config.socketPath),
+    }, signal, config.ownerWorkspaceV1);
+    checkOwner = () => requireOwnerObservation(channel, ready,
+      () => listed(selected), file, approval, selected, signal);
+  } else {
+    selected = ready ? await selectManagedV1Session(channel, ready, authorized, undefined, signal, config.ownerWorkspaceV1) :
+      await waitForSelection(channel, authorized);
+    if (!ready) channel.onmessage = () => channel.close();
+    // Check the exact incarnation again immediately before attaching to its PTY.
+    managedPhase = 'inventory_recheck';
+    const fresh = await localInventory(config.socketPath);
+    if (!fresh.some(session => session.name === selected.name && session.created === selected.created) ||
+        !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
+      fail('session_incarnation_unavailable');
+  }
   progress?.('viewing', selected.name);
   managedPhase = 'observe';
   const scoped = interactive && ready && config.scopedLocalV1 ?
@@ -325,7 +352,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
         interactive.documentAuthority)} : {}),
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
-    channel, '{"v":2,"t":"history_end"}', true, signal, onHistorySent); }
+    channel, '{"v":2,"t":"history_end"}', true, signal, onHistorySent, checkOwner); }
   finally { control?.close(); }
 }
 
@@ -382,6 +409,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) allowed.add('interactiveV1');
   if (v1) allowed.add('ownerControlV1');
   if (v1) allowed.add('ownerWorkspaceV1');
+  if (v1) allowed.add('ownerSessionsFileV1');
   if (v1) allowed.add('ownerDocumentsV1');
   if (v1) allowed.add('ownerUploadsV1');
   if (v1) allowed.add('scopedLocalV1');
@@ -402,6 +430,10 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) {
     if (row.interactiveV1 !== undefined && typeof row.interactiveV1 !== 'boolean')
       fail('managed_config_invalid');
+    if (row.ownerSessionsFileV1 !== undefined && (!row.ownerControlV1 || Object.hasOwn(row, 'allowedSessions') ||
+        typeof row.ownerSessionsFileV1 !== 'string' || !isAbsolute(row.ownerSessionsFileV1) ||
+        resolve(row.ownerSessionsFileV1) !== row.ownerSessionsFileV1 || row.ownerSessionsFileV1.includes('\0') ||
+        Buffer.byteLength(row.ownerSessionsFileV1) > 1024)) fail('managed_config_invalid');
     if (row.ownerWorkspaceV1 !== undefined && (!row.ownerControlV1 || typeof row.ownerWorkspaceV1 !== 'string' ||
         !isAbsolute(row.ownerWorkspaceV1))) fail('managed_config_invalid');
     if (row.ownerControlV1 !== undefined && (!machine || row.interactiveV1 !== true || !row.scopedLocalV1 ||
@@ -457,6 +489,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
+    ...(v1 && typeof row.ownerSessionsFileV1 === 'string' ? {ownerSessionsFileV1: row.ownerSessionsFileV1} : {}),
     ...(v1 && typeof row.ownerWorkspaceV1 === "string" ? {ownerWorkspaceV1: row.ownerWorkspaceV1} : {}),
     ...(v1 && typeof row.ownerControlV1 === 'string' ? {ownerControlV1: row.ownerControlV1} : {}),
     ...(v1 && typeof row.ownerUploadsV1 === 'string' ? {ownerUploadsV1: row.ownerUploadsV1} : {}),
@@ -668,12 +701,17 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
         offerSdp: wire.description, answerSdp, signal: v1.signal});
       const approval = config.ownerControlV1;
       if (approval) {
-        if (config.ownerWorkspaceV1 && await approvalDigest(decision.approvalEnvelope) !== approval) fail('pairing_denied');
+        const file = config.ownerSessionsFileV1;
+        if ((config.ownerWorkspaceV1 || file) && await approvalDigest(decision.approvalEnvelope) !== approval)
+          fail('pairing_denied');
         const envelope = parseSignedEnvelope(decision.approvalEnvelope);
         if (envelope.kind !== 'pairing_approval_v1') fail('pairing_denied');
         ownerDeadline = ownerTerminalDeadline(envelope.approval.expiry, decision.browserCertificateExpiresMs)
           ?? fail('pairing_denied');
-        const policy = {approval, sessions: config.allowedSessions};
+        // Keep the process configuration immutable. Each browser gets its own snapshot.
+        if (file) config = {...config, allowedSessions: await ownerMenuSnapshot(file, approval, ready)};
+        const policy = {approval, sessions: config.allowedSessions,
+          ...(file ? {current: (session: SessionIdentity) => ownerSessionCurrent(file, approval, session)} : {})};
         authorizeControl = (request, signal) => ownerControlAllowed(v1.provider, decision, policy, request, signal);
         if (config.ownerDocumentsV1) documentAuthority = ownerDocumentAuthority(v1.provider, decision,
           policy, interactiveFingerprint, config.ownerDocumentsV1);

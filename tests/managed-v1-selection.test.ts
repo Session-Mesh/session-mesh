@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {serveConnections} from '../backend/readonly-runner/runner-credential.ts';
 import {managedDiagnosticCode} from '../backend/readonly-runner/managed-diagnostic.ts';
-import {isUnfinishedChoice, selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
+import {ownerListed, isUnfinishedChoice, selectManagedV1Session, selectOwnerSession} from '../backend/readonly-runner/managed-v1-selection.ts';
 import type {PairingReadyHandoff} from '../backend/readonly-runner/managed-v1-proof.ts';
 
 const session = {name: 'one', created: 12};
@@ -104,7 +104,7 @@ test('only a foreground listener can move past an abandoned choice after peer te
     }, reset), /teardown/);
     await assert.rejects(serveConnections(true, undefined, async () => { throw new Error(expected); }, reset),
       (e: unknown) => managedDiagnosticCode(e) === expected);
-    assert.deepEqual(calls, []);
+    assert.equal(calls.length, 0);
     const controller = new AbortController();
     await serveConnections(true, controller.signal, async () => {
       if (calls.length) { calls.push('fresh'); controller.abort(); return; }
@@ -134,4 +134,139 @@ test('approval expiry closes an idle inventory and returns an unfinished choice'
   controller.abort();
   await assert.rejects(pending, (error: unknown) => isUnfinishedChoice(error));
   assert.equal(f.channel.readyState, 'closed');
+});
+
+test('owner menu omits unlisted sessions and keeps listening after a withdrawn choice', async () => {
+  const other = {name: 'other', created: 3};
+  for (const change of ['list', 'file', 'incarnation']) {
+    const stop = new AbortController();
+    let attempts = 0, resets = 0;
+    await serveConnections(true, stop.signal, async () => {
+      const current = ++attempts;
+      const f = fixture([selection]);
+      const withdrawn = () => current === 1 && f.channel.sent.length > 0;
+      try {
+        const picked = await selectOwnerSession(f.channel, f.ready, [session, other], {
+          listed: async row => row.name === session.name && !(withdrawn() && change === 'list'),
+          allowed: async () => withdrawn() && change === 'file' ? [] : [session, other],
+          live: async () => change === 'incarnation' && withdrawn() ? [{...session, created: 13}] : [session],
+        });
+        assert.equal(current, 2);
+        assert.deepEqual(picked, session);
+        stop.abort();
+      } finally {
+        assert.deepEqual(JSON.parse(f.channel.sent[0]!).sessions, [session]);
+        if (current === 1) assert.equal(f.channel.readyState, 'closed');
+      }
+    }, () => { ++resets; assert.equal(resets, 1); });
+    assert.equal(attempts, 2);
+  }
+});
+
+test('owner selection cancellation keeps the listener available during projection and rechecks', async () => {
+  for (const phase of ['before', 'project', 'allowed', 'recheck', 'live']) {
+    const stop = new AbortController();
+    let attempts = 0;
+    await serveConnections(true, stop.signal, async () => {
+      const current = ++attempts;
+      assert.ok(current <= 2);
+      const f = fixture([selection]), abort = new AbortController();
+      const cancel = (at: string) => {
+        if (phase === at && current === 1) abort.abort();
+      };
+      cancel('before');
+      try {
+        const picked = await selectOwnerSession(f.channel, f.ready, [session], {
+          listed: async () => {
+            cancel(f.channel.sent.length ? 'recheck' : 'project');
+            if (abort.signal.aborted) throw new Error('scoped_client_aborted');
+            return true;
+          },
+          allowed: async () => { cancel('allowed'); return [session]; },
+          live: async () => { cancel('live'); return [session]; },
+        }, abort.signal);
+        assert.equal(current, 2);
+        assert.deepEqual(picked, session);
+        stop.abort();
+      } finally {
+        if (current === 1) {
+          assert.equal(f.channel.readyState, 'closed');
+          if (['before', 'project', 'allowed'].includes(phase)) assert.equal(f.channel.sent.length, 0);
+        }
+      }
+    }, () => {});
+    assert.equal(attempts, 2);
+  }
+});
+
+test('owner cancellation never masks a failed proof guard or a local service error', async () => {
+  for (const failure of ['guard', 'service', 'unexpected']) {
+    const f = fixture([selection]), abort = new AbortController();
+    const ready = {...f.ready, guardFailed: false};
+    await assert.rejects(selectOwnerSession(f.channel, ready, [session], {
+      listed: async () => {
+        ready.guardFailed = failure === 'guard';
+        if (failure !== 'unexpected') abort.abort();
+        throw new Error(failure === 'service' ? 'scoped_client_unauthorized' : 'scoped_client_aborted');
+      },
+      allowed: async () => [session], live: async () => [session],
+    }, abort.signal), (error: unknown) => error instanceof Error && !isUnfinishedChoice(error));
+  }
+});
+
+test('closed channel and projection outages abandon only the current menu', async () => {
+  for (const reason of ['close', 'unavailable', 'scoped_client_unavailable', 'scoped_client_timeout']) {
+    const f = fixture([selection]);
+    await assert.rejects(selectOwnerSession(f.channel, f.ready, [session], {
+      listed: async () => {
+        if (reason === 'unavailable') return ownerListed({kind: 'unavailable'});
+        if (reason !== 'close') throw new Error(reason);
+        f.channel.close();
+        return true;
+      },
+      allowed: async () => assert.fail('closed choice'), live: async () => [session],
+    }), isUnfinishedChoice);
+    assert.equal(f.channel.readyState, 'closed');
+    assert.equal(f.channel.sent.length, 0);
+  }
+});
+
+test('owner projections overlap in bounded groups, preserve order and recheck the selected row', async () => {
+  const f = fixture([selection]);
+  const rows = [session, ...Array.from({length: 43}, (_, i) => ({name: 'other-' + i, created: i + 1}))];
+  let pending = 0, peak = 0, rounds = 0;
+  const checks: string[] = [];
+  const selected = await selectOwnerSession(f.channel, f.ready, rows, {
+    async listed(row) {
+      checks.push(row.name);
+      if (!pending++) rounds++;
+      peak = Math.max(peak, pending);
+      await new Promise(resolve => setImmediate(resolve));
+      pending--;
+      return row.name !== 'other-3';
+    },
+    allowed: async () => rows, live: async () => rows,
+  });
+  assert.equal(peak, 4);
+  assert.equal(rounds, 12);
+  assert.deepEqual(checks, [...rows, session].map(row => row.name));
+  assert.deepEqual(JSON.parse(f.channel.sent[0]!).sessions, rows.filter(row => row.name !== 'other-3'));
+  assert.deepEqual(selected, session);
+});
+
+test('a concurrent service refusal takes precedence over an outage and stops the next group', async () => {
+  const f = fixture([selection]);
+  const rows = Array.from({length: 8}, (_, i) => ({name: 'other-' + i, created: i + 1}));
+  let calls = 0;
+  await assert.rejects(selectOwnerSession(f.channel, f.ready, rows, {
+    async listed(row) {
+      calls++;
+      if (row === rows[0]) throw new Error('scoped_client_timeout');
+      if (row === rows[1]) throw new Error('scoped_client_unauthorized');
+      return true;
+    },
+    allowed: async () => assert.fail('partial inventory'), live: async () => assert.fail('unexpected choice'),
+  }), /scoped_client_unauthorized/);
+  assert.equal(calls, 4);
+  assert.equal(f.channel.sent.length, 0);
 });

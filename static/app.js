@@ -10034,7 +10034,7 @@ async function uploadFiles(files, record) {
           batch.finish(index, { error: t("upload.httpError", { status: response.status, message: serverText(await response.text()) }) });
         } else {
           const body = await response.json();
-          batch.finish(index, typeof body?.path === "string" && body.path
+          batch.finish(index, body?.committed === true ? { committed: true } : typeof body?.path === "string" && body.path
             ? { path: body.path } : { error: t("upload.noPath") });
         }
       } catch (error) { batch.finish(index, { error: t("upload.failed", { message: error?.message || error }) }); }
@@ -11035,6 +11035,7 @@ function renderComposeUpload(record) {
   for (const item of record.batch.items) {
     const li = document.createElement("li");
     const status = item.status === "uploaded" ? t("upload.item.stored", { path: item.path })
+      : item.status === "stored" ? t("upload.savedWithoutPath")
       : item.status === "error" ? t("upload.item.failed", { error: item.error })
         : item.status === "skipped" ? t("upload.item.skipped") : t("upload.item.waiting");
     li.textContent = t("upload.item.line", { name: item.name, status });

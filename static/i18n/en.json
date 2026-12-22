@@ -1572,6 +1572,7 @@
   "upload.item.skipped": "not started after cancellation",
   "upload.item.stored": "stored: {path}",
   "upload.item.waiting": "waiting",
+  "upload.savedWithoutPath": "File saved. Path unavailable, nothing to insert.",
   "upload.noPath": "response without a valid path",
   "upload.sending": "uploading {name}…",
   "upload.state.abandoned": "Cancelled as far as possible: a file may already be stored on the server.",
