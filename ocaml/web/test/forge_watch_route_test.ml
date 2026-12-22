@@ -2793,6 +2793,40 @@ let add_forge_account () =
         (fst (forge_post h "/api/forge-watch/accounts/default"
           {|{"host":"github.com","account":null}|})))
 
+let policy_commit_order () =
+  with_runtime (fun h ->
+      let account = { Forge_watch_settings.host = "github.com"; alias = None } in
+      let settings = h.backend.settings in
+      ok (Forge_watch_settings.set_policy settings ~account ~automatic:true);
+      let committing, signal = Eio.Promise.create () in
+      let now () =
+        if not (Eio.Promise.is_resolved committing) then (
+          Eio.Promise.resolve signal ();
+          Eio.Fiber.yield ());
+        h.backend.now ()
+      in
+      let backend = { h.backend with now } in
+      let automatic () =
+        List.length (List.filter (fun (g : Store.grant) -> g.automatic)
+                       (ok (Store.grants backend.store))) in
+      let at_edit = ref None in
+      Eio.Fiber.both
+        (fun () -> ignore (Forge_watch_route.register backend ~recipient:(identity 1)
+                             ~account:None h.request))
+        (fun () ->
+          Eio.Promise.await committing;
+          ok (Forge_watch_settings.set_policy settings ~account ~automatic:false);
+          at_edit := Some (automatic ()));
+      Alcotest.(check int) "one existing automatic grant" 1 (automatic ());
+      Alcotest.(check (option int)) "no automatic grant commits after withdrawal"
+        (Some (automatic ())) !at_edit;
+      ignore (Forge_watch_route.register backend ~recipient:(identity 2) ~account:None h.request);
+      Alcotest.(check int) "existing automatic grant retained" 1 (automatic ());
+      Alcotest.(check bool) "later request awaits an owner decision" true
+        (List.exists (fun (g : Store.grant) ->
+             g.incarnation = identity 2 && g.state = `Pending && not g.automatic)
+           (ok (Store.requests backend.store))))
+
 let corrupt_policy () =
   with_runtime ~auto_approve:Runtime.Every_host (fun h ->
       let account = { Forge_watch_settings.host = "github.com"; alias = None } in
@@ -2958,6 +2992,7 @@ let () =
           Alcotest.test_case "configured accounts are used and pinned to omitted requests" `Quick
             configured_registration;
           Alcotest.test_case "account creation and immutable alias" `Quick add_forge_account;
+          Alcotest.test_case "policy edits and registrations are serialized" `Quick policy_commit_order;
           Alcotest.test_case "corrupt policy fails closed" `Quick corrupt_policy;
           Alcotest.test_case "orphaned watch account cannot be rebound" `Quick orphaned_grant;
           Alcotest.test_case "GitLab manual replacement preserves principal" `Quick replace_gitlab_account;

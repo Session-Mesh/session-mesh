@@ -12,6 +12,9 @@ val default : t -> host:string -> account option option
 val routing : t -> host:string -> (account option * (string * account) list) option
 (** Snapshot of the default and explicit project overrides for one host. *)
 val set_default : t -> host:string -> account:account option -> (unit, [ `Invalid | `Unavailable | `Durability_unknown ]) result
+val with_policy : t -> account:account -> (bool option option -> 'a) -> 'a
+(** Keep policy edits serialized with the local grant transaction. The callback
+    must not re-enter this store or perform any forge request. *)
 val policy : t -> account:account -> bool option option
 (** [None] when the settings cannot be read, [Some None] when no policy is set. *)
 val any_automatic : t -> bool
