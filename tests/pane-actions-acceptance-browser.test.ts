@@ -90,7 +90,7 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.press('Enter');
   }
 
-  async function phoneReviewer(tab: Page) {
+  async function sessionReviewer(tab: Page, phone: boolean) {
     let requests: {id: string}[] = [];
     await tab.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
@@ -99,9 +99,10 @@ describe('pane actions in the real app', {skip}, () => {
     const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
     const filter = tab.locator('[data-session-filter="decisions"]');
     return async (request: {id: string; [key: string]: unknown}): Promise<void> => {
-      if (!requests.length) await tab.locator('#btn-menu').tap();
+      if (phone && !requests.length) await tab.locator('#btn-menu').tap();
       requests = [request];
       await tab.evaluate(() => refresh());
+      if (!phone) return dialog.waitFor();
       await tab.locator('#btn-menu[data-badge="1"]').waitFor();
       if (await filter.getAttribute('aria-pressed') !== 'true') await filter.tap();
       const row = tab.locator(`[data-mobile-decision="session"][data-request-id="${request.id}"]`);
@@ -115,7 +116,7 @@ describe('pane actions in the real app', {skip}, () => {
   test('configured session requests show full details before sending an owner decision', async () => {
     const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
     const decisions: unknown[] = [];
-    const review = await phoneReviewer(tab);
+    const review = await sessionReviewer(tab, true);
     const claimNonce = 'review-claim-nonce-example';
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
@@ -238,10 +239,16 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.getByText(ui('server.sessionListFolderGone', {folder: 'Brief'}), {exact: true}).waitFor();
   });
 
-  test('YOLO launch and unlimited delegation display distinct owner warnings', async () => {
-    const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
+  for (const phone of [false, true]) {
+    test(`YOLO launch and unlimited delegation display distinct owner warnings (${phone ? 'phone' : 'desktop'})`,
+      () => checkYoloConsent(phone));
+  }
+
+  async function checkYoloConsent(phone: boolean) {
+    const viewport = phone ? {width: 390, height: 640} : {width: 1280, height: 800};
+    const tab = await newPage({viewport, hasTouch: phone, isMobile: phone});
     const decisions: unknown[] = [];
-    const review = await phoneReviewer(tab);
+    const review = await sessionReviewer(tab, phone);
     const nonce = 'review-claim-nonce-example';
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: nonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
@@ -279,7 +286,7 @@ describe('pane actions in the real app', {skip}, () => {
       dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow'), exact: true}).click(),
     ]);
     assert.deepEqual(decisions[2], {approve: true, claim_nonce: nonce, options_revision: 'standard'});
-  });
+  }
 
   for (const phone of [false, true]) {
     test(`an attach without a human lease keeps input across reconnect and reload (${phone ? 'phone-line-text' : 'desktop-xterm'})`, async () => {
