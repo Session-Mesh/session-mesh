@@ -47,34 +47,45 @@ let interrupted_input_does_not_send_cleanup () =
   Alcotest.(check (list char)) "only attach and the failed input were sent"
     [ 'C'; 'I' ] (List.rev !sent)
 
-let cancelled_input_then_reuse ~cancel_during_write () =
+let cancelled_input_then_reattach ~cancel_during_write () =
   let sent = ref [] in
   let started, set_started = Eio.Promise.create () in
   let continue_write, set_continue_write = Eio.Promise.create () in
   let cancel_context, set_cancel_context = Eio.Promise.create () in
-  let incoming = Eio.Stream.create max_int in
+  let attachments = ref 0 and closes = ref 0 in
   let pty : (module Term_session.PTY) =
     (module struct
-      type conn = { mutable attached : bool; mutable closed : bool }
+      type conn = {
+        mutable attached : bool;
+        mutable closed : bool;
+        first : bool;
+        incoming : Mesh_wire.frame Eio.Stream.t;
+      }
 
-      let connect ~sw:_ = Ok { attached = false; closed = false }
+      let connect ~sw:_ =
+        incr attachments;
+        Ok { attached = false; closed = false; first = !attachments = 1;
+             incoming = Eio.Stream.create max_int }
 
       let send conn (frame : Mesh_wire.frame) =
         sent := frame.kind :: !sent;
         if conn.closed then Error `Closed
-        else if frame.kind = 'I' then (
-          let number = List.length (List.filter (( = ) 'I') !sent) in
-          if number = 1 then (
-            Eio.Promise.resolve set_started ();
-            if cancel_during_write then Eio.Promise.await continue_write)
-          else
-            Eio.Stream.add incoming
-              {
-                Mesh_wire.kind = 'C';
-                payload = {|{"seq":1,"input_ack":true}|};
-              };
+        else (
+          (match frame.kind, conn.first with
+          | 'I', true ->
+              Eio.Promise.resolve set_started ();
+              if cancel_during_write then Eio.Promise.await continue_write
+          | 'H', true ->
+              (* The first ACK arrives after cancellation. Both attachments
+                 start at sequence 1, but only the first input was accepted. *)
+              Eio.Stream.add conn.incoming
+                { Mesh_wire.kind = 'C'; payload = {|{"seq":1,"input_ack":true}|} }
+          | 'I', false ->
+              Eio.Stream.add conn.incoming
+                { Mesh_wire.kind = 'C';
+                  payload = {|{"seq":1,"input_ack":false,"reason":"input_pending"}|} }
+          | _ -> ());
           Ok ())
-        else Ok ()
 
       let recv conn =
         if not conn.attached then (
@@ -86,24 +97,24 @@ let cancelled_input_then_reuse ~cancel_during_write () =
                 {|{"ok":true,"input_ack_v2":{"slot":0,"generation":1},"pty_capabilities":["acknowledged_input_v2"]}|};
             })
         else if conn.closed then Error `Closed
-        else Ok (Eio.Stream.take incoming)
+        else Ok (Eio.Stream.take conn.incoming)
 
       let close conn =
         if not conn.closed then (
           conn.closed <- true;
-          Eio.Stream.add incoming { Mesh_wire.kind = 'X'; payload = "" })
+          incr closes;
+          Eio.Stream.add conn.incoming { Mesh_wire.kind = 'X'; payload = "" })
     end)
   in
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   let session = Lx_protocol.{ name = "alpha"; created = 1. } in
-  let writer =
-    match
-      Local_extension_wiring.write pty ~clock:(Eio.Stdenv.clock env) ~sw session
-    with
+  let attach () =
+    match Local_extension_wiring.write pty ~clock:(Eio.Stdenv.clock env) ~sw session with
     | Ok writer -> writer
     | Error _ -> Alcotest.fail "writer attachment"
   in
+  let writer = attach () in
   (* This sibling keeps the cancellation trigger outside the input fiber's
      cancellation context. In the first case it interrupts a pending send; in
      the second it interrupts only the wait for the host ACK. *)
@@ -122,22 +133,29 @@ let cancelled_input_then_reuse ~cancel_during_write () =
   Alcotest.(check bool) "input cancellation observed after a framed write" true cancelled;
   Alcotest.(check (list char)) "cleanup follows the complete input frame"
     [ 'C'; 'I'; 'H' ] (List.rev !sent);
+  Alcotest.(check int) "cancelled attachment closed" 1 !closes;
   (match writer.input ~check:(fun () -> true) "second" with
-  | `Done -> ()
-  | _ -> Alcotest.fail "connection was not reusable after ACK wait cancellation");
-  Alcotest.(check (list char)) "a later input and its cleanup use the same connection"
-    [ 'C'; 'I'; 'H'; 'I'; 'H' ] (List.rev !sent);
-  writer.close ()
+  | `Closed -> ()
+  | _ -> Alcotest.fail "a cancelled attachment was reused");
+  writer.close ();
+  let fresh = attach () in
+  (match fresh.input ~check:(fun () -> true) "second" with
+  | `Refused "input_pending" -> ()
+  | _ -> Alcotest.fail "a late ACK answered a different input");
+  Alcotest.(check (list char)) "second input waits for its own attachment"
+    [ 'C'; 'I'; 'H'; 'C'; 'I'; 'H' ] (List.rev !sent);
+  fresh.close ()
 
 let cancelled_write_finishes_before_cleanup () =
-  cancelled_input_then_reuse ~cancel_during_write:true ()
+  cancelled_input_then_reattach ~cancel_during_write:true ()
 
-let cancelled_ack_wait_keeps_connection_reusable () =
-  cancelled_input_then_reuse ~cancel_during_write:false ()
+let cancelled_ack_wait_retires_attachment () =
+  cancelled_input_then_reattach ~cancel_during_write:false ()
 
-let timed_out_input_write_closes_connection () =
+let timed_out_frame_closes_connection blocked () =
   let sent = ref [] in
   let did_close = ref false in
+  let acks = Eio.Stream.create 1 in
   let block, _never_release = Eio.Promise.create () in
   let pty : (module Term_session.PTY) =
     (module struct
@@ -148,8 +166,10 @@ let timed_out_input_write_closes_connection () =
       let send conn (frame : Mesh_wire.frame) =
         sent := frame.kind :: !sent;
         if conn.closed then Error `Closed
-        else if frame.kind = 'I' then (Eio.Promise.await block; Ok ())
-        else Ok ()
+        else if frame.kind = blocked then (Eio.Promise.await block; Ok ())
+        else (
+          if frame.kind = 'I' then Eio.Stream.add acks ();
+          Ok ())
 
       let recv conn =
         if not conn.attached then (
@@ -161,6 +181,9 @@ let timed_out_input_write_closes_connection () =
                 {|{"ok":true,"input_ack_v2":{"slot":0,"generation":1},"pty_capabilities":["acknowledged_input_v2"]}|};
             })
         else if conn.closed then Error `Closed
+        else if blocked = 'H' then (
+          Eio.Stream.take acks;
+          Ok { Mesh_wire.kind = 'C'; payload = {|{"seq":1,"input_ack":true}|} })
         else Eio.Fiber.await_cancel ()
 
       let close conn =
@@ -178,11 +201,14 @@ let timed_out_input_write_closes_connection () =
     | Ok writer -> writer
     | Error _ -> Alcotest.fail "writer attachment"
   in
-  (match writer.input ~check:(fun () -> true) "blocked" with
+  (match blocked, writer.input ~check:(fun () -> true) "blocked" with
+  | 'I', `Closed | 'H', `Detached `Done -> ()
+  | _ -> Alcotest.fail "the outcome must reflect the input ACK");
+  (match writer.resize ~check:(fun () -> true) ~rows:24 ~cols:80 with
   | `Closed -> ()
-  | _ -> Alcotest.fail "a timed-out input write did not close");
-  Alcotest.(check (list char)) "no cleanup follows a partial frame"
-    [ 'C'; 'I' ] (List.rev !sent);
+  | _ -> Alcotest.fail "resize used a retired attachment");
+  Alcotest.(check (list char)) "no frame follows a partial frame"
+    (if blocked = 'I' then [ 'C'; 'I' ] else [ 'C'; 'I'; 'H' ]) (List.rev !sent);
   Alcotest.(check bool) "the timed-out byte stream was closed" true !did_close;
   writer.close ()
 
@@ -192,7 +218,9 @@ let () =
         [ Alcotest.test_case "no H after interrupted I" `Quick interrupted_input_does_not_send_cleanup;
           Alcotest.test_case "finish a cancelled input frame before cleanup" `Quick
             cancelled_write_finishes_before_cleanup;
-          Alcotest.test_case "connection reuse after ACK cancellation" `Quick
-            cancelled_ack_wait_keeps_connection_reusable;
+          Alcotest.test_case "retire after ACK cancellation" `Quick
+            cancelled_ack_wait_retires_attachment;
           Alcotest.test_case "close after a timed-out input write" `Quick
-            timed_out_input_write_closes_connection ] ) ]
+            (timed_out_frame_closes_connection 'I');
+          Alcotest.test_case "preserve ACK and close after timed-out cleanup" `Quick
+            (timed_out_frame_closes_connection 'H') ] ) ]

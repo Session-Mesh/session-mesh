@@ -84,6 +84,7 @@ type host_answer =
   [ `Done
   | `Not_begun
   | `Refused of string
+  | `Detached of [ `Done | `Refused of string ]
   | `Other_owner
   | `Not_applied
   | `Closed
@@ -1417,7 +1418,7 @@ let live_now t session =
 (* The host's answer, as the client reads it. An answer that leaves the
    attachment in doubt ([`Closed], [`Timeout], a refusal outside the known
    reasons) closes it: the next request opens a new one. *)
-let answer_of t w job ~deadline (answer : host_answer) =
+let rec answer_of t w job ~deadline (answer : host_answer) =
   let gone_or ?(unknown = msg_host_gone) code message =
     match live_now t w.wsession with
     | Some false -> (P.Not_found, msg_no_session)
@@ -1425,6 +1426,8 @@ let answer_of t w job ~deadline (answer : host_answer) =
     | Some true -> (code, message)
   in
   match (answer, job.action) with
+  | `Detached result, _ ->
+      (fst (answer_of t w job ~deadline (result :> host_answer)), true)
   | `Done, `Input _ -> (Ok P.Written, false)
   | `Done, `Resize _ -> (Ok P.Resized, false)
   | `Not_begun, _ -> (Error (not_begun t), false)

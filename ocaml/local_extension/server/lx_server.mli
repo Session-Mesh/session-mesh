@@ -86,6 +86,7 @@ type host_answer =
     (** the host refused the input, with its reason: ["switch_input_fenced"]
         (another writer holds the input lease), ["input_pending"] (its queue
         is full), ["stale_incarnation"], or another *)
+  | `Detached of [ `Done | `Refused of string ]  (** input answered, cleanup failed: retire this attachment *)
   | `Other_owner  (** another client owns the size: nothing applied *)
   | `Not_applied  (** the host did not take the size (a fence, an ending) *)
   | `Closed  (** the attachment ended without an answer *)

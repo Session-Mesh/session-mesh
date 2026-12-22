@@ -121,7 +121,10 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
   match Pty.connect ~sw with
   | Error `Host_unreachable -> Error `Unavailable
   | Ok conn -> (
-      let close () = Pty.close conn in
+      let retired = ref false in
+      let close () =
+        if not !retired then (retired := true; Pty.close conn)
+      in
       let request =
         `Assoc
           [
@@ -262,47 +265,52 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
              stream's framing is uncertain and H could be consumed as the
              remainder of I. This actor was attached with [draft=false], so
              the host releases its lease on detach even when H cannot arrive. *)
-          let clean ~input_sent () =
-            if !input_sent && not (Eio.Promise.is_resolved closed) then
+          let clean () =
             Eio.Cancel.protect (fun () ->
-                ignore
-                  (Eio.Time.with_timeout clock 2. (fun () ->
-                       (try
-                          ignore
-                            (frame 'H'
-                               (Yojson.Safe.to_string
-                                  (`Assoc
-                                     [
-                                       ("slot", `Int slot);
-                                       ("generation", `Int generation);
-                                       ("dirty", `Bool false);
-                                     ])))
-                        with Eio.Io _ | Invalid_argument _ -> ());
-                       Ok ())))
+                let payload =
+                  Yojson.Safe.to_string
+                    (`Assoc
+                       [ ("slot", `Int slot); ("generation", `Int generation);
+                         ("dirty", `Bool false) ])
+                in
+                match Eio.Time.with_timeout clock 2. (fun () -> Ok (frame 'H' payload)) with
+                | Ok (Ok ()) -> true
+                | Ok (Error `Closed) | Error `Timeout -> false
+                | exception (Eio.Io _ | Invalid_argument _) -> false)
           in
           let input ~check data : Lx_server.host_answer =
             let seq = !next_seq in
-            if not (check ()) then `Not_begun
+            if !retired then `Closed
+            else if not (check ()) then `Not_begun
             else
-              let input_sent = ref false in
-              (* no yield between the check and the start of the write *)
-              Fun.protect ~finally:(clean ~input_sent) @@ fun () ->
-              match send_input (seq_bytes seq ^ data) with
-              | Error `Closed -> `Closed
-              | Ok () ->
-                  input_sent := true;
-                  (
-                  match await_ack (`Input seq) with
-                  | `Ack (_, true, _) ->
-                      (* the host records a sequence number only when it
-                         accepts the input: a refused one is used again *)
-                      next_seq := seq + 1;
-                      `Done
-                  | `Ack (_, false, reason) -> `Refused reason
-                  | (`Closed | `Timeout) as other -> other)
+              let sent = ref false and answered = ref false in
+              let finish () =
+                (* Without a definitive ACK, a late reply could match a new
+                   input using the same sequence. A partial H also makes the
+                   next frame boundary uncertain. Retire either attachment. *)
+                let cleaned = !sent && not (Eio.Promise.is_resolved closed) && clean () in
+                if not (cleaned && !answered) then close ()
+              in
+              let result =
+                Fun.protect ~finally:finish (fun () ->
+                    match send_input (seq_bytes seq ^ data) with
+                    | Error `Closed -> `Closed
+                    | Ok () ->
+                        sent := true;
+                        match await_ack (`Input seq) with
+                        | `Ack (_, ok, reason) ->
+                            answered := true;
+                            if ok then (next_seq := seq + 1; `Done)
+                            else `Refused reason
+                        | (`Closed | `Timeout) as other -> other)
+              in
+              match result with
+              | (`Done | `Refused _) as reply when !retired -> `Detached reply
+              | other -> other
           in
           let resize ~check ~rows ~cols : Lx_server.host_answer =
-            if not (check ()) then `Not_begun
+            if !retired then `Closed
+            else if not (check ()) then `Not_begun
             else
               let seq = !next_resize in
               (* A fenced claim can be refused without a fresh size announcement. *)

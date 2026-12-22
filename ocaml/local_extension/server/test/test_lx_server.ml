@@ -2928,6 +2928,25 @@ let stop_with_unanswered_input () =
     "the PTY host did not answer in time; the request may have been applied" (message_of reply);
   Alcotest.(check bool) "no duplicate reply" true (closed c)
 
+let cleanup_failure_retires_writer () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  w.input_answer := `Detached `Done;
+  input_send c ~req:2 alpha "accepted";
+  Alcotest.(check bool) "input remains acknowledged" true (is_ok (frame c));
+  w.input_answer := `Detached (`Refused "input_pending");
+  input_send c ~req:3 alpha "refused";
+  check_code "refusal preserved" "slow_consumer" (frame c);
+  w.input_answer := `Done;
+  input_send c ~req:4 alpha "fresh";
+  Alcotest.(check bool) "fresh writer acknowledged" true (is_ok (frame c));
+  Alcotest.(check int) "each failed cleanup requires a new writer" 3 !(w.writers_opened);
+  Alcotest.(check int) "failed cleanups retire both attachments" 2 !(w.writers_closed);
+  S.stop t
+
 let dropped_size_claim () =
   with_world @@ fun w ->
   seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
@@ -3280,6 +3299,7 @@ let () =
           Alcotest.test_case "revoke attaching" `Quick (write_waiting_revocation ~attaching:true);
           Alcotest.test_case "serialize connections" `Quick (write_waiting_revocation ~attaching:false);
           Alcotest.test_case "size released with resize" `Quick write_size_released;
+          Alcotest.test_case "failed cleanup retires attachment" `Quick cleanup_failure_retires_writer;
           Alcotest.test_case "size claim ends with attachment" `Quick dropped_size_claim;
           Alcotest.test_case "stop with unanswered input" `Quick stop_with_unanswered_input;
           Alcotest.test_case "lease held, refusals" `Quick write_lease_held;
