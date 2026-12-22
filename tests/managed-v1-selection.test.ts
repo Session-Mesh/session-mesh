@@ -136,6 +136,35 @@ test('approval expiry closes an idle inventory and returns an unfinished choice'
   assert.equal(f.channel.readyState, 'closed');
 });
 
+test('a fresh owner connection publishes the current workspace only for visible incarnations', async t => {
+  const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+  const dir = await mkdtemp((await import('node:os')).tmpdir() + '/mesh-menu-');
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const hidden = {...session, created: 11};
+  const save = (file: string, value: unknown) => writeFile(dir + '/' + file, JSON.stringify(value));
+  await save('sessions-snapshot.json', {live: [hidden, {...session, cwd: '/tools/src', org: {label: 'Review'}}]});
+  const catalog = (title: string) => save('projects.json', {machine_id: 'here', projects: [
+    {title, participations: [{id: 'p', recorded_relation: 'active', target: {kind: 'mesh', machine_id: 'here', ...session}}]},
+  ]});
+  await catalog('Build');
+  const stop = new AbortController();
+  let resets = 0;
+  await serveConnections(true, stop.signal, async () => {
+    const f = fixture([selection]);
+    const picked = await selectOwnerSession(f.channel, f.ready, [hidden, session], {
+      listed: async () => true, allowed: async () => [session], live: async () => [hidden, session],
+    }, stop.signal, dir);
+    assert.deepEqual(picked, session);
+    assert.deepEqual(JSON.parse(f.channel.sent[0]!), {v: 3, t: 'workspace', sessions: [session],
+      display: [{label: 'Review', folder: '', pinned: false, project: resets ? 'Release' : 'Build',
+        directory: 'src', agent: '', rank: -1}]});
+    f.channel.close();
+    if (resets) stop.abort();
+    else await catalog('Release');
+  }, () => { ++resets; });
+  assert.equal(resets, 1);
+});
+
 test('owner menu omits unlisted sessions and keeps listening after a withdrawn choice', async () => {
   const other = {name: 'other', created: 3};
   for (const change of ['list', 'file', 'incarnation']) {
