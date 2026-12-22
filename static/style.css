@@ -1774,6 +1774,9 @@ body.accounting #btn-new { display: none !important; }
 .forge-row-summary { min-width: 0; display: grid; gap: 3px; }
 .forge-credential h5, .forge-project h5 { font-size: 14px; }
 .forge-credential > .btn { justify-self: end; }
+.forge-credential-rotate > .forge-policy { grid-column: 2 / -1; }
+.forge-rotate-warning { grid-column: 1 / 3; align-self: start; }
+.forge-credential-rotate > .btn { align-self: end; }
 .forge-credential-note, .forge-credential > .forge-credential-form { grid-column: 1 / -1; }
 .forge-config p { margin: 0; }
 .forge-config p:empty { display: none; }
@@ -1792,6 +1795,7 @@ body.accounting #btn-new { display: none !important; }
 .forge-expiry-warning { color: var(--wait); font-weight: 600; }
 @container (max-width: 560px) {
   .forge-credential, .forge-config .forge-default, .forge-project { grid-template-columns: minmax(0, 1fr); }
+  .forge-credential-rotate > .forge-policy, .forge-rotate-warning { grid-column: 1 / -1; }
 }
 #session-request-fields { max-height: 45dvh; overflow: auto; }
 #session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
