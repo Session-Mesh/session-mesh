@@ -11,7 +11,7 @@
   mesh_history_readers
   mesh_history_opencode
   mesh_history_index)
- (libraries mesh_jsonl mesh_safe_file yojson digestif.c unix))
+ (libraries mesh_environment mesh_jsonl mesh_safe_file yojson digestif.c unix))
 
 (library
  (name mesh_history_db_sync)
