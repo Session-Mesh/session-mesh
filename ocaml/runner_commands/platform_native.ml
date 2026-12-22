@@ -278,7 +278,7 @@ let update_check arguments =
         | Some dir -> R.installation_of_release_dir dir
         | None -> R.installation_of_executable Sys.executable_name
       in
-      let getenv, settings_problem = R.with_settings Sys.getenv_opt in
+      let getenv, settings_problem = R.with_settings Mesh_environment.update_source in
       let outcome, problem =
         R.check ~getenv ~installation
           ~request:(not options.cache_only) ~force:options.refresh
@@ -291,7 +291,7 @@ let update_check arguments =
       | Some text when options.debug ->
           print_error ("mesh-platform: update-check: " ^ text)
       | _ -> ());
-      let home = Sys.getenv_opt "HOME" in
+      let home = Mesh_environment.(read home) in
       if options.as_line then
         Option.iter
           (fun text -> write_from Unix.stdout (text ^ "\n") 0)
@@ -446,7 +446,7 @@ let update_image () =
   let answer =
     match image_request () with
     | Some (url, notes) ->
-        I.answer ~getenv:Sys.getenv_opt ~resolve:I.resolve
+        I.answer ~getenv:Mesh_environment.image_source ~resolve:I.resolve
           ~transport:I.run_curl ~clock:Unix.gettimeofday ~url ~notes
     | None -> { I.status = 400; content_type = ""; body = "" }
   in
@@ -576,7 +576,7 @@ let accounts_carry ?expected_contexts ?(legacy_only = false) file kind conversat
           refuse { Carry.code = "conversation_unknown"; message = "not a conversation id" }
       | Some kind ->
           report
-            (Carry.carry_accounts ?expected_contexts ~legacy_only ~uid ~getenv:Sys.getenv_opt
+            (Carry.carry_accounts ?expected_contexts ~legacy_only ~uid ~getenv:Mesh_environment.carry_source
                ~file ~kind ~conversation ~from_account ~to_account ()))
 
 let accounts_carry_opencode file =
@@ -664,7 +664,7 @@ let agy_plugin source_dir directory =
       | Error e ->
           failed ("agent-hooks.json: " ^ Launch_json.error_message e)
       | Ok hooks -> (
-          match Launch_install.load ~env:Sys.getenv_opt ~source_dir ~hooks with
+          match Launch_install.load_from_process ~source_dir ~hooks with
           | Error e -> failed (Launch_install.error_message e)
           | Ok install -> (
               match Launch_agy_plugin.write install directory with

@@ -143,7 +143,7 @@ let mesh_executable ~env ~source_dir name =
       | path -> Ok path
       | exception Unresolved what -> Error (Switch_unresolved what))
 
-let load ~env ~source_dir ~hooks =
+let load_with_switch ~enabled ~env ~source_dir ~hooks =
   match runtime_bin ~env ~source_dir with
   | Error e -> Error e
   | Ok runtime_bin -> (
@@ -203,16 +203,11 @@ let load ~env ~source_dir ~hooks =
           | None -> raise (Bad "no project_context consumer")
         in
         let switch_off =
-          let value =
-            match env (str (get "switch" project)) with
-            | Some v -> v
-            | None -> "1"
-          in
-          match
+          let normalize value =
             Mesh_agent_codex_argv.python_lower (Launch_text.strip value)
-          with
-          | Some ("0" | "off" | "false" | "no") -> true
-          | _ -> false
+          in
+          not (enabled ~normalize
+                 (str (get "switch" project)))
         in
         let reader = mesh_executable (str (get "program" project)) in
         let project_hooks agent =
@@ -287,6 +282,13 @@ let load ~env ~source_dir ~hooks =
       with
       | Bad what -> Error (Bad_hook_table what)
       | Unresolved what -> Error (Switch_unresolved what))
+
+let load ~env ~source_dir ~hooks =
+  load_with_switch ~enabled:(Mesh_environment.project_hooks_enabled ~getenv:env) ~env ~source_dir ~hooks
+
+let load_from_process ~source_dir ~hooks =
+  load_with_switch ~enabled:(Mesh_environment.project_hooks_enabled ?getenv:None)
+    ~env:Mesh_environment.launch_source ~source_dir ~hooks
 
 let event_helper t = t.event_helper
 let claude_tui t = t.claude_tui
