@@ -143,6 +143,10 @@ export function addedWriteRights(before: readonly LocalRight[], after: readonly 
   return WRITE_RIGHTS.filter((r) => after.includes(r) && !before.includes(r));
 }
 
+function sameRights(left: readonly LocalRight[], right: readonly LocalRight[]): boolean {
+  return RIGHTS.every((r) => left.includes(r) === right.includes(r));
+}
+
 export type LocalLiveSession = Readonly<{ name: string; created: number; label: string }>;
 
 export interface LocalClientsPorts {
@@ -167,7 +171,15 @@ export interface LocalClientsElements {
 // One client's grant form. A write right is ticked only through its confirmation step: `confirming`
 // is the right whose step is shown, `confirmed` the write rights the owner confirmed for this session
 // in this form. Both are dropped when the session changes, after a save and when the dialog closes.
-type Form = { key: string; choice: RightsChoice; touched: boolean; confirming: WriteRight | null; confirmed: Set<WriteRight> };
+type Form = {
+  key: string;
+  choice: RightsChoice;
+  touched: boolean;
+  confirming: WriteRight | null;
+  confirmed: Set<WriteRight>;
+  baseRights: readonly LocalRight[];
+  stale: boolean;
+};
 
 let confirmIds = 0;
 const keyOf = (s: LocalSession): string => `${s.name}\u0000${s.created}`;
@@ -420,7 +432,10 @@ class LocalClientsPanel {
     const held = (key: string): readonly LocalRight[] => client.grants.find((g) => keyOf(g.session) === key)?.rights ?? [];
     let state = this.forms.get(client.client_id);
     if (!state || !keys.includes(state.key)) {
-      state = { key: keys[0] ?? "", choice: choiceOf([]), touched: false, confirming: null, confirmed: new Set() };
+      state = {
+        key: keys[0] ?? "", choice: choiceOf([]), touched: false, confirming: null,
+        confirmed: new Set(), baseRights: [...held(keys[0] ?? "")], stale: false,
+      };
       this.forms.set(client.client_id, state);
     }
     const form_ = state;
@@ -430,11 +445,23 @@ class LocalClientsPanel {
       form_.touched = false;
       form_.confirming = null;
       form_.confirmed.clear();
-      form_.choice = choiceOf(held(form_.key));
+      form_.baseRights = [...held(form_.key)];
+      form_.choice = choiceOf(form_.baseRights);
+      form_.stale = false;
     };
     // A refresh can revoke an inherited write while the owner is editing other rights.
     // Clear that box visibly and keep any additions explicitly confirmed in this form.
     const reconcileWrites = (): boolean => {
+      if (form_.stale) return false;
+      if (!sameRights(form_.baseRights, held(form_.key))) {
+        // The form's complete selection belongs to an older grant. Do not send
+        // it with a fresh expected_rights value and silently replace an
+        // intervening write grant. The owner reloads the current grant first.
+        form_.stale = true;
+        form_.confirming = null;
+        form_.confirmed.clear();
+        return false;
+      }
       const added = addedWriteRights(held(form_.key), rightsOf(form_.choice));
       const unconfirmed = added.filter((right) => !form_.confirmed.has(right));
       for (const right of unconfirmed) form_.choice = cascadeRights(form_.choice, right, false);
@@ -466,6 +493,7 @@ class LocalClientsPanel {
       input.dataset.right = right;
       input.dataset.focusKey = `right:${client.client_id}:${right}`;
       input.addEventListener("change", () => {
+        if (!form_.touched) form_.baseRights = [...held(form_.key)];
         form_.touched = true;
         if (isWriteRight(right) && input.checked) {
           // Not ticked yet: the owner first confirms, in a step of its own, what the client may then do.
@@ -527,10 +555,19 @@ class LocalClientsPanel {
     confirmStep.append(confirmTitle, confirmText, confirmActions);
     writeGroup.append(confirmStep);
     form.append(writeGroup);
+    const changed = this.el("div", "local-grant-conflict");
+    changed.setAttribute("role", "alert");
+    changed.append(this.el("p", "", t("localClients.grantChanged")));
+    const reload = this.button(t("localClients.grantReload"), "local-grant-reload", () => {
+      reset();
+      sync();
+    });
+    changed.append(reload);
+    form.append(changed);
 
     const save = this.button(t("localClients.saveGrant"), "primary local-save", () => {
       const session = sessionNow();
-      if (!session || form_.confirming) return;
+      if (!session || form_.confirming || form_.stale) return;
       if (reconcileWrites()) {
         sync();
         return;
@@ -549,11 +586,15 @@ class LocalClientsPanel {
     save.dataset.focusKey = `save:${client.client_id}`;
 
     const sync = (): void => {
-      for (const [right, input] of boxes) input.checked = form_.choice[right];
+      for (const [right, input] of boxes) {
+        input.checked = form_.choice[right];
+        input.disabled = form_.stale;
+      }
       history.hidden = !form_.choice.replay;
       const right = form_.confirming;
       confirmStep.hidden = right === null;
-      save.disabled = right !== null;
+      changed.hidden = !form_.stale;
+      save.disabled = right !== null || form_.stale;
       if (right) {
         const session = sessionNow();
         confirmTitle.textContent = t(`localClients.confirmTitle.${right}`);

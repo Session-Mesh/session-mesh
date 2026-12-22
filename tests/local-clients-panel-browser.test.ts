@@ -256,7 +256,7 @@ async function fits(page: Page, width: number): Promise<void> {
  * confirmed choice; a cancelled, escaped or session-switched step sends nothing; each right held is shown apart
  * and removed on its own, the read rights kept.
  */
-async function writeRights(page: Page, size: {width: number; height: number}, client: Locator, grantRow: Locator,
+async function writeRights(lab: Lab, page: Page, size: {width: number; height: number}, client: Locator, grantRow: Locator,
   alpha: Session, other: Session, label: string): Promise<void> {
   const posts: {rights: string[]; expected_rights: string[]; session: {name: string}}[] = [];
   page.on('request', r => {
@@ -324,19 +324,43 @@ async function writeRights(page: Page, size: {width: number; height: number}, cl
   assert.equal(await typingRow.locator('.local-write-marker').textContent(), 'Can type into this session');
   assert.match(await grantRow.locator('.local-read-rights').textContent() ?? '', /: listed, output, history$/);
 
-  // resizing, the same way; the confirmed form keeps typing without asking again
-  await box('resize').click();
-  await step.waitFor({state: 'visible'});
-  assert.equal(await step.locator('.local-confirm-title').textContent(), "Allow resizing this session's terminal?");
-  const resizing = await step.locator('.local-confirm-text').textContent() ?? '';
-  assert.match(resizing, sessionText);
-  assert.ok(resizing.includes(`if you confirm, ${label} can change this session's terminal size.`), resizing);
-  assert.equal(posts.length, 1);
-  await step.getByRole('button', {name: 'Confirm'}).click();
-  await save.click();
-  await waitFor('the resize grant', 15_000, () => posts.length === 2);
+  // Keep an unrelated read edit open while another page adds resize. The old
+  // selection must be blocked until it is reconciled with the current grant.
+  await box('replay').uncheck();
+  assert.equal(await box('replay').isChecked(), false);
+  const clientId = await client.getAttribute('data-client-id');
+  assert.ok(clientId);
+  const {page: secondPage, problems: secondProblems, firstState} = await openPage(lab, DESKTOP);
+  await firstState;
+  secondPage.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/local-clients/grant')) posts.push(r.postDataJSON());
+  });
+  const secondDialog = await openPanel(secondPage, false);
+  const secondClient = secondDialog.locator(`.local-client[data-client-id="${clientId}"]`);
+  await secondClient.waitFor();
+  const secondSelect = secondClient.locator('.local-session-select');
+  const secondAlpha = await secondSelect.locator('option', {hasText: new RegExp(`^${alpha.name} \\(`)}).getAttribute('value');
+  await secondSelect.selectOption(secondAlpha!);
+  const secondResize = secondClient.locator('input[data-right="resize"]');
+  await secondResize.click();
+  const secondStep = secondClient.locator('.local-confirm');
+  await secondStep.waitFor({state: 'visible'});
+  assert.equal(await secondStep.locator('.local-confirm-title').textContent(), "Allow resizing this session's terminal?");
+  await secondStep.getByRole('button', {name: 'Confirm'}).click();
+  await secondClient.getByRole('button', {name: 'Save'}).click();
+  await waitFor('the concurrent resize grant', 15_000, () => posts.length === 2);
   assert.deepEqual(posts[1]!.expected_rights, posts[0]!.rights);
   assert.deepEqual(posts[1]!.rights, ['list', 'output', 'replay', 'input', 'resize']);
+  await client.locator('.local-grant-conflict').waitFor({state: 'visible'});
+  assert.equal(await save.isDisabled(), true, 'the stale form cannot replace the concurrent grant');
+  assert.equal(posts.length, 2, 'no stale save was sent');
+  await client.getByRole('button', {name: 'Reload current permissions'}).click();
+  await client.locator('.local-grant-conflict').waitFor({state: 'hidden'});
+  assert.deepEqual([await box('replay').isChecked(), await box('input').isChecked(), await box('resize').isChecked()],
+    [true, true, true], 'reloading uses the current grant');
+  assert.equal(await save.isDisabled(), false);
+  await secondPage.close();
+  assert.deepEqual(secondProblems, []);
   const resizeRow = grantRow.locator('.local-write-active[data-right="resize"]');
   await resizeRow.waitFor();
   assert.equal(await resizeRow.locator('.local-write-marker').textContent(), "Can resize this session's terminal");
@@ -354,9 +378,13 @@ async function writeRights(page: Page, size: {width: number; height: number}, cl
   await typingRow.waitFor({state: 'detached'});
   await status.filter({hasText: `${label} can no longer type into ${alpha.name}`}).waitFor();
   assert.equal(await resizeRow.count(), 1);
-  assert.equal(await box('input').isChecked(), false, 'a revoked inherited right clears on refresh');
+  await client.locator('.local-grant-conflict').waitFor({state: 'visible'});
+  assert.equal(await box('input').isChecked(), true, 'the stale form is frozen until reloaded');
+  assert.equal(await save.isDisabled(), true);
+  await client.getByRole('button', {name: 'Reload current permissions'}).click();
+  assert.equal(await box('input').isChecked(), false, 'reloading clears the revoked right');
   assert.equal(await box('resize').isChecked(), true);
-  assert.equal(await box('replay').isChecked(), false, 'the draft read edit survives refresh');
+  assert.equal(await box('replay').isChecked(), true, 'reloading uses the current read grant');
   await box('replay').click();
   assert.equal(await step.isVisible(), false);
   await grantRow.getByRole('button', {name: /^Remove resize: /}).click();
@@ -365,6 +393,8 @@ async function writeRights(page: Page, size: {width: number; height: number}, cl
   assert.deepEqual(posts[3]!.rights, ['list', 'output', 'replay']);
   await resizeRow.waitFor({state: 'detached'});
   assert.match(await grantRow.textContent() ?? '', /listed, output, history/);
+  await client.locator('.local-grant-conflict').waitFor({state: 'visible'});
+  await client.getByRole('button', {name: 'Reload current permissions'}).click();
   assert.deepEqual([await box('input').isChecked(), await box('resize').isChecked()], [false, false]);
   assert.ok(posts.every(p => p.session.name === alpha.name));
 }
@@ -446,7 +476,7 @@ async function flow(lab: Lab, size: {width: number; height: number}, ending: 're
   assert.match(await grantRow.textContent() ?? '', /listed, output, history/);
   await fits(page, size.width);
   if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-granted-${size.width}.png`)});
-  await writeRights(page, size, client, grantRow, alpha, inside.session, `${inside.session.name}-viewer`);
+  await writeRights(lab, page, size, client, grantRow, alpha, inside.session, `${inside.session.name}-viewer`);
 
   // the client streams alpha with its history; the session shows that one local client reads it
   const reader = await viewer(lab, credential);
