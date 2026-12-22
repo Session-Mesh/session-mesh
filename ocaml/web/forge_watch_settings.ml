@@ -27,15 +27,17 @@ let empty = { defaults = []; policies = []; projects = [] }
 let account_value = function None -> `Null | Some a -> `String a
 let fields = function `Assoc xs -> xs | _ -> []
 
+let max_settings_bytes = 262144
+
 let read t =
   try
     let st = Unix.lstat t.path in
     if st.Unix.st_kind <> Unix.S_REG || st.st_uid <> Unix.geteuid ()
-       || st.st_perm land 0o077 <> 0 || st.st_size > 262144 then None
+       || st.st_perm land 0o077 <> 0 || st.st_size > max_settings_bytes then None
     else
       let raw = In_channel.with_open_bin t.path In_channel.input_all in
       match Mesh_jsonl_value.decode_no_duplicates
-              { max_bytes = 262144; max_depth = 8; invalid_utf8 = Reject } raw with
+              { max_bytes = max_settings_bytes; max_depth = 8; invalid_utf8 = Reject } raw with
       | Ok (`Assoc root) ->
           let parse_account row =
             let row = fields row in
@@ -109,7 +111,9 @@ let write t data =
       ("defaults", `List (List.map default_json data.defaults));
       ("policies", `List (List.map policy_json data.policies));
       ("projects", `List (List.map project_json data.projects)) ] in
-  match Launch_settings.atomic_write t.path (Yojson.Safe.to_string document) 0o600 with
+  let raw = Yojson.Safe.to_string document in
+  if String.length raw > max_settings_bytes then Error `Unavailable
+  else match Launch_settings.atomic_write t.path raw 0o600 with
   | Error _ -> Error `Unavailable
   | Ok () ->
       (* atomic_write synced the file before rename. Persist the directory entry too. *)

@@ -2622,6 +2622,31 @@ let publication_failures () =
       Alcotest.(check (option bool)) "listing reflects the visible policy" (Some true) !published;
       Alcotest.(check bool) "readback agrees" true (Forge_watch_settings.any_automatic settings))
 
+let settings_size_limit () =
+  with_runtime ~credential:false (fun h ->
+      let path = Filename.concat h.tokens "settings.json" in
+      let settings = Forge_watch_settings.make ~path in
+      let host = "github.com" in
+      let account = { Forge_watch_settings.host; alias = None } in
+      let row i = Printf.sprintf {|{"id":"%080d","host":"github.com","account":null}|} i in
+      let projects = String.concat "," (List.init 2096 row) in
+      let initial = Printf.sprintf {|{"schema":1,"defaults":[],"policies":[],"projects":[%s]}|} projects in
+      Out_channel.with_open_bin path (fun out -> Out_channel.output_string out initial);
+      Unix.chmod path 0o600;
+      (* Fill the last bytes with one project, then try to add a policy. *)
+      let project_id = String.make 46 'p' in
+      let selection = Forge_watch_settings.Explicit account in
+      ok (Forge_watch_settings.set_project settings ~project_id ~host selection);
+      let saved = In_channel.with_open_bin path In_channel.input_all in
+      Alcotest.(check int) "exactly at the reader limit" 262144 (String.length saved);
+      let on_saved _ = Alcotest.fail "oversized policy published" in
+      Alcotest.(check bool) "oversized update rejected" true
+        (Forge_watch_settings.set_policy ~on_saved settings ~account ~automatic:true = Error `Unavailable);
+      Alcotest.(check bool) "previous file unchanged" true
+        (saved = In_channel.with_open_bin path In_channel.input_all);
+      Alcotest.(check bool) "previous project still readable" true
+        (Forge_watch_settings.project settings ~project_id ~host = Some selection))
+
 let owner_configuration_settings () =
   with_runtime ~credential:false (fun h ->
       let work = Filename.concat h.tokens "@work" in
@@ -2987,6 +3012,7 @@ let () =
           Alcotest.test_case "GitLab rejects shared tokens across the default and named accounts"
             `Quick gitlab_tokens_are_independently_renewable;
           Alcotest.test_case "publication failures" `Quick publication_failures;
+          Alcotest.test_case "settings size limit" `Quick settings_size_limit;
           Alcotest.test_case "host defaults, account policy and project account" `Quick
             owner_configuration_settings;
           Alcotest.test_case "configured accounts are used and pinned to omitted requests" `Quick
