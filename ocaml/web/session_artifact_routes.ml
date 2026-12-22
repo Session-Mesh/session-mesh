@@ -225,8 +225,10 @@ let handle_notes ~sw ~clock ~host ~run ~slots agent (ctx : Route_handler.context
               | Error `Timeout -> str "uncertain"
               | Ok recorded -> (
                   match Option.map (A.get "catalogue") recorded with
-                  | Some (`String ("recorded" | "not-applicable" | "uncertain") as status) -> status
-                  | _ -> str "not-recorded")
+                  | Some (`String ("recorded" | "not-applicable" | "not-recorded" | "uncertain") as status) -> status
+                  (* A lost or invalid worker response cannot establish whether
+                     the catalogue write was published. *)
+                  | _ -> str "uncertain")
             in
             reply 200
               ([ ("status", str "success"); ("catalogue", status) ]

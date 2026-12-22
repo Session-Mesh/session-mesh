@@ -111,6 +111,8 @@ project configuration:
 - `MESH_NOTES_MCP_URL`: the exact Notes MCP endpoint, for example
   `https://notes.example.invalid/mcp`. HTTPS is required except for literal loopback
   HTTP endpoints. URL credentials, queries, fragments and redirects are not accepted.
+  Use the public Notes MCP address ending in `/mcp` (including any deployment prefix)
+  so Mesh can construct the corresponding authenticated Note page links.
 - `MESH_NOTES_TOKEN_FILE`: absolute path of a private, user-owned, regular file containing
   the separate Notes bearer credential (mode 0600; no symlinks or hard links).
 
@@ -151,13 +153,18 @@ session, and rechecks the live incarnation before upstream calls and local recor
 
 ## Sharing and outcomes
 
-Creating/replacing content **never mints a share**. Only an explicit successful mint
-produces a catalogue observation, keyed by connector plus stable upstream share ID.
+Creating/replacing content **never mints a share**. A confirmed creation records the
+Note's authenticated page, using the canonical Note path and the configured Notes service.
+An explicit successful mint for that Note in the same session adds its share link to the
+Note entry. Each share retains its upstream ID, so multiple shares remain independently
+revocable. A share minted without a corresponding recorded creation remains visible on its
+own, as do folder shares and existing share references with no recorded Note association.
 `target_present=false` is displayed as a minted share whose target was absent, not as
 an existing document. URLs must match the configured Notes origin. Last observed presence
 is not a continuous availability guarantee: out-of-band revocation or deletion is not
 discovered automatically. Confirmed connector revocation clears matching capability URLs
 across all sessions privately, without exposing another session's data to the caller.
+Revoking a share leaves the authenticated Note link available in its entry.
 Durable admission generations fence delayed pre-revocation observations. A fresh operation
 admitted after the revoke may confirm a genuinely reused ID; old results remain fenced.
 
@@ -175,7 +182,9 @@ ID. Upstream errors use generic messages to protect capabilities, and Mesh sends
 the configured Notes credential to Notes.
 
 An upstream success plus local recording failure returns `status: success` and
-`catalogue: not-recorded`, with a warning. If recording is still in progress when
+`catalogue: not-recorded`, with a warning. This also covers a confirmed creation
+whose Note link cannot be constructed, for example because its path shadows a Notes
+interface route. If recording is still in progress when
 the response is due, or if Mesh cannot confirm the write is durable, the response
 reports `catalogue: uncertain`. The recording attempt can continue after that
 response. The owner can view recorded references in the private catalogue. Do **not**
@@ -226,6 +235,6 @@ leaves completion pending. Mesh preserves unreadable data for recovery.
 The launch intent and the new session's information are retained by the
 restore workflow until completion or explicit discard.
 
-External share links use `noopener noreferrer` and no-referrer, are never embedded or
+External Note and share links use `noopener noreferrer` and no-referrer, are never embedded or
 prefetched, and remain sensitive even when the secret is in the URL fragment. Do not
 copy capability URLs into logs, public reports or screenshots.

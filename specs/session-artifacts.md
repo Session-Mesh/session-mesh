@@ -1,16 +1,16 @@
 # Session references contract
 
-Behavioural contract for issue #138. Targeted checks do not establish complete product acceptance.
+Behavioural contract for issues #138 and #942. Targeted checks do not establish complete product acceptance.
 
 ## Stories
 
-### US-1: Explicit share references
+### US-1: Explicit Note and share references
 
-As an agent using Mesh tools, I can explicitly mint a Notes share and have its confirmed reference attributed only to my live session.
+As an agent using Mesh tools, I can create a Note and explicitly mint a share, with confirmed references attributed only to my live session.
 
-1. Given a live token, explicit mint success creates one reference.
-2. Given create_note success without share, no reference is invented.
-3. Given target_present=false, the reference is pending-target, not a verified document.
+1. Given a successful creation and confirmed catalogue write, the authenticated Note link appears in one entry.
+2. Given a successful mint for that Note and confirmed catalogue write, its share appears within the same entry. A share without a matching recorded Note appears on its own.
+3. Given target_present=false, the share is marked pending-target.
 4. Given upstream success and disk failure, caller receives upstream success and catalogue warning, with no replay.
 
 ### US-2: Durable isolated inspection
@@ -28,7 +28,7 @@ a mutation. Tracker projects remain a separate identity domain.
 1. Same connector/upstream ID updates one entry; different connector is distinct.
 2. A new incarnation reusing a name sees no previous references.
 3. Exact explicit restore transfer preserves references; arbitrary History does not.
-4. Confirmed revocation removes actionable URL; outage leaves ordinary terminal usable.
+4. Confirmed revocation removes the matching share URL and preserves the Note link and other shares. An outage leaves the ordinary terminal usable.
 
 ## Requirements / acceptance
 

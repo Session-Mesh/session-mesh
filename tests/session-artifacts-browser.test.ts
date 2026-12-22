@@ -6,8 +6,39 @@ import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { chromium } from "playwright-core";
-import type { createSessionArtifactsPanel } from "../static/session-artifacts.ts";
+import { parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
 import { chromiumLaunchOptions } from "./helpers/browser-launch.ts";
+
+const share = {
+  connector: "notes", id: "share-1", kind: "note", title: "Shared copy",
+  availability: "pending-target", url: "https://example.invalid/s/fixture#capability",
+};
+const note = {
+  connector: "notes", id: "note-1", kind: "note", title: "Original note", link_kind: "note",
+  availability: "observed-present", url: "https://example.invalid/notes/fixture.md",
+  shares: [share],
+};
+
+test("Artifacts references validate the complete grouped Note and its independently bounded shares", () => {
+  const parsed = parseSessionReferences({references: [note]});
+  assert.deepEqual(parsed, [note]);
+  assert.deepEqual(parseSessionReferences({references: [share]}), [share]);
+  assert.deepEqual(parseSessionReferences({references: [{...note, shares: []}]}), [{...note, shares: []}]);
+  const invalid = [
+    [{...note, shares: [note]}],
+    [note, share],
+    [{...note, shares: [share, share]}],
+    [{...note, shares: Array.from({length: 128}, (_, index) => ({...share, id: String(index)}))}],
+    [{...note, shares: [{...share, url: "javascript:alert(1)"}]}],
+    [{...note, shares: [{...share, url: "https://elsewhere.invalid/s/fixture"}]}],
+    [{...note, shares: [{...share, availability: "revoked"}]}],
+    [{...note, url: note.url + "#capability"}],
+    [{...note, availability: "pending-target"}],
+    [{...note, shares: undefined}],
+    [{...share, shares: []}],
+  ];
+  for (const references of invalid) assert.throws(() => parseSessionReferences({references}));
+});
 
 test("Artifacts pane: internal scrolling, untrusted text, external link and stale response", {
   timeout:20000, skip:!process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? "MESH_CHROMIUM required" : false,
@@ -21,6 +52,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let longList = false;
+  let grouped = false;
   const server = http.createServer(async (req,res) => {
     if (req.url?.startsWith("/api/session-artifacts?")) {
       if (delay) {
@@ -33,7 +65,9 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
       };
       const references = longList
         ? Array.from({length: 24}, (_, index) => ({...reference, id: `note-${index}`, title: `Note ${index + 1}`}))
-        : [reference];
+        : grouped ? [{...note, title: reference.title, shares: [
+          share, {...share, id: "share-2", title: "Former copy", availability: "revoked", url: null},
+        ]}] : [reference];
       res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({references}));
     } else if (req.url === "/pane-actions.js") res.writeHead(200,{"content-type":"text/javascript"}).end(js);
     else if (req.url === "/style.css") res.writeHead(200,{"content-type":"text/css"}).end(css);
@@ -78,6 +112,26 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     assert.equal(await page.locator("dialog").count(),0);
     await page.getByRole("button", {name: "Close", exact: true}).click();
     await panel.waitFor({state:"detached"});
+    grouped = true;
+    await page.getByRole("button", {name: "Artifacts", exact: true}).click();
+    const noteLink = panel.getByRole("link", {name: "Open note"});
+    const shareLink = panel.getByRole("link", {name: "Open share"});
+    await shareLink.waitFor();
+    assert.equal(await panel.locator("ul > li").count(), 1);
+    assert.equal(await panel.getByRole("link").count(), 2);
+    assert.equal(await noteLink.getAttribute("href"), note.url);
+    assert.equal(await shareLink.getAttribute("href"), share.url);
+    assert.match(await panel.innerText(), /Note created/);
+    assert.match(await panel.innerText(), /Share minted; target not yet present/);
+    assert.match(await panel.innerText(), /Former copy — Revoked through this connector/);
+    for (const link of [noteLink, shareLink]) {
+      assert.equal(await link.getAttribute("target"), "_blank");
+      assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+      assert.equal(await link.getAttribute("referrerpolicy"), "no-referrer");
+    }
+    await page.getByRole("button", {name: "Close", exact: true}).click();
+    await panel.waitFor({state:"detached"});
+    grouped = false;
     longList = true;
     await page.setViewportSize({width: 320, height: 400});
     await page.getByRole("button",{name:"Artifacts",exact:true}).click();

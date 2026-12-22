@@ -28,11 +28,14 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     if(rpc.method==='tools/call') {
       calls.push(rpc.params.name);
       if (holdRevoke && rpc.params.name === 'revoke_share') {revokeReached(); await pendingRevoke;}
-      if(rpc.params.arguments.label==='disk failure') failStorage();
+      if(rpc.params.arguments.label==='disk failure'||rpc.params.arguments.path==='partial.md') failStorage();
       if(outage) {res.writeHead(503).end('synthetic outage');return;}
       result={isError:false,content:[],structuredContent:rpc.params.name==='mint_share'
         ? {id:'qa-share',share_url:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/s/qa#synthetic`,scope_path:'qa.md',scope_kind:'note',target_present:false}
-        :rpc.params.name==='revoke_share'?{revoked:true}:{status:'ok'}};
+        :rpc.params.name==='revoke_share'?{revoked:true}
+        :rpc.params.arguments.path==='refused.md'?{status:'error',reason:'exists',message:'synthetic refusal'}
+        :rpc.params.arguments.path==='unknown.md'?{status:'unrecognized'}
+        :{status:'ok'}};
     }
     assert.match(req.headers.accept ?? '', /application\/json.*text\/event-stream/);
     const message = JSON.stringify({jsonrpc:'2.0',id:rpc.id,result});
@@ -44,7 +47,25 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
   await new Promise<void>(r=>upstream.listen(0,'127.0.0.1',r));
   const fixture=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'artifacts-actual-')));
   const bearer=path.join(fixture,'synthetic-token');fs.writeFileSync(bearer,'synthetic-only',{mode:0o600});
-  const mesh=new TerminalMesh({MESH_BOARD_MCP_CMD:helper,MESH_NOTES_TOKEN_FILE:bearer,MESH_NOTES_MCP_URL:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/mcp`});
+  // Simulate a lost worker response after the real catalogue publication.
+  const dropRecord=path.join(fixture,'drop-record');
+  const worker=path.join(fixture,'worker');
+  const workerScript=path.join(fixture,'worker.cjs');
+  fs.writeFileSync(workerScript,`
+    const fs = require('node:fs');
+    const { spawnSync } = require('node:child_process');
+    const input = fs.readFileSync(0, 'utf8');
+    const result = spawnSync(${JSON.stringify(helper)}, ['--artifacts-worker'], {input, encoding: 'utf8'});
+    if (result.status !== 0) process.exit(1);
+    if (JSON.parse(input).op === 'notes-record' &&
+        JSON.parse(result.stdout).catalogue === 'recorded' &&
+        fs.existsSync(${JSON.stringify(dropRecord)})) {
+      fs.unlinkSync(${JSON.stringify(dropRecord)});
+    } else process.stdout.write(result.stdout);
+  `);
+  const shellQuote=(value:string)=>"'"+value.replaceAll("'","'\"'\"'")+"'";
+  fs.writeFileSync(worker,`#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(workerScript)}\n`,{mode:0o700});
+  const mesh=new TerminalMesh({MESH_BOARD_MCP_CMD:helper,MESH_ARTIFACTS_CMD:worker,MESH_NOTES_TOKEN_FILE:bearer,MESH_NOTES_MCP_URL:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/mcp`});
   try {
     await mesh.start();await mesh.newShell('qa-artifacts');
     let page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
@@ -82,18 +103,44 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
       await artifacts(page).waitFor({state:'detached'});
       await terminalPane(page).waitFor({state:'visible'});
     };
-    assert.equal((await op('create_note',{path:'qa.md',content:'synthetic'})).catalogue,'not-applicable');
-    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
+    const noteUrl = `http://127.0.0.1:${(upstream.address() as {port:number}).port}/notes/qa.md`;
+    const shareUrl = `http://127.0.0.1:${(upstream.address() as {port:number}).port}/s/qa#synthetic`;
+    const checkLinks = async (shared: boolean) => {
+      const panel = artifacts(page);
+      const note = panel.getByRole('link',{name:/^(Open note|Ouvrir la note)$/});
+      const share = panel.getByRole('link',{name:/^(Open share|Ouvrir le partage)$/});
+      await note.waitFor();
+      if (shared) await share.waitFor();
+      assert.equal(await panel.locator('ul > li').count(),1);
+      assert.equal(await panel.locator('a').count(),shared?2:1);
+      assert.equal(await note.getAttribute('href'),noteUrl);
+      if (shared) assert.equal(await share.getAttribute('href'),shareUrl);
+      for (const link of await panel.locator('a').all()) {
+        assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
+        assert.equal(await link.getAttribute('referrerpolicy'),'no-referrer');
+      }
+    };
+    assert.deepEqual(await op('create_note',{path:'refused.md',content:'synthetic'}),{status:'upstream-error'});
+    assert.deepEqual(await op('create_note',{path:'unknown.md',content:'synthetic'}),{status:'uncertain'});
+    await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await artifacts(page).locator('a').count(),0);await close();
+    assert.deepEqual(await op('create_note',{path:'qa.md',content:'synthetic'}),{status:'success',catalogue:'recorded'});
+    await open();await checkLinks(false);await close();
     const minted=await op('mint_share',{path:'qa.md',label:'QA'});
     assert.deepEqual(minted,{status:'success',catalogue:'recorded'});
+    const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
+    const ownerSessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
+    const session=ownerSessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(session);
+    const catalogueUrl=mesh.base+'/api/session-artifacts?'+new URLSearchParams({session:session.name,created:String(session.created)});
+    const agentCatalogue=await fetch(catalogueUrl,{headers:{Authorization:'MeshSession '+token}});
+    assert.ok(!agentCatalogue.ok);
+    const forbiddenBody=await agentCatalogue.text();
+    assert.ok(!forbiddenBody.includes(noteUrl)&&!forbiddenBody.includes(shareUrl));
     for(const lang of ['en','fr']) for(const width of [1440,390]) {
       await page.close();
       page=await mesh.openPage('qa-artifacts',{width,height:844},()=>{},undefined,{phone:width===390});
       await page.evaluate(l=>localStorage.setItem('mesh.lang',JSON.stringify(l)),lang);await page.reload();
       await page.waitForFunction(l=>document.documentElement.lang===l,lang);
-      await open();await page.locator('.session-artifacts a').waitFor();
-      assert.equal(await page.locator('.session-artifacts a').getAttribute('rel'),'noopener noreferrer');
-      assert.equal(await page.locator('.session-artifacts a').getAttribute('href'),`http://127.0.0.1:${(upstream.address() as {port:number}).port}/s/qa#synthetic`);
+      await open();await checkLinks(true);
       assert.ok((await page.locator('.session-artifacts').boundingBox())!.width<=width);
       assert.equal(await page.locator('dialog[open]').count(),0);
       if (width === 1440) {
@@ -113,9 +160,8 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
       if(process.env.MESH_SHOT_DIR) await page.locator('.session-artifacts').screenshot({path:path.join(process.env.MESH_SHOT_DIR,`pane-${lang}-${width}.png`)});
       await close();
     }
-    await mesh.restartServer();await page.reload();await page.locator('.p-provenance summary').first().waitFor();await open();await page.locator('.session-artifacts a').waitFor();await close();
+    await mesh.restartServer();await page.reload();await page.locator('.p-provenance summary').first().waitFor();await open();await checkLinks(true);await close();
     // The full lifecycle sequence runs once; the display matrix above has four cells.
-    const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
     await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders});
     await mesh.restartHost();await page.reload();
     await page.locator('#btn-menu').click();
@@ -123,12 +169,17 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await page.locator('#restore-go').click();
     await page.waitForFunction(()=>!document.querySelector('#restore-go') || !(document.querySelector('#restore-go') as HTMLElement).offsetParent);
     await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
-    await open();await page.locator('.session-artifacts a').waitFor();await close();
+    await open();await checkLinks(true);await close();
     token=await sessionToken();
     await grant();
     assert.equal((await op('revoke_share',{id:'qa-share'})).catalogue,'recorded');
-    await open();await page.getByText(/revoked|révoqué/i).last().waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
+    await open();await page.getByText(/revoked|révoqué/i).last().waitFor();await checkLinks(false);await close();
     const conf=path.join(mesh.home,'.config/session-mesh');failStorage=()=>fs.chmodSync(conf,0o755);
+    const partialCreate=await op('create_note',{path:'partial.md',content:'synthetic'});
+    assert.equal(partialCreate.status,'success');assert.equal(partialCreate.catalogue,'not-recorded');
+    assert.deepEqual(Object.keys(partialCreate).sort(),['catalogue','status','warning']);
+    fs.chmodSync(conf,0o700);
+    await open();await checkLinks(false);await close();
     const partial=await op('mint_share',{path:'qa.md',label:'disk failure'});
     assert.equal(partial.status,'success');assert.equal(partial.catalogue,'not-recorded');
     assert.deepEqual(Object.keys(partial).sort(),['catalogue','status','warning']);
@@ -139,7 +190,12 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     for(let n=0;n<100&&!fs.existsSync(terminalWitness);n++) await new Promise(r=>setTimeout(r,50));
     assert.equal(fs.readFileSync(terminalWitness,'utf8'),'terminal-still-works');
     outage = false;
-    assert.equal((await op('mint_share',{path:'qa.md',label:'before stopping'})).catalogue,'recorded');
+    fs.writeFileSync(dropRecord,'');
+    const unknownCatalogue=await op('mint_share',{path:'qa.md',label:'before stopping'});
+    assert.equal(unknownCatalogue.status,'success');assert.equal(unknownCatalogue.catalogue,'uncertain');
+    assert.deepEqual(Object.keys(unknownCatalogue).sort(),['catalogue','status','warning']);
+    assert.ok(!fs.existsSync(dropRecord));
+    await open();await checkLinks(true);await close();
     holdRevoke = true;
     const revocation = op('revoke_share',{id:'qa-share'});
     void revocation.catch(() => {});
@@ -150,7 +206,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     releaseRevoke();
     assert.deepEqual(await revocation,{status:'success',catalogue:'recorded'});
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
-    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
-    assert.deepEqual(calls,['create_note','mint_share','revoke_share','mint_share','mint_share','mint_share','revoke_share']);
+    await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
+    assert.deepEqual(calls,['create_note','create_note','create_note','mint_share','revoke_share','create_note','mint_share','mint_share','mint_share','revoke_share']);
   } finally {releaseRevoke();await mesh.stop();await new Promise<void>(r=>upstream.close(()=>r()));fs.rmSync(fixture,{recursive:true,force:true});}
 });
