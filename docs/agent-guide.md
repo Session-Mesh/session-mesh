@@ -246,7 +246,8 @@ With the enabled `codex-yolo` preset, Mesh requires dedicated owner consent beca
 runs without approvals or sandboxing. Use `session.allow_yolo_request` to ask the owner to
 authorize all future YOLO launches from this exact session incarnation. The owner sees a warning
 before granting it. Once granted, the session may submit further `codex-yolo` creation requests
-without another approval. The delegation is not inherited by a created or replacement session.
+without another approval unless they name a session-list folder. The owner must always review
+the requested placement. The delegation is not inherited by a created or replacement session.
 
 Use `identifier` to request the technical session identifier and `title` for the display label.
 The older `name` argument is an alias for `identifier`. Supplying both requires matching values.

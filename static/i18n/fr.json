@@ -3036,7 +3036,7 @@
   "server.sessionListFolderGone": "Le dossier de la liste des sessions n’existe plus : {folder}",
   "server.reviewYoloWarning": "Examinez l’avertissement YOLO dans une page Mesh à jour avant d’approuver",
   "paneActions.sessionRequest.createYolo": "{agent} demande une session Codex YOLO. Codex pourra exécuter des commandes sans approbation ni bac à sable. Autoriser ce lancement ?",
-  "paneActions.sessionRequest.allowFutureYolo": "{agent} demande à lancer un nombre illimité de sessions Codex YOLO sans nouvelle approbation. Chacune peut exécuter des commandes sans approbation ni bac à sable. Cette autorisation dure jusqu’à la fin de l’incarnation de la session demandeuse.",
+  "paneActions.sessionRequest.allowFutureYolo": "{agent} demande à lancer un nombre illimité de sessions Codex YOLO sans nouvelle approbation. Le placement dans un dossier de la liste des sessions reste soumis à approbation. Chaque session peut exécuter des commandes sans approbation ni bac à sable. Cette autorisation dure jusqu’à la fin de l’incarnation de la session demandeuse.",
   "paneActions.sessionRequest.allowYoloOnce": "Autoriser ce lancement YOLO",
   "paneActions.sessionRequest.allowAllFutureYolo": "Autoriser tous les futurs lancements YOLO"
 }

@@ -153,6 +153,22 @@ describe('launch settings enable codex and codex-yolo separately', () => {
     const allowed = await decision(id, {approve: true, claim_nonce: grantNonce, reviewed_yolo: true});
     assert.equal(allowed.status, 200, await allowed.clone().text());
     assert.equal((await allowed.json()).request.state, 'completed');
+
+    const folder = await fetch(`${mesh.base}/api/organize`, {method: 'POST', headers,
+      body: JSON.stringify({op: 'folder-add', name: 'Planning'})});
+    assert.equal(folder.status, 200, await folder.text());
+    const placed = await requestCreate(mesh, token, 'codex-yolo', {folder: 'Planning', identifier: 'placed-child'});
+    assert.equal(placed.status, 202, placed.text);
+    const placement = JSON.parse(placed.text).request;
+    assert.equal(placement.state, 'pending', 'launch delegation does not authorize folder placement');
+    const review = {approve: true, claim_nonce: await claim(placement.id), reviewed_details: true,
+      options_revision: config.launch.agent_options_revision};
+    assert.equal((await decision(placement.id, {...review, reviewed_folder: 'Planning'})).status, 400);
+    assert.equal((await decision(placement.id, {...review, reviewed_yolo: true})).status, 400);
+    const combined = await decision(placement.id, {...review, reviewed_yolo: true, reviewed_folder: 'Planning'});
+    assert.equal(combined.status, 200, await combined.clone().text());
+    assert.equal((await combined.json()).request.result.folder, 'Planning');
+
     const childDirectory = path.join(mesh.home, 'delegated-child');
     fs.mkdirSync(childDirectory);
     const automatic = await requestCreate(mesh, token, 'codex-yolo', {cwd: childDirectory, identifier: 'delegated-child'});
@@ -187,7 +203,7 @@ describe('owner confirmation dialog', () => {
       claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
       canAsk: () => true,
       choose: async ask => { shown.push(ask.description); return 'yes'; },
-      decide: async (_id, _approve, _nonce, _revision, _details, _title, reviewedYolo) => {
+      decide: async (_id, _approve, _nonce, _revision, _details, _title, _folder, reviewedYolo) => {
         consents.push(reviewedYolo);
         return 'settled';
       },

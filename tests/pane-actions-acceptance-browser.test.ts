@@ -247,14 +247,15 @@ describe('pane actions in the real app', {skip}, () => {
     const common = {state: 'pending', model: null, source: {id: 'requester'}};
     const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
     const yolo = tab.evaluate(request => sessionRequestGate.consider([request]),
-      {...common, id: 'yolo', action: 'create', preset: 'codex-yolo', options_revision: 'reviewed'});
+      {...common, id: 'yolo', action: 'create', preset: 'codex-yolo', folder: 'Planning', options_revision: 'reviewed'});
     await dialog.waitFor();
     assert.equal(await dialog.locator('.session-request-description.warn').textContent(),
       ui('paneActions.sessionRequest.createYolo', {agent: 'requester'}));
+    assert.deepEqual(await dialog.locator('pre').allTextContents(), ['Planning']);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowYoloOnce')}).click();
     await yolo;
     assert.deepEqual(decisions[0], {approve: true, claim_nonce: nonce, reviewed_details: true,
-      reviewed_yolo: true, options_revision: 'reviewed'});
+      reviewed_yolo: true, reviewed_folder: 'Planning', options_revision: 'reviewed'});
     const grant = tab.evaluate(request => sessionRequestGate.consider([request]),
       {...common, id: 'grant', action: 'allow_yolo', preset: 'codex'});
     await dialog.waitFor();
