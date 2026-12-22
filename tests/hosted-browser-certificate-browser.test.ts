@@ -311,6 +311,35 @@ test('a retained signed approval survives reload only for the same account, runn
       year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
     }).format(expiry * 1000), first.expiry);
     assert.equal(times[0].label, expectedLocal);
+    // The phone may suspend the dialog past either deadline. The click must
+    // not return the stale grant, even if a background timer never ran.
+    for (const [at, enabled, message] of [
+      [first.expiry * 1000, true, 'account.runnerRenewHelp'],
+      [first.expiry * 1000, false, 'account.runnerApprovalExpired'],
+      [first.certificateEnd, true, 'account.runnerCertificateExpired'],
+    ] as const) {
+      await page.clock.setFixedTime(new Date());
+      const choice = page.evaluate(async browserRenewalV1 => {
+        const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+        const resolve = api.createPublicRunnerQrResolver({
+          MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, browserRenewalV1},
+        });
+        const candidate = await resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+          'subject-retained', new AbortController().signal);
+        return candidate ? 'selected' : 'cancelled';
+      }, enabled);
+      const proceed = page.getByRole('button', {name: 'account.runnerQrContinue'});
+      await proceed.waitFor({timeout: 3000});
+      await page.clock.setFixedTime(new Date(at));
+      await proceed.click();
+      await page.getByText(message, {exact: true}).waitFor({timeout: 3000});
+      assert.equal(await proceed.isVisible(), false);
+      assert.equal(await deadline.count(), 0);
+      assert.equal(await page.getByRole('button', {name: 'account.runnerRenew'}).isVisible(),
+        message === 'account.runnerRenewHelp');
+      await page.getByRole('button', {name: 'common.cancel'}).click();
+      assert.equal(await choice, 'cancelled');
+    }
     await page.clock.setFixedTime(new Date(Date.now() + 2 * 3600_000));
     const expiredPrompt = page.evaluate(async () => {
       const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
@@ -403,6 +432,14 @@ test('a retained signed approval survives reload only for the same account, runn
         runner: {registrationId: 'reg-retained', runnerId: 'runner-retained'}, enabled: true});
       return (await store.loadRetained())?.envelope;
     }), first.envelope, 'opening and cancelling the dialog did not replace the stored certificate');
+    const stale = page.evaluate(async () => {
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+      const resolve = api.createPublicRunnerQrResolver({MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true}});
+      return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+        'subject-retained', new AbortController().signal);
+    });
+    const proceed = page.getByRole('button', {name: 'account.runnerQrContinue'});
+    await proceed.waitFor({timeout: 3000});
     const oversized = await page.evaluate(async publicText => {
       const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
@@ -427,6 +464,11 @@ test('a retained signed approval survives reload only for the same account, runn
       return store.loadRetained();
     }, first.publicText);
     assert.equal(oversized, null);
+    await proceed.click();
+    await page.getByText('account.runnerPairingChanged', {exact: true}).waitFor({timeout: 3000});
+    assert.equal(await proceed.isVisible(), false);
+    await page.getByRole('button', {name: 'common.cancel'}).click();
+    assert.equal(await stale, null);
   });
 });
 
