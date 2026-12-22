@@ -1581,6 +1581,10 @@ and certificate remain valid.
 If the browser reports that it is offline, Mesh waits
 for connectivity and reuses the current sign-in when enough time remains. If web
 access has expired or is about to expire, you may need to sign in again.
+If the browser discards the page while offline but keeps the tab’s storage,
+reloading that tab can restore the same terminal after sign-in. Mesh checks
+the session name and creation time, so a replacement with the same name
+stays closed. Signing out clears the saved target.
 Mesh never resends your terminal input. See [network recovery](managed-runner-launch.md#paired-browser-network-recovery).
 
 A different account, runner or browser requires its own pairing. A personal runner can
