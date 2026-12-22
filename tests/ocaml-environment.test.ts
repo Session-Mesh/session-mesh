@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {nativeProbe} from './native-probe.ts';
+
+const probe = nativeProbe('MESH_ENVIRONMENT_PROBE');
 
 function* sources(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, {withFileTypes: true})) {
@@ -18,46 +22,7 @@ function* sources(dir: string): Generator<string> {
 }
 
 function readsEnvironment(source: string): boolean {
-  const modules = new Set(['Sys', 'Unix', 'UnixLabels']);
-  // Match quoted strings before ordinary strings, including inside comments.
-  const tokens = /\{([a-z_]*)\|[\s\S]*?\|\1\}|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\])'|\(\*|\*\)|[\w']+|\S/g;
-  let alias = '';
-  const opens: boolean[] = [];
-  let active = false;
-  let comments = 0;
-  let opening = false;
-  let previous = '';
-  let owner = '';
-  for (const [token] of source.matchAll(tokens)) {
-    if (token === '(*') { comments++; continue; }
-    if (comments) {
-      if (token === '*)') comments--;
-      continue;
-    }
-    // Only code tokens participate in module A = [Stdlib.]B.
-    if (alias && (previous === '=' || (owner === 'Stdlib' && previous === '.'))) {
-      if (modules.has(token)) modules.add(alias);
-      if (token !== 'Stdlib') alias = '';
-    } else if (owner === 'module' && token === '=' && /^[A-Z]/.test(previous)) {
-      alias = previous;
-    } else if (token !== '.' || previous !== 'Stdlib') {
-      alias = '';
-    }
-    if (token === '(' || token === '[' || token === '{') {
-      opens.push(active);
-      active ||= previous === '.' && modules.has(owner);
-    } else if (token === ')' || token === ']' || token === '}') {
-      active = opens.pop() ?? false;
-    } else if (modules.has(token) && opening) {
-      active = true;
-    } else if (/^(?:getenv(?:_opt)?|secure_getenv|unsafe_environment|environment)$/.test(token)) {
-      if (previous === '.' ? modules.has(owner) : active) return true;
-    }
-    opening = token === 'open' || (opening && ['!', 'Stdlib', '.'].includes(token));
-    owner = previous;
-    previous = token;
-  }
-  return false;
+  return execFileSync(probe, [], {input: source, encoding: 'utf8'}).trim() !== '';
 }
 
 test('the environment guard detects qualified, locally opened and aliased readers', () => {
@@ -65,14 +30,14 @@ test('the environment guard detects qualified, locally opened and aliased reader
     'open Sys\nlet lookup = getenv_opt', 'let open Unix in environment ()',
     'Sys.getenv "HOME"', 'Unix . environment ()', 'Stdlib.Sys.(getenv_opt "HOME")',
     'module A = Stdlib.Unix\nmodule B = A\nlet snapshot = B.environment',
-    'module S = Sys in S.getenv_opt', 'UnixLabels.unsafe_environment ()',
+    'let module S = Sys in S.getenv_opt', 'UnixLabels.unsafe_environment ()',
   ]) assert.equal(readsEnvironment(source), true, source);
   assert.equal(readsEnvironment('let lookup = Context.getenv'), false);
 });
 
 test('a local open covers its entire expression', () => {
   assert.equal(readsEnvironment('Sys.(let key = "HOME" in getenv_opt key)'), true);
-  assert.equal(readsEnvironment('module U = Unix\nU.(ignore (lazy ()); environment ())'), true);
+  assert.equal(readsEnvironment('module U = Unix\nlet () = U.(ignore (lazy ()); environment ())'), true);
   assert.equal(readsEnvironment('Sys.(ignore ")"; getenv "HOME")'), true);
   assert.equal(readsEnvironment('Sys.(ignore ()); getenv "HOME"'), false);
   assert.equal(readsEnvironment('Sys.( (* ) (* ( *) *) getenv_opt "HOME")'), true);
@@ -106,8 +71,24 @@ test('bracket local opens end at the matching delimiter', () => {
   assert.equal(readsEnvironment('Sys.[| (getenv_opt "X") |]; Context.getenv'), true);
 });
 
+test('let open ends with its expression', () => {
+  for (const rhs of ['let open Sys in getcwd ()', '(let open Sys in getcwd ())']) {
+    assert.equal(readsEnvironment('let cwd = ' + rhs + '\nlet getenv _ = None'), false);
+  }
+  assert.equal(readsEnvironment('open Sys\nlet cwd = getcwd ()\nlet lookup = getenv'), true);
+});
+
+test('nested module scopes restore aliases and opens', () => {
+  assert.equal(readsEnvironment('module M = struct open Sys end let getenv _ = None'), false);
+  assert.equal(readsEnvironment('module M = struct module A = Sys end let f = A.getenv'), false);
+  assert.equal(readsEnvironment('module A = Sys module M = struct module A = Context end let f = A.getenv'), true);
+  assert.equal(readsEnvironment('include Unix let capture = environment'), true);
+});
+
 test('only the environment registry reads the process environment', () => {
-  const readers = [...sources('ocaml')].filter(file => readsEnvironment(readFileSync(file, 'utf8')));
+  const files = [...sources('ocaml')];
+  assert.ok(files.length > 0);
+  const readers = execFileSync(probe, files, {encoding: 'utf8'}).split('\n').filter(Boolean);
   const allowed = readFileSync('tests/ocaml-environment-readers.txt', 'utf8').split('\n').filter(Boolean);
   assert.deepEqual(allowed, [], 'The migration list must stay empty');
   assert.deepEqual(readers.sort(), [], 'Move new reads to Mesh_environment and remove converted paths');
