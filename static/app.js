@@ -3664,13 +3664,14 @@ class Pane {
         (recoveredLineTarget.name !== name || recoveredLineTarget.created !== session?.created)) {
       saveRecoveredLine();
     }
-    // A held Enter can span the first identification of its own pane.
-    // Navigation and subsequent incarnation changes must still cancel it.
-    const identifying = "refreshBinding" in opts && opts.refreshBinding === true &&
+    // The first observed listing can identify a pane or upgrade its cached
+    // ACK binding. Keep Enter only for that pane's original session.
+    const preserveHeldLine = "refreshBinding" in opts && opts.refreshBinding === true &&
       previousConnection && previousConnection.name === name &&
-      previousConnection.created == null && Number.isFinite(session?.created) && session.created > 0 &&
+      Number.isFinite(session?.created) && session.created > 0 &&
+      (previousConnection.created == null || previousConnection.created === session.created) &&
       rowAuthoritative(session) && linePending?.hold && !lineDictationOrigin;
-    this.detach({identifying: !!identifying});
+    this.detach({preserveHeldLine: !!preserveHeldLine});
     this.inputLease = this.inputLeaseFor(name);
     this.renderRetainedInput();
     // xterm's reset temporarily clears the viewport row height.  If a pending
@@ -3970,12 +3971,12 @@ class Pane {
     };
   }
 
-  detach({identifying = false} = {}) {
+  detach({preserveHeldLine = false} = {}) {
     if (!this.conn) return;
     // The field's text still belongs to this connection. Save before any
     // detach (including a cached page or an involuntary reconnect), even when
     // a later attach selects the same name with a different creation time.
-    if (this === active && !identifying) savePhoneLine();
+    if (this === active && !preserveHeldLine) savePhoneLine();
     // A recovered editor draft stays in the browser when its terminal closes.
     // Release its reservation while the original transport is still bound.
     const key = `${this.conn.name}\0${this.conn.created}`;
