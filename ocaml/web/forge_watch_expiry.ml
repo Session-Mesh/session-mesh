@@ -5,7 +5,12 @@ type threshold = Seven_days | One_day | Six_hours | One_hour
 type warning = { expiry_date : string; threshold : threshold; due_at : float }
 type account = { host : string; alias : string option }
 
-type t = { path : string; lock : Eio.Mutex.t; sync_dir : Unix.file_descr -> unit }
+type t = {
+  path : string;
+  lock : Eio.Mutex.t;
+  sync_dir : Unix.file_descr -> unit;
+  mutable pending_sync : bool;
+}
 type receipt = { host : string; alias : string option; date : string;
                  sent : string list; recipients : (string * string list) list }
 
@@ -102,7 +107,8 @@ let read t =
   with Unix.Unix_error (Unix.ENOENT, _, _) -> Some []
      | Unix.Unix_error _ | Sys_error _ -> None
 
-let make_with_sync_dir ~path ~sync_dir = { path; lock = Eio.Mutex.create (); sync_dir }
+let make_with_sync_dir ~path ~sync_dir =
+  { path; lock = Eio.Mutex.create (); sync_dir; pending_sync = false }
 let make ~path = make_with_sync_dir ~path ~sync_dir:Unix.fsync
 
 let due ~now ~expiry_date =
@@ -139,11 +145,19 @@ let recipients t ~account ~expiry_date threshold =
         (read t))
 
 let sync_parent t =
+  t.pending_sync <- true;
   try
     let fd = Unix.openfile (Filename.dirname t.path) [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
     Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> t.sync_dir fd);
+    t.pending_sync <- false;
     Ok ()
   with Unix.Unix_error _ -> Error `Unavailable
+
+(* A visible receipt suppresses delivery even if its rename still needs syncing.
+   Retry the directory operation alone, independently of recipient availability. *)
+let retry_pending_sync t =
+  Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
+      if t.pending_sync then ignore (sync_parent t))
 
 let update t ~(account : account) ~expiry_date change =
   if not (valid_account account) || Option.is_none (expiry_start expiry_date) then Error `Unavailable

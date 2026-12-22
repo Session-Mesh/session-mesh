@@ -10,6 +10,7 @@ val threshold_name : threshold -> string
 val valid_date : string -> bool
 val make : path:string -> t
 val make_with_sync_dir : path:string -> sync_dir:(Unix.file_descr -> unit) -> t
+val retry_pending_sync : t -> unit
 val due : now:float -> expiry_date:string -> warning option
 (** Visible warning, independent of delivery state. *)
 val warnings : t -> now:float -> account:account -> expiry_date:string -> warning list
