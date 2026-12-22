@@ -148,12 +148,15 @@ let set_default t ~host ~account =
               :: List.remove_assoc host d.defaults } in
           write t next)
 
-let policy t ~account =
-  if not (valid_account account) then None
+let with_policy t ~account f =
+  if not (valid_account account) then f None
   else Eio.Mutex.use_ro t.lock (fun () ->
-      Option.map (fun d ->
+      let current = Option.map (fun d ->
           List.find_map (fun (host, alias, value) ->
-              if host = account.host && alias = account.alias then Some value else None) d.policies) (read t))
+              if host = account.host && alias = account.alias then Some value else None) d.policies) (read t) in
+      f current)
+
+let policy t ~account = with_policy t ~account Fun.id
 
 let has_automatic_policy data =
   List.exists (fun (_, _, automatic) -> automatic) data.policies

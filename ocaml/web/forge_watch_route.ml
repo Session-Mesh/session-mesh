@@ -83,17 +83,17 @@ let watch b ~recipient ~binding =
 let supported_hosts = [ "github.com"; "gitlab.com" ]
 let supported_host host = List.mem host supported_hosts
 
-let configured_policy b ~account host =
-  if not (supported_host host) then None
-  else match Forge_watch_settings.policy b.settings
-    ~account:{ Forge_watch_settings.host; alias = Option.map Api.account_name account } with
-  | Some policy -> policy
-  | None -> Some false
+let with_configured_policy b ~account host f =
+  if not (supported_host host) then f None
+  else Forge_watch_settings.with_policy b.settings
+      ~account:{ Forge_watch_settings.host; alias = Option.map Api.account_name account }
+      (function Some policy -> f policy | None -> f (Some false))
 
 let legacy_policy b ~account host = account = None && b.auto_approve host
 
 let auto_follow b ~account host =
-  Option.value ~default:(legacy_policy b ~account host) (configured_policy b ~account host)
+  with_configured_policy b ~account host
+    (Option.value ~default:(legacy_policy b ~account host))
 
 let repository_identity = function
   | `String text when String.length text <= 4096 ->
@@ -282,16 +282,14 @@ let register b ~recipient ~account text =
       | Ok account when not (b.credential ~account request.host) -> refusal Api.Forge_unconfigured
       | Ok account ->
       let binding = Forge_watch_provider.binding request account in
-      let policy = configured_policy b ~account request.host in
-      let auto = Option.value ~default:(legacy_policy b ~account request.host) policy in
-      let register = if default_request then
-          Store.request_default ~url:request.binding ~auto_pending:(policy = None)
-        else if policy = None then Store.request else Store.request_configured in
-      match
-        mutate b (fun () ->
-            register b.store ~recipient ~binding
-              ~auto ~now:(b.now ()))
-      with
+      let result = with_configured_policy b ~account request.host (fun policy ->
+          let auto = Option.value ~default:(legacy_policy b ~account request.host) policy in
+          let register = if default_request then
+              Store.request_default ~url:request.binding ~auto_pending:(policy = None)
+            else if policy = None then Store.request else Store.request_configured in
+          mutate b (fun () ->
+              register b.store ~recipient ~binding ~auto ~now:(b.now ()))) in
+      match result with
       | Error e -> storage_error e
       | Ok (Store.Awaiting_owner grant) ->
           reply_json Api.pending_status (Api.pending grant.request_id)
