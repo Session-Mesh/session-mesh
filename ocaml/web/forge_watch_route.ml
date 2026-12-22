@@ -694,7 +694,8 @@ let set_default b owner ctx =
               let selected = Option.map (fun a -> { Forge_watch_settings.host; alias = Some (Api.account_name a) }) selected in
               (match Forge_watch_settings.set_default b.settings ~host ~account:selected with
               | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
-              | Error `Unavailable -> error 503 "unavailable")
+              | Error `Unavailable -> error 503 "unavailable"
+              | Error `Durability_unknown -> error 503 "settings_durability_unknown")
           | _ -> error 409 "account_unavailable")
       | _ -> error 400 "invalid_fields")
 
@@ -758,7 +759,8 @@ let set_policy b owner ctx =
               (let on_saved configured_automatic = b.publish_settings (settings_json b configured_automatic) in
               match Forge_watch_settings.set_policy ~on_saved b.settings ~account ~automatic with
               | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
-              | Error `Unavailable -> error 503 "unavailable")
+              | Error `Unavailable -> error 503 "unavailable"
+              | Error `Durability_unknown -> error 503 "settings_durability_unknown")
           | _ -> error 409 "account_unavailable")
       | _ -> error 400 "invalid_fields")
 
@@ -784,13 +786,15 @@ let[@warning "-4"] set_project_account b owner ctx =
               | Forge_watch_settings.Inherit ->
                   (match Forge_watch_settings.set_project b.settings ~project_id ~host selection with
                   | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
-                  | Error `Unavailable -> error 503 "unavailable")
+                  | Error `Unavailable -> error 503 "unavailable"
+                  | Error `Durability_unknown -> error 503 "settings_durability_unknown")
               | Forge_watch_settings.Explicit account ->
                   let selected = Option.map (fun alias -> Option.get (Api.account alias)) account.alias in
                   if not (has_account b host selected) then error 409 "account_unavailable"
                   else (match Forge_watch_settings.set_project b.settings ~project_id ~host selection with
                     | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
-                    | Error `Unavailable -> error 503 "unavailable")
+                    | Error `Unavailable -> error 503 "unavailable"
+                    | Error `Durability_unknown -> error 503 "settings_durability_unknown")
               )
           | Some Forge_watch_settings.Inherit, None -> error 409 "project_host_unavailable"
           | Some _, None -> error 404 "project_unavailable"

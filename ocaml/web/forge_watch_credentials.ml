@@ -294,6 +294,7 @@ let open_lock tokens_dir =
     | Error _ as result -> close fd; result
 
 let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Unix.unlink)
+    ?(unlink_stage = Unix.unlink)
     ~tokens_dir ~read ~now
     ~(identity : G4_routes.backends) (send : transport) =
   let ( let* ) = Result.bind in
@@ -440,8 +441,10 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                             else
                               try
                                 Unix.link stage target;
-                                remove stage;
-                                os (fun () -> sync_dir dir_fd; Ok ()) (Error Durability_unknown)
+                                (* Once linked, publication is visible. A leftover second
+                                   link also makes the target unreadable by the provider. *)
+                                os (fun () -> unlink_stage stage; sync_dir dir_fd; Ok ())
+                                  (Error Durability_unknown)
                               with Unix.Unix_error (Unix.EEXIST, _, _) -> Error Account_exists)))
                   (Error Write_failed)))
   in

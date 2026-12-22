@@ -10,7 +10,7 @@ type data = {
   policies : row list;
   projects : project_row list;
 }
-type t = { path : string; lock : Eio.Mutex.t }
+type t = { path : string; lock : Eio.Mutex.t; sync_dir : Unix.file_descr -> unit }
 
 let supported host = List.mem host [ "github.com"; "gitlab.com" ]
 let valid_alias = function
@@ -94,7 +94,8 @@ let read t =
   with Unix.Unix_error (Unix.ENOENT, _, _) -> Some empty
      | Unix.Unix_error _ | Sys_error _ -> None
 
-let make ~path = { path; lock = Eio.Mutex.create () }
+let make_with_sync_dir ~path ~sync_dir = { path; lock = Eio.Mutex.create (); sync_dir }
+let make ~path = make_with_sync_dir ~path ~sync_dir:Unix.fsync
 
 let write t data =
   let default_json (host, alias) = `Assoc [ ("host", `String host); ("account", account_value alias) ] in
@@ -109,7 +110,14 @@ let write t data =
       ("policies", `List (List.map policy_json data.policies));
       ("projects", `List (List.map project_json data.projects)) ] in
   match Launch_settings.atomic_write t.path (Yojson.Safe.to_string document) 0o600 with
-  | Ok () -> Ok () | Error _ -> Error `Unavailable
+  | Error _ -> Error `Unavailable
+  | Ok () ->
+      (* atomic_write synced the file before rename. Persist the directory entry too. *)
+      try
+        let fd = Unix.openfile (Filename.dirname t.path) [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+        Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> t.sync_dir fd);
+        Ok ()
+      with Unix.Unix_error _ -> Error `Durability_unknown
 
 let defaults t = Eio.Mutex.use_ro t.lock (fun () ->
     Option.map (fun d -> List.map (fun (host, alias) ->
@@ -173,12 +181,12 @@ let set_policy ?(on_saved = fun _ -> ()) t ~account ~automatic =
           let next = { d with policies = (account.host, account.alias, automatic)
               :: List.filter (fun (h,a,_) -> h <> account.host || a <> account.alias) d.policies } in
           match write t next with
-          | Error _ as error -> error
-          | Ok () ->
+          | Error `Unavailable as error -> error
+          | (Ok () | Error `Durability_unknown) as result ->
               (* Publish under the same lock so concurrent policy changes cannot
                  reverse the order of the listing's indication. *)
               on_saved (has_automatic_policy next);
-              Ok ())
+              result)
 
 let project t ~project_id ~host =
   if not (valid_project_id project_id) || not (supported host) then None
