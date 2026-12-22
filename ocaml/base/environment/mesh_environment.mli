@@ -73,3 +73,11 @@ val pty_inherited : string option key list
 
 val path : string option key
 val history_source : ?getenv:(string -> string option) -> string -> string option
+
+val grace_of_env : string option -> float * string option
+val history_resume_grace : (float * string option) key
+val artifacts_command : string option key
+val board_command : string option key
+val executable_source : ?getenv:(string -> string option) -> string -> string option
+val resume_source : ?getenv:(string -> string option) -> string -> string option
+val artifact_env : ?getenv:(string -> string option) -> for_work:bool -> unit -> (string * string) list

@@ -356,6 +356,92 @@ let history_source ?(getenv = Sys.getenv_opt) name =
     match getenv name with Some "" | None -> None | value -> value
   else None
 
+(* [repr(str)] for the ASCII and printable text a variable holds *)
+let py_repr s =
+  let quote = if String.contains s '\'' && not (String.contains s '"') then '"' else '\'' in
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b quote;
+  String.iter
+    (fun c ->
+      match c with
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c when c = quote -> Buffer.add_char b '\\'; Buffer.add_char b c
+      | c when Char.code c < 32 || Char.code c = 127 ->
+          Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b quote;
+  Buffer.contents b
+
+(* ---------------------------------------------------------------- grace *)
+
+let grace_of_env raw =
+  let default = 20. and low = 1. and high = 60. in
+  match raw with
+  | None -> (default, None)
+  | Some r when String.trim r = "" -> (default, None)
+  | Some r ->
+      let t = String.trim r in
+      let value =
+        if String.exists (fun c -> c = 'x' || c = 'X') t then Float.nan
+        else Option.value (float_of_string_opt t) ~default:Float.nan
+      in
+      if Float.is_finite value && low <= value && value <= high then
+        (value, None)
+      else
+        ( default,
+          Some
+            (Printf.sprintf
+               "MESH_HISTORY_RESUME_GRACE=%s ignored: expected a number of \
+                seconds from %g to %g; using %g"
+               (py_repr r) low high default) )
+
+let history_resume_grace = {
+  name = "MESH_HISTORY_RESUME_GRACE"; timing = Startup;
+  default = grace_of_env None; describe = (fun (seconds, _) -> Printf.sprintf "%g" seconds);
+  parse = (fun raw -> grace_of_env (Some raw));
+  help = "Finite decimal seconds from 1 to 60. Blank uses the default. Invalid values also emit a warning.";
+}
+
+let executable_overrides = [
+  raw_setting "MESH_BIN_DIR" Mixed "Nonempty override for the bundled binary directory. Must be absolute.";
+  raw_setting "MESH_OPAM_SWITCH" Mixed "Named switch or absolute switch directory. Empty uses the active prefix or local switch.";
+  raw_setting "OPAM_SWITCH_PREFIX" Mixed "Active switch prefix when no switch is specified.";
+  raw_setting "OPAMROOT" Mixed "Root for named switches. Empty uses ~/.opam.";
+]
+
+let executable_settings = home :: executable_overrides
+
+let platform_command = raw_setting "MESH_MESH_PLATFORM_CMD" Startup
+    "History resume requires an absolute regular file when set. An empty value disables lookup."
+let artifacts_command = raw_setting "MESH_ARTIFACTS_CMD" Per_use
+    "Explicit artifacts worker. If absent, use the board helper."
+let board_command = raw_setting "MESH_BOARD_MCP_CMD" Per_use
+    "Explicit board helper. If absent, look up the bundled executable."
+let cert_file = raw_setting "SSL_CERT_FILE" Per_use "Certificate file passed to the notes worker when set."
+let cert_dir = raw_setting "SSL_CERT_DIR" Per_use "Certificate directory passed to the notes worker when set."
+
+(* Forward raw values even when a consumer of the same key treats empty as unset. *)
+let scoped keys getenv name =
+  if List.exists (fun key -> key.name = name) keys then getenv name else None
+
+let executable_source ?(getenv = Sys.getenv_opt) name =
+  scoped executable_settings getenv name
+
+let resume_source ?(getenv = Sys.getenv_opt) name =
+  scoped (platform_command :: path :: wl_home :: executable_settings) getenv name
+
+let artifact_env ?(getenv = Sys.getenv_opt) ~for_work () =
+  let keys =
+    if for_work then [home; wl_home; work_registration]
+    else [home; notes_url; notes_token_file; cert_file; cert_dir]
+  in
+  List.filter_map (fun key ->
+      Option.map (fun v -> (key.name, v)) (getenv key.name)) keys
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key wl_home; Key wl_host;
@@ -365,8 +451,9 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key port; Key notes_url; Key notes_token_file;
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
                 Key trace_plugin; Key history_db; Key event_debug; Key agent_stop_grace; Key human_lease_grace;
-                Key pty_agent_uid; Key pty_observe_basename]
-  @ List.map (fun key -> Key key) (pty_inherited @ history_roots)
+                Key pty_agent_uid; Key pty_observe_basename; Key history_resume_grace;
+                Key platform_command; Key artifacts_command; Key board_command; Key cert_file; Key cert_dir]
+  @ List.map (fun key -> Key key) (pty_inherited @ history_roots @ executable_overrides)
 
 let documentation () =
   let row (Key k) =
