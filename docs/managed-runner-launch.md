@@ -287,8 +287,13 @@ connection after eight seconds disconnected or upon peer failure, subject to
 a 30-second cooldown. The old selection, invitation and terminal input are
 never replayed. A normal terminal close or logout does not initiate a retry.
 
-When the browser reports that it is offline, automatic recovery waits for the
-online event before starting a new selection, even on the first disconnect.
+When connectivity returns, the page becomes visible or the browser restores
+a suspended page, Mesh checks the current ICE and peer states again. These
+checks cover missed network events. They share the same eight-second timer.
+If ICE recovers before the timer expires, the existing terminal stays open.
+
+When the browser reports that it is offline, automatic recovery waits until
+the browser reports connectivity again, even on the first disconnect.
 If web access expires within the cooldown plus 30 seconds or has 30 seconds
 or less left at resume, recovery uses a fresh authorization code and PKCE
 in the same tab. The issuer may require interaction. The tab stores a navigation

@@ -66,23 +66,46 @@ export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; sessio
   requestInteractive?: (signal: AbortSignal) => Promise<ReturnType<typeof createRunnerInteractiveControl>>}>;
 
 /** Notify the current owner before transport disposal. Never retry a closed channel or a local quit. */
-export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionState' | 'addEventListener'>,
-  lifetime: AbortSignal): AbortSignal {
+export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionState' | 'addEventListener'> &
+  Partial<Pick<RTCPeerConnection, 'iceConnectionState'>>,
+  lifetime: AbortSignal,
+  view: Pick<Window, 'addEventListener'> & {document: Pick<Document, 'hidden' | 'addEventListener'>}
+    | undefined = globalThis.window): AbortSignal {
   const loss = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const reset = () => { clearTimeout(timer); timer = undefined; };
   lifetime.addEventListener('abort', reset, {once: true});
-  peer.addEventListener('connectionstatechange', () => {
+  // ICE may recover or fail before the aggregate state changes. Read both
+  // again when the timer runs, even if a suspended tab missed the event.
+  const update = (elapsed: boolean) => {
     if (lifetime.aborted || loss.signal.aborted) return;
-    if (peer.connectionState === 'disconnected') {
-      timer ??= setTimeout(() => {
-        if (!lifetime.aborted && peer.connectionState === 'disconnected') loss.abort();
-      }, 8_000);
-    } else {
+    const state = peer.connectionState;
+    const ice = peer.iceConnectionState;
+    if (state === 'closed' || ice === 'closed') return reset();
+    if (state === 'failed' || ice === 'failed') {
       reset();
-      if (peer.connectionState === 'failed') loss.abort();
-    }
-  }, {signal: lifetime});
+      loss.abort();
+    } else if (ice === 'disconnected' ||
+        (state === 'disconnected' && ice !== 'connected' && ice !== 'completed')) {
+      if (elapsed) loss.abort();
+      else timer ??= setTimeout(() => { timer = undefined; update(true); }, 8_000);
+    } else reset();
+  };
+  const changed = () => update(false);
+  peer.addEventListener('connectionstatechange', changed, {signal: lifetime});
+  peer.addEventListener('iceconnectionstatechange', changed, {signal: lifetime});
+  // A phone can suspend before the first ICE event. Reuse the same grace
+  // timer on wake and drop the page listeners when this peer loses ownership.
+  if (view) {
+    const signal = AbortSignal.any([lifetime, loss.signal]);
+    view.addEventListener('pageshow', changed, {signal});
+    // A visible tab can regain connectivity without a page lifecycle event.
+    // Recheck the peer rather than assuming that a network change broke it.
+    view.addEventListener('online', changed, {signal});
+    view.document.addEventListener('visibilitychange', () => {
+      if (!view.document.hidden) changed();
+    }, {signal});
+  }
   return loss.signal;
 }
 

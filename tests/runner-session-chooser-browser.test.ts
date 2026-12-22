@@ -59,11 +59,14 @@ test('session chooser exposes a lossless label for same-second incarnations', {s
 });
 
 test('hosted inventory survives selection until disconnect and opens only the confirmed terminal', {skip}, async () => {
-  const bundle = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+    export {watchNetworkHandoff} from './static/browser-runner-follow.ts';
+  `, resolveDir: process.cwd(), loader: 'ts'}, bundle: true,
     write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
-    for (const scenario of ['first-offline','retry','offline','offline-logout','logout','busy','mobile','desktop']) {
+    for (const scenario of ['first-offline','missed-ice','online-only','wake','restore','wake-logout','retry','offline','offline-logout','logout','busy','mobile','desktop']) {
       const width = scenario === 'desktop' ? 1360 : 390;
       const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390});
       await page.clock.install();
@@ -130,6 +133,72 @@ test('hosted inventory survives selection until disconnect and opens only the co
       assert.equal(await rows.count(), 2);
       await page.evaluate(() => (window as any).staleResume());
       assert.equal(await page.evaluate(() => (window as any).turn), 1);
+      if (scenario === 'missed-ice' || scenario === 'online-only') {
+        // No peer event reached the page. The tab may stay visible throughout.
+        if (scenario === 'online-only') await page.context().setOffline(true);
+        await page.evaluate(() => {
+          const w = window as any;
+          const peer = Object.assign(new EventTarget(), {connectionState: 'connected', iceConnectionState: 'connected'});
+          const loss = w.SessionChooserTest.watchNetworkHandoff(peer, w.controller.signal);
+          loss.addEventListener('abort', w.resume, {once: true});
+          peer.iceConnectionState = 'disconnected';
+        });
+        if (scenario === 'online-only') {
+          await page.evaluate(() => {
+            window.addEventListener('online', () => { (window as any).backOnline = true; }, {once: true});
+          });
+          await page.context().setOffline(false);
+          await page.waitForFunction(() => (window as any).backOnline, null, {timeout: 3000});
+        } else await page.evaluate(() => {
+          window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await page.clock.fastForward(8001);
+        await page.waitForFunction(() => (window as any).turn === 2, null, {timeout: 3000});
+        await page.evaluate(() => (window as any).ready());
+        await page.waitForFunction(() => (window as any).opened.length === 2, null, {timeout: 3000});
+        assert.deepEqual(await page.evaluate(() => (window as any).opened[1]), {name: 'one', created: 1.5});
+        await page.clock.fastForward(30_001);
+        assert.equal(await page.evaluate(() => (window as any).turn), 2);
+        await page.close();
+        continue;
+      }
+      if (['wake','restore','wake-logout'].includes(scenario)) {
+        // A suspended phone may have no online event left to deliver.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
+          const w = window as any;
+          w.resume();
+          w.controller.abort();
+        });
+        await page.clock.fastForward(3_600_000);
+        await page.evaluate(scenario => {
+          if (scenario === 'wake-logout') (window as any).logout();
+          Reflect.deleteProperty(navigator, 'onLine');
+          Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+          document.dispatchEvent(new Event('visibilitychange'));
+          Reflect.deleteProperty(document, 'hidden');
+        }, scenario);
+        assert.equal(await page.evaluate(() => (window as any).turn), 1);
+        await page.evaluate(scenario => {
+          if (scenario === 'restore') window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+          else document.dispatchEvent(new Event('visibilitychange'));
+        }, scenario);
+        if (scenario !== 'wake-logout') {
+          await page.waitForFunction(() => (window as any).turn === 2, null, {timeout: 3000});
+          await page.evaluate(() => (window as any).ready());
+          await page.waitForFunction(() => (window as any).opened.length === 2, null, {timeout: 3000});
+          assert.deepEqual(await page.evaluate(() => (window as any).opened[1]), {name: 'one', created: 1.5});
+        }
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event('online'));
+          window.dispatchEvent(new Event('pageshow'));
+        });
+        await page.clock.fastForward(30_001);
+        assert.equal(await page.evaluate(() => (window as any).turn), scenario === 'wake-logout' ? 1 : 2);
+        await page.close();
+        continue;
+      }
       if (scenario === 'first-offline') {
         await page.context().setOffline(true);
         await page.evaluate(() => { const w = window as any; w.resume(); w.controller.abort(); });

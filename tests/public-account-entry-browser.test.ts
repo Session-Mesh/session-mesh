@@ -699,6 +699,16 @@ test('after expiry network recovery and explicit switches restore only the reque
       assert.equal(await page.evaluate(() => (window as any).attempts), attempt - 1);
       assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false,
         'waiting for connectivity must not start another sign-in');
+      // Model a tab waking online with no corresponding network event.
+      // The fixture uses an in-page transport, so no network request is needed.
+      if (attempt === 3) {
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'onLine', {configurable: true, value: true});
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await checkTerminal(attempt);
+        await page.evaluate(() => Reflect.deleteProperty(navigator, 'onLine'));
+      }
       await page.context().setOffline(false);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await checkTerminal(attempt);

@@ -1567,8 +1567,12 @@ Choose **Check invitation** to display the browser fingerprint, then **Connect**
 the fingerprint with the one in the runner’s local prompt before approving the connection.
 
 After a verified pairing, this browser remembers the runner key alongside the signed approval.
-If the network changes, the app tries to reopen the same terminal while the pairing
-and certificate remain valid. If the browser reports that it is offline, Mesh waits
+If you switch networks or return to the app after the phone sleeps, Mesh checks
+whether the terminal is still connected. It keeps a working connection open.
+If the connection fails, Mesh tries to reopen the same terminal while the pairing
+and certificate remain valid.
+
+If the browser reports that it is offline, Mesh waits
 for connectivity and reuses the current sign-in when enough time remains. If web
 access has expired or is about to expire, you may need to sign in again.
 Mesh never resends your terminal input. See [network recovery](managed-runner-launch.md#paired-browser-network-recovery).
