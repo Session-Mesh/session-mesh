@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {waitForNetwork, whenOnline} from './runner-connectivity.ts';
 import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
 import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from './public-account-bearer.ts';
@@ -161,11 +162,7 @@ function signedIn(access: PublicAccessToken) {
         });
         if (pending.aborted) return;
       }
-      if (navigator.onLine === false) await new Promise<void>(resolve => {
-        const done = () => { pending.removeEventListener('abort', done); resolve(); };
-        window.addEventListener('online', done, {once: true, signal: pending});
-        pending.addEventListener('abort', done, {once: true});
-      });
+      if (navigator.onLine === false) await waitForNetwork(window, pending);
       if (pending.aborted) return;
       const next = await makeResumeHint(...target);
       if (pending.aborted) return;
@@ -302,16 +299,7 @@ function signedIn(access: PublicAccessToken) {
       }, {once: true});
       if (switching && navigator.onLine === false) {
         const stop = AbortSignal.any([signal, currentLifetime]);
-        await new Promise<void>(resolve => {
-          const done = () => {
-            window.removeEventListener('online', done);
-            stop.removeEventListener('abort', done);
-            resolve();
-          };
-          window.addEventListener('online', done, {once: true});
-          stop.addEventListener('abort', done, {once: true});
-          if (stop.aborted || navigator.onLine) done();
-        });
+        await waitForNetwork(window, stop);
         if (stop.aborted) return 'unavailable' as const;
       }
       const state = await pairedSelection(runner, signal, automatic);
@@ -484,8 +472,6 @@ if (validConfig && section && signIn && signOut && status) {
           // Stay on the page until online, unless a manual attempt took over.
           show('account.runnerReconnecting');
           const resumeOnline = () => {
-            if (navigator.onLine === false) return;
-            window.removeEventListener('online', resumeOnline);
             show('account.authSignedOut');
             if (window.location.hash || window.location.search ||
                 window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) return;
@@ -497,10 +483,10 @@ if (validConfig && section && signIn && signOut && status) {
                   current.runner === previous.runner && current.until === previous.until) signIn.click();
             } catch { /* Leave manual sign-in available if storage is unavailable. */ }
           };
-          const options = {once: true, signal: lifetime.signal};
-          window.addEventListener('online', resumeOnline, {signal: lifetime.signal});
-          signIn.addEventListener('click', () => window.removeEventListener('online', resumeOnline),
-            {...options, capture: true});
+          const automatic = new AbortController();
+          const signal = AbortSignal.any([lifetime.signal, automatic.signal]);
+          signIn.addEventListener('click', () => automatic.abort(), {once: true, signal, capture: true});
+          whenOnline(window, signal, resumeOnline);
         }
       }
     } catch { /* An explicit sign-in remains available. */ }

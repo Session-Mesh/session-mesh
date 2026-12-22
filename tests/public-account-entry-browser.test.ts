@@ -697,6 +697,16 @@ test('after expiry network recovery and explicit switches restore only the reque
       assert.equal(await page.evaluate(() => (window as any).attempts), attempt - 1);
       assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false,
         'waiting for connectivity must not start another sign-in');
+      // Model a tab waking online with no corresponding network event.
+      // The fixture uses an in-page transport, so no network request is needed.
+      if (attempt === 3) {
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'onLine', {configurable: true, value: true});
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await checkTerminal(attempt);
+        await page.evaluate(() => Reflect.deleteProperty(navigator, 'onLine'));
+      }
       await page.context().setOffline(false);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await checkTerminal(attempt);
@@ -844,7 +854,7 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
       <section class="account-remote"><button id="account-public-sign-in"></button>
       <button id="account-public-sign-out"></button><p id="account-public-auth-status"></p></section>`}));
     await page.goto(origin);
-    for (const change of ['none', 'expired', 'replaced', 'scan', 'logout', 'manual', 'link'] as const) {
+    for (const change of ['foreground', 'restore', 'none', 'expired', 'replaced', 'scan', 'logout', 'manual', 'link'] as const) {
       await page.reload();
       await page.evaluate(() => {
         const w = window as any;
@@ -878,12 +888,27 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
         if (change === 'scan') w.scan = true;
         if (change === 'logout') document.querySelector<HTMLButtonElement>('#account-public-sign-out')!.click();
         if (change === 'manual') document.querySelector<HTMLButtonElement>('#account-public-sign-in')!.click();
+        // A frozen tab can miss the transition to online. Verify the wake
+        // signal alone starts recovery and subsequent events do not repeat it.
         w.online = true;
+        if (change === 'foreground') {
+          Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+          document.dispatchEvent(new Event('visibilitychange'));
+          Reflect.deleteProperty(document, 'hidden');
+          if (w.starts) throw Error('recovered on background transition');
+        }
+        if (change !== 'none') {
+          if (change === 'restore') window.dispatchEvent(new Event('pageshow'));
+          else document.dispatchEvent(new Event('visibilitychange'));
+          w.atWake = w.starts;
+        }
         window.dispatchEvent(new Event('online'));
         window.dispatchEvent(new Event('online'));
         return w.starts;
       }, change);
-      assert.equal(starts, change === 'none' || change === 'manual' ? 1 : 0, change);
+      const expected = ['none', 'manual', 'foreground', 'restore'].includes(change) ? 1 : 0;
+      if (change !== 'none') assert.equal(await page.evaluate(() => (window as any).atWake), expected, change);
+      assert.equal(starts, expected, change);
     }
   } finally { await browser.close(); }
 });
