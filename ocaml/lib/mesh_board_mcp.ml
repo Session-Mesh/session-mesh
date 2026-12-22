@@ -25,10 +25,10 @@ module Config = struct
       Result.map (fun config -> { config with discover_watch = true; notes_timeout = 50. })
         (make_for_test ~token ~port ())
     in
-    match Sys.getenv_opt "MESH_SESSION_TOKEN" with
+    match Mesh_environment.read Mesh_environment.session_token with
     | None | Some "" -> Error "MESH_SESSION_TOKEN is required"
     | Some token -> (
-        match Sys.getenv_opt "MESH_PORT" with
+        match Mesh_environment.read Mesh_environment.port with
         | None -> make ~token ~port:7690
         | Some raw -> (
             match int_of_string_opt raw with
