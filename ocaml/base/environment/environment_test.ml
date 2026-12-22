@@ -297,6 +297,44 @@ let lifecycle_settings () =
   List.iter (fun k -> Alcotest.(check (option string)) k None (lookup k))
     ["MESH_SESSION_TOKEN"; "MESH_NOTES_TOKEN_FILE"; "MESH_WORK_INSTANCE_REGISTRATION"]
 
+let front_settings () =
+  let value = ref "" in
+  let getenv _ = Some !value in
+  List.iter (fun (area, names) ->
+      let lookup = front_source ~getenv area in
+      List.iter (fun key ->
+          value := "";
+          Alcotest.(check (option string)) key (Some "") (lookup key);
+          value := " 0 ";
+          Alcotest.(check (option string)) key (Some !value) (lookup key)) names;
+      Alcotest.(check (option string)) "unrelated" None (lookup "MESH_SESSION_TOKEN"))
+    [Listen, ["MESH_PORT"; "MESH_HOST"; "MESH_TRUST_PROXY"; "MESH_LOCAL_EXTENSION";
+              "MESH_ALLOW_NON_LOOPBACK"; "HOME"; "MESH_CONF_DIR"; "XDG_RUNTIME_DIR"; "MESH_RUNTIME_DIR"];
+     Listing, ["MESH_TEST_INSTANCE"; "MESH_TEST_TERMINAL_PARENT"; "MESH_CACHE_DIR";
+               "MESH_AGY_QUIET_SECONDS"; "MESH_SESSIONS_WAIT"; "MESH_TEST_SESSIONS_COMPLETE";
+               "PI_CODING_AGENT_DIR"; "VIBE_HOME"; "XDG_DATA_HOME"];
+     Push, ["MESH_PUSH"; "MESH_ANSWER_BUTTONS"];
+     Forge, ["MESH_FORGE_WATCH_CONFIG"; "MESH_FORGE_WATCH_AUTO_APPROVE"];
+     Dictation, ["MESH_NODE"; "MESH_WHISPER_URL"];
+     Work, ["MESH_WORK_READ_TIMEOUT"; "MESH_WORK_READ_CMD"; "MESH_WORK_WRITE_CMD";
+            "MESH_PROJECT_ROSTER_CLI"; "MESH_PROJECT_ROSTER_PIPELINE_CLI";
+            "MESH_WORK_INSTANCE_REGISTRATION"; "WL_HOME"; "PATH"; "MESH_BIN_DIR"];
+     Config, ["MESH_LAUNCH_SETTINGS"; "HOME"];
+     Report, ["HOME"; "MESH_HOST"; "CLAUDE_CONFIG_DIR"; "PATH"; "OPAMROOT"];
+     Profile, ["MESH_MESH_PROFILE_CMD"; "OPAM_SWITCH_PREFIX"];
+     View, ["OPENCODE_DB"; "XDG_DATA_HOME"; "MESH_MESH_PLATFORM_CMD"; "WL_HOME"];
+     Flow, ["MESH_MESH_HISTORY_CMD"; "MESH_MESH_PLATFORM_CMD"; "MESH_UPDATE_IMAGE_TEST_HOSTS"; "MESH_CACHE_DIR"];
+     Wake, ["MESH_CLAUDE_WAKE_CONFIRM_SECONDS"; "MESH_CODEX_QUEUE_WAKE";
+            "MESH_CODEX_QUEUE_MAX_TRACKED"; "MESH_CODEX_QUEUE_TIMEOUT_SECONDS"; "CODEX_HOME"];
+     Discovery, ["PI_CODING_AGENT_DIR"; "VIBE_HOME"; "XDG_DATA_HOME"];
+     Files, ["PATH"]];
+  List.iter (fun (id, valid) ->
+      value := id;
+      Alcotest.(check (option string)) "local client ID"
+        (if valid then Some id else None) (read ~getenv local_client_id))
+    ["lx-", false; "lx-a", true; "lx-A_0-", true; "lx-a/", false; "xx-a", false;
+     "lx-" ^ String.make 61 'a', true; "lx-" ^ String.make 62 'a', false]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -314,6 +352,7 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "web front" `Quick front_settings;
                   Alcotest.test_case "lifecycle" `Quick lifecycle_settings;
                   Alcotest.test_case "platform" `Quick platform_settings;
                   Alcotest.test_case "web workers" `Quick web_workers;

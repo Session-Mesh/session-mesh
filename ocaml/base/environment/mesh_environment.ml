@@ -485,6 +485,88 @@ let lifecycle_settings =
 let lifecycle_source ?(getenv = Sys.getenv_opt) name =
   scoped lifecycle_settings getenv name
 
+let local_client_id = {
+  name = "MESH_RUNNER_LOCAL_CLIENT_ID"; timing = Startup; default = None;
+  describe = (fun _ -> "unset");
+  parse = (fun id ->
+    if String.length id >= 4 && String.length id <= 64
+       && String.starts_with ~prefix:"lx-" id
+       && String.for_all (function
+            | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true
+            | _ -> false) id
+    then Some id else None);
+  help = "Optional lx- identifier of 4 to 64 ASCII letters, digits, hyphens or underscores.";
+}
+
+(* Keep absence and empty input distinct for the injected web adapters.
+   Their parsers also produce route-specific errors and startup warnings. *)
+let host = raw_setting "MESH_HOST" Startup "Defaults to 127.0.0.1. Non-loopback hosts require explicit opt-in."
+let listen_settings = [
+  host;
+  raw_setting "MESH_ALLOW_NON_LOOPBACK" Startup "Only 1 permits non-loopback hosts.";
+  raw_setting "MESH_TRUST_PROXY" Startup "Only 1 enables forwarded address trust.";
+  raw_setting "MESH_LOCAL_EXTENSION" Startup "Only 1 enables the local extension socket.";
+]
+let listing_settings = [
+  raw_setting "MESH_AGY_QUIET_SECONDS" Startup "Finite decimal seconds from 1 to 600. Default 30.";
+  raw_setting "MESH_SESSIONS_WAIT" Startup "One to six digits with optional decimal fraction. Default 2 seconds.";
+  raw_setting "MESH_TEST_SESSIONS_COMPLETE" Startup "Only 1 waits for a complete listing.";
+  raw_setting "MESH_TEST_INSTANCE" Startup "Only 1 enables fixture process discovery.";
+  raw_setting "MESH_TEST_TERMINAL_PARENT" Startup "Optional integer parent PID for terminal fixtures.";
+]
+let push_settings = [
+  raw_setting "MESH_PUSH" Startup "Enabled unless set to 0.";
+  raw_setting "MESH_ANSWER_BUTTONS" Startup "Only 1 enables answer buttons.";
+]
+let forge_settings = [
+  raw_setting "MESH_FORGE_WATCH_CONFIG" Startup "Presence logs a warning. The file is ignored.";
+  raw_setting "MESH_FORGE_WATCH_AUTO_APPROVE" Startup "Comma-separated canonical hosts or * alone. Empty or invalid lists disable automatic approval.";
+]
+let dictation_settings = [
+  raw_setting "MESH_WHISPER_URL" Startup "A nonempty endpoint enables the worker.";
+  raw_setting "MESH_NODE" Startup "Absolute path to Node. If absent, use node from PATH.";
+]
+let work_settings = [
+  raw_setting "MESH_WORK_READ_TIMEOUT" Startup "Positive decimal seconds with up to five integer digits. Default 5.";
+  raw_setting "MESH_WORK_READ_CMD" Per_use "Absolute regular work-read file. If absent, search the installation.";
+  raw_setting "MESH_WORK_WRITE_CMD" Per_use "Absolute regular work-write file. If absent, search the installation.";
+  raw_setting "MESH_PROJECT_ROSTER_CLI" Per_use "Optional roster command for project artifacts.";
+  raw_setting "MESH_PROJECT_ROSTER_PIPELINE_CLI" Per_use "Optional roster pipeline command for project artifacts.";
+]
+let launch_settings = raw_setting "MESH_LAUNCH_SETTINGS" Mixed
+    "Optional physical absolute settings file. Empty and symbolic links are rejected."
+let profile_command = raw_setting "MESH_MESH_PROFILE_CMD" Per_use
+    "Absolute regular mesh-profile file. If absent, search the installation."
+let confirm_seconds = raw_setting "MESH_CLAUDE_WAKE_CONFIRM_SECONDS" Startup
+    "Trimmed decimal seconds from 1 to 300. Default 20."
+
+type front = Listen | Listing | Push | Forge | Dictation | Work | Config | Report
+           | Profile | View | Flow | Wake | Discovery | Files
+
+let front_source ?(getenv = Sys.getenv_opt) area =
+  let helper = path :: wl_home :: executable_settings in
+  let discovery = home :: xdg_data_home :: history_roots in
+  let keys = match area with
+    | Listen -> port :: conf_dir :: home :: runtime_dir :: xdg_runtime_dir :: listen_settings
+    | Listing -> cache_dir :: listing_settings @ discovery
+    | Push -> push_settings
+    | Forge -> forge_settings
+    | Dictation -> dictation_settings
+    | Work -> work_registration :: work_settings @ helper
+    | Config -> [home; launch_settings]
+    | Report -> host :: claude_config :: path :: executable_settings
+    | Profile -> profile_command :: executable_settings
+    | View -> platform_command :: xdg_data_home :: helper @ history_roots
+    | Flow -> history_helper :: platform_command :: image_test_hosts :: cache_dir :: helper
+    | Wake -> confirm_seconds :: codex_home :: pty_inherited
+    | Discovery -> discovery
+    | Files -> [path]
+  in
+  fun name ->
+    if area = Wake && List.mem name [queue_limit.name; queue_timeout.name; queue_wake.name]
+    then getenv name
+    else scoped keys getenv name
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key wl_home; Key wl_host;
@@ -497,7 +579,11 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key pty_agent_uid; Key pty_observe_basename; Key history_resume_grace;
                 Key platform_command; Key artifacts_command; Key board_command; Key cert_file; Key cert_dir;
                 Key claude_config; Key codex_home; Key image_test_hosts;
-                Key claude_tui; Key notes_adapter; Key project_hooks]
+                Key claude_tui; Key notes_adapter; Key project_hooks;
+                Key local_client_id; Key launch_settings; Key profile_command; Key confirm_seconds]
+  @ List.map (fun key -> Key key)
+      (listen_settings @ listing_settings @ push_settings @ forge_settings
+       @ dictation_settings @ work_settings)
   @ List.map (fun key -> Key key) (pty_inherited @ history_roots @ executable_overrides)
 
 let documentation () =

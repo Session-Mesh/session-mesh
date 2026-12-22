@@ -36,7 +36,7 @@ let native_g4_g7a ~net ~clock ~mgr ~install_dir ~mail (config : Front_env.t) =
       blocking = (fun f -> Eio_unix.run_in_systhread ~label:"agent-mail" f);
     }
   @ G7a_routes.routes
-      (G7a_routes.real_backends ~clock ~mgr ~pty ~getenv:Sys.getenv_opt
+      (G7a_routes.real_backends ~clock ~mgr ~pty ~getenv:Mesh_environment.(front_source Flow)
          ~install_dir ~conf_dir:config.conf_dir
          ~proxy_trust:
            (if config.trust_proxy then
@@ -70,7 +70,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
       {
         Claude_poster.directory =
           Claude_poster.wake_directory ~pty_socket:config.pty_socket;
-        confirm_seconds = Claude_poster.confirm_seconds Sys.getenv_opt;
+        confirm_seconds = Claude_poster.confirm_seconds Mesh_environment.(front_source Wake);
         clock = Wall_clock.now;
         send =
           (fun ~path line ->
@@ -101,7 +101,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
     Codex_wake.create
       {
         Codex_wake.conf_dir = config.conf_dir;
-        getenv = Sys.getenv_opt;
+        getenv = Mesh_environment.(front_source Wake);
         host_list =
           (fun () ->
             match host (`Assoc [ ("op", `String "list") ]) with
@@ -121,7 +121,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
   let wake =
     Mail_wake.create
       {
-        environment = { home = Mesh_pycompat.expanduser ~environ:Sys.getenv_opt "~"; cache_dir = None; getenv = Sys.getenv_opt };
+        environment = { home = Mesh_pycompat.expanduser ~environ:Mesh_environment.home_source "~"; cache_dir = None; getenv = Mesh_environment.(front_source Discovery) };
         Mail_wake.hub;
         mail;
         host;
@@ -140,7 +140,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
   Mail_wake.start ~sw wake;
   let flow_record event =
     match
-      G7a_routes.flow_write ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
+      G7a_routes.flow_write ~clock ~mgr ~getenv:Mesh_environment.(front_source Flow) ~install_dir
         ~conf_dir:config.conf_dir event
     with
     | G7a_routes.Answered { code = 0; _ } -> ()
@@ -158,7 +158,7 @@ let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
     Push_owner.create
       {
         Push_owner.conf_dir = config.conf_dir;
-        getenv = Sys.getenv_opt;
+        getenv = Mesh_environment.(front_source Push);
         post = Push_https.post https;
         random = Mesh_webpush.Webpush.Files.urandom;
         now = Wall_clock.now;
@@ -254,7 +254,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
             exit 2)
     | _ -> usage ()
   in
-  match Front_env.read ~getenv:Sys.getenv_opt with
+  match Front_env.read ~getenv:Mesh_environment.(front_source Listen) with
   | Error e ->
       prerr_endline ("mesh-web: " ^ Front_env.error_message e);
       exit 2
@@ -376,7 +376,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
               let w =
                 Front_listing_wiring.start ~idle ~wake_trigger ~mail ~sw ~env ~config
                   ~static_dir:(Static_policy.root_path static) ~install_dir
-                  ~getenv:Sys.getenv_opt
+                  ~getenv:Mesh_environment.(front_source Listing)
               in
               describe := Some w.describe;
               files := Some w.files;
@@ -440,7 +440,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       let config_hub =
         match
           Config_routes.hub_of_environment ~conf_dir:config.conf_dir
-            ~getenv:Sys.getenv_opt
+            ~getenv:Mesh_environment.(front_source Config)
         with
         | Ok hub -> hub
         | Error message ->
@@ -453,7 +453,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
             ~history:
               (if native_config then View_accounts.Write
                else View_accounts.Read_only)
-            ~fs ~clock ~mgr ~getenv:Sys.getenv_opt ~install_dir
+            ~fs ~clock ~mgr ~getenv:Mesh_environment.(front_source View) ~install_dir
             ~static_dir:(Static_policy.root_path static)
             ~conf_dir:config.conf_dir
         with
@@ -481,13 +481,13 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       in
       let pty = Term_session.unix_pty ~net config.pty_socket in
       let home =
-        match Sys.getenv_opt "HOME" with
+        match Mesh_environment.(read home) with
         | Some h -> h
         | None -> (Unix.getpwuid (Unix.getuid ())).pw_dir
       in
       let accounts =
         let installation =
-          { Mesh_work_api.getenv = Sys.getenv_opt; home; install_dir }
+          { Mesh_work_api.getenv = Mesh_environment.(front_source Profile); home; install_dir }
         in
         G5_accounts_front.create ~hub:config_hub ~mgr ~clock
           ~conf_dir:config.conf_dir ~proxy_trust
@@ -513,13 +513,13 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         if not native_config then None
         else
           let cache_dir =
-            match Mesh_paths.cache_dir Sys.getenv_opt with
+            match Mesh_paths.cache_dir Mesh_environment.directory_source with
             | Ok d -> d
             | Error message -> fail message
           in
           let facts =
             match
-              Config_report.create ~getenv:Sys.getenv_opt ~install_dir
+              Config_report.create ~getenv:Mesh_environment.(front_source Report) ~install_dir
                 ~conf_dir:config.conf_dir ~pty_socket:config.pty_socket
                 ~cache_dir
                 ~port:(Front_env.Port.to_int config.port)
@@ -542,7 +542,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
           match
             Config_routes.of_environment ~hub:config_hub
               ~accounts:(G3_routes.accounts g3) ~report
-              ~conf_dir:config.conf_dir ~getenv:Sys.getenv_opt ~proxy_trust
+              ~conf_dir:config.conf_dir ~getenv:Mesh_environment.(front_source Config) ~proxy_trust
               ~deny:(fun () -> G3_routes.with_policy g3 View_policy.deny_list)
               ()
           with
@@ -639,13 +639,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         match (native_local_extension, config.local_extension) with
         | true, Some socket_path -> (
             let project_client_id =
-              match Sys.getenv_opt "MESH_RUNNER_LOCAL_CLIENT_ID" with
-              | Some id when String.length id >= 4 && String.length id <= 64
-                  && String.starts_with ~prefix:"lx-" id
-                  && String.for_all (function
-                    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true
-                    | _ -> false) id -> Some id
-              | _ -> None
+              Mesh_environment.(read local_client_id)
             in
             let host_rows () =
               match Host_request.request pty ~clock (`Assoc [ ("op", `String "list") ]) with
@@ -744,7 +738,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 mail;
                 blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
               }
-            ~wake:!wake ~offers:watch_offers ~getenv:Sys.getenv_opt
+            ~wake:!wake ~offers:watch_offers ~getenv:Mesh_environment.(front_source Forge)
             ~provide:(fun ~requests ~settings ->
               Option.iter
                 (fun (w : Front_listing_wiring.wired) ->
@@ -773,7 +767,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
            else [])
         @ G1_routes.routes
-            (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt
+            (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Mesh_environment.(front_source Work)
                ~install_dir ~pty_socket:config.pty_socket)
         @ G2_routes.routes g2
         @ (match !hub with
@@ -784,12 +778,12 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                (if native_wake then [] else Open_routes.routes h)
                @ Open_routes.writes h ~g2 ~g3
            | Some _ | None -> [])
-        @ G6_routes.routes (G6_routes.real_backends ~getenv:Sys.getenv_opt)
+        @ G6_routes.routes (G6_routes.real_backends ~getenv:Mesh_environment.home_source)
         @ G3_routes.routes g3
         @ Files_routes.routes
-            (match Mesh_paths.cache_dir Sys.getenv_opt with
+            (match Mesh_paths.cache_dir Mesh_environment.directory_source with
             | Ok cache_dir ->
-                Files_routes.create ~sw ~mgr ~getenv:Sys.getenv_opt ~cache_dir
+                Files_routes.create ~sw ~mgr ~getenv:Mesh_environment.(front_source Files) ~cache_dir
                   ~now:Unix.gettimeofday ~log:prerr_endline
             | Error message ->
                 prerr_endline message;
@@ -814,8 +808,8 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
           Some
             (auth,
              Dictation_worker.start ~sw ~mgr ~net ~clock ~install_dir
-               ~inventory:config.pty_socket ~getenv:Sys.getenv_opt
-               ~environ:(Unix.environment ())
+               ~inventory:config.pty_socket ~getenv:Mesh_environment.(front_source Dictation)
+               ~environ:(Mesh_environment.snapshot ())
                ~generation:(fun () -> Front_auth.current_generation auth)
                ~random_bytes:Front_state_effects.random_bytes);
       let terminals =

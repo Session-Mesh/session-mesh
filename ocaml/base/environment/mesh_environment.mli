@@ -87,3 +87,9 @@ val launch_source : ?getenv:(string -> string option) -> string -> string option
 val project_hooks_enabled : ?getenv:(string -> string option) ->
   normalize:(string -> string option) -> string -> bool
 val lifecycle_source : ?getenv:(string -> string option) -> string -> string option
+
+type front = Listen | Listing | Push | Forge | Dictation | Work | Config | Report
+           | Profile | View | Flow | Wake | Discovery | Files
+
+val front_source : ?getenv:(string -> string option) -> front -> string -> string option
+val local_client_id : string option key
