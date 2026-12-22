@@ -848,12 +848,13 @@ describe('session documents', {skip}, () => {
       const fetched = await showAskingDocument(doc);
       if (shown) {
         const loads = await page.evaluate(id => panes.find(p => p.id === id).frameLoadSerial, webId(doc));
+        const witness = crypto.randomUUID();
+        await (await viewFrame(page)).evaluate(witness => document.body.dataset.layoutWitness = witness, witness);
         await page.evaluate(id => addPane(id), HID);
         await cardShown();
-        // Adding a column keeps the existing document connected. A reload would
-        // discard its state and invalidate the already-shown case.
-        assert.equal(await page.evaluate(id => panes.find(p => p.id === id).frameLoadSerial, webId(doc)),
-          loads, 'opening the history column preserves the loaded document');
+        // Adding a column must preserve the loaded document and its in-frame state.
+        assert.equal(await page.evaluate(id => panes.find(p => p.id === id).frameLoadSerial, webId(doc)), loads);
+        assert.equal(await (await viewFrame(page)).evaluate(() => document.body.dataset.layoutWitness), witness);
         await page.evaluate(id => setActive(panes.find(p => p.id === id)), webId(doc));
         fetched.length = 0;
       }
