@@ -160,6 +160,7 @@ for (const scenario of ['bound', 'identifying', 'replaced'] as const) test({
   const marker = 'HELD_LINE_' + scenario;
   const page = await mesh.openPage('alpha', phone ? {width: 390, height: 844} : VIEW,
     undefined, undefined, {phone, routes: async page => {
+    await page.clock.install();
     await page.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
       const listing = await response.json() as {management?: Record<string, unknown>};
@@ -170,6 +171,9 @@ for (const scenario of ['bound', 'identifying', 'replaced'] as const) test({
   }});
   try {
     assert.equal(await page.evaluate(() => lastListing?.management?.state), 'pending');
+    // Test identity changes independently of driver latency. The late-listing case below
+    // exercises the real five-second deadline.
+    await page.clock.pauseAt(new Date(Date.now() + HOLD_BOUND));
     if (scenario === 'identifying') await page.evaluate(() => { Reflect.deleteProperty(active!.conn!, 'created'); });
     if (scenario === 'replaced') await page.evaluate(() => { active!.conn!.created -= 1; });
     await page.evaluate(text => { line.value = text; enterLine(); }, `echo ${marker}`);
@@ -177,6 +181,7 @@ for (const scenario of ['bound', 'identifying', 'replaced'] as const) test({
     assert.equal(await page.evaluate(() => line.value), `echo ${marker}`);
     assert.equal(await flashText(page), '', 'no premature missing-target refusal');
     pending = false;
+    await page.clock.resume();
     await page.evaluate(() => refresh());
     if (scenario === 'replaced') {
       await page.waitForFunction(() => !linePending && line.readOnly && line.value === '');
