@@ -40,7 +40,7 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:b92230bd96bdab700dc0638e2d0bb4efa5e91170035ee29b1d19206d932a0217",
+      "substring": "generic-api-key:sha256:e9a47f3021996dab38f6852695557984fe00d06be629237e2dd8f368ac59dffc",
       "reason": "Generated Werift export for RecipientIdentifier. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {

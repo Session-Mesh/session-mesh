@@ -279,7 +279,9 @@ Only the label, folder, directory basename, project title, agent type,
 pin status and rank travel alongside the identities on the encrypted channel.
 The Projects tab groups sessions by the current task's project title first.
 Otherwise, the runner uses a single catalogue attachment matching the catalogue's
-machine ID, session name and creation time. If there is no unique attachment,
+machine ID, session name and creation time. A session link or an active Mesh
+participation counts once per project, even when both refer to the same session.
+If there is no unique attachment,
 the most specific matching repository or folder wins. A tie between projects
 falls back to the directory name. These choices affect display only.
 It does not provide tracker writes or full task details.

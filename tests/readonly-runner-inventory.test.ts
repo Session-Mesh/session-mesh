@@ -75,6 +75,20 @@ test('owner project display prefers an exact local attachment and the nearest di
   const linked = {title: 'Linked', sessions: [{...one, machine_id: 'here'}]};
   const stale = {title: 'Stale', sessions: [{...one, machine_id: 'here', created: one.created - 1}]};
   const foreign = {title: 'Remote', sessions: [{...one, machine_id: 'elsewhere'}]};
+  const member = (target: object, recorded_relation = 'active') => ({
+    title: 'Membership', participations: [{id: 'p', recorded_relation, target}],
+  });
+  const exact = {kind: 'mesh', machine_id: 'here', ...one};
+  assert.equal(await display([repo, member(exact)]), 'Membership');
+  assert.equal(await display([repo, member(exact)], 'Task'), 'Task');
+  assert.equal(await display([repo, member(exact)], '', ''), 'Repository');
+  assert.equal(await display([repo, member({...exact, machine_id: 'elsewhere'})]), 'Repository');
+  assert.equal(await display([repo, member({...exact, created: one.created - 1})]), 'Repository');
+  assert.equal(await display([repo, member({...exact, kind: 'history'})]), 'Repository');
+  for (const state of ['historical', 'saved'])
+    assert.equal(await display([repo, member(exact, state)]), 'Repository');
+  assert.equal(await display([repo, linked, member(exact)]), 'Repository');
+  assert.equal(await display([repo, {...linked, ...member(exact)}]), 'Membership');
   assert.equal(await display([root, repo, linked]), 'Linked');
   assert.equal(await display([root, repo, linked], 'Task'), 'Task');
   assert.equal(await display([foreign, stale, root, repo]), 'Repository');
