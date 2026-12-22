@@ -240,7 +240,9 @@ headless runs still handle one connection.
 
 Use the same account, site and browser profile. If a connection attempt ends,
 choose **Reload to reconnect**. A reload in the same tab can restore the exact
-terminal after sign-in. In a new tab, sign in, select your runner and confirm
+terminal after sign-in. If the tab loads while offline, automatic sign-in waits
+for the network and checks that the same recovery request is still valid.
+In a new tab, sign in, select your runner and confirm
 the saved pairing. Open **Sessions** to choose a terminal.
 
 A connection failure alone does not require another invitation. If the approval

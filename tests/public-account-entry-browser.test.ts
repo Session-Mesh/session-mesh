@@ -844,3 +844,56 @@ test('after expiry network recovery and explicit switches restore only the reque
     }), ['approved',{name:'other',created:3}]);
   } finally { await browser.close(); }
 });
+
+test('offline reload waits for connectivity before starting one fresh sign-in for a still valid tab', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    const origin = 'https://app.example.test/app/';
+    await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: `
+      <section class="account-remote"><button id="account-public-sign-in"></button>
+      <button id="account-public-sign-out"></button><p id="account-public-auth-status"></p></section>`}));
+    await page.goto(origin);
+    for (const change of ['none', 'expired', 'replaced', 'scan', 'logout', 'manual', 'link'] as const) {
+      await page.reload();
+      await page.evaluate(() => {
+        const w = window as any;
+        w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
+          clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+        w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true, hasScan: () => !!w.scan};
+        Object.defineProperty(navigator, 'onLine', {get: () => !!w.online});
+        sessionStorage.setItem('mesh.public-account.resume.v1', JSON.stringify({
+          runner: 'a'.repeat(64), scope: 'b'.repeat(64), terminal: 'c'.repeat(64), until: Date.now() + 60_000,
+        }));
+        w.starts = 0;
+        // Count requests at the button without navigating to the identity provider.
+        document.querySelector('#account-public-sign-in')!.addEventListener('click', event => {
+          event.stopImmediatePropagation(); w.starts++;
+        });
+      });
+      await page.addScriptTag({path: 'static/public-account-entry.js'});
+      assert.equal(await page.evaluate(() => (window as any).starts), 0);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      assert.equal(await page.evaluate(() => (window as any).starts), 0, 'network dropped before event delivery');
+      const starts = await page.evaluate(change => {
+        const w = window as any;
+        if (change === 'expired' || change === 'replaced') {
+          const key = 'mesh.public-account.resume.v1';
+          const row = JSON.parse(sessionStorage.getItem(key)!);
+          if (change === 'expired') row.until = Date.now() - 1;
+          else row.terminal = 'd'.repeat(64);
+          sessionStorage.setItem(key, JSON.stringify(row));
+        }
+        if (change === 'link') window.history.replaceState(null, '', '#other');
+        if (change === 'scan') w.scan = true;
+        if (change === 'logout') document.querySelector<HTMLButtonElement>('#account-public-sign-out')!.click();
+        if (change === 'manual') document.querySelector<HTMLButtonElement>('#account-public-sign-in')!.click();
+        w.online = true;
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
+        return w.starts;
+      }, change);
+      assert.equal(starts, change === 'none' || change === 'manual' ? 1 : 0, change);
+    }
+  } finally { await browser.close(); }
+});
