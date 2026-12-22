@@ -78,6 +78,13 @@ test('let open ends with its expression', () => {
   assert.equal(readsEnvironment('open Sys\nlet cwd = getcwd ()\nlet lookup = getenv'), true);
 });
 
+test('local modules cannot hide explicit Stdlib paths', () => {
+  const local = 'module Sys = struct let getenv_opt _ = None end\n';
+  assert.equal(readsEnvironment(local + 'let lookup = Sys.getenv_opt'), false);
+  assert.equal(readsEnvironment(local + 'let lookup = Stdlib.Sys.getenv_opt'), true);
+  assert.equal(readsEnvironment(local + 'module S = Stdlib.Sys let lookup = S.getenv_opt'), true);
+});
+
 test('nested module scopes restore aliases and opens', () => {
   assert.equal(readsEnvironment('module M = struct open Sys end let getenv _ = None'), false);
   assert.equal(readsEnvironment('module M = struct module A = Sys end let f = A.getenv'), false);
