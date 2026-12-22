@@ -309,6 +309,7 @@
   "account.runnerScanMismatch": "Ce QR code ne correspond pas à ce site et à ce runner.",
   "account.runnerQrTitle": "Se connecter à ce runner",
   "account.runnerPairAgain": "Appairer à nouveau",
+  "account.runnerPairingChanged": "L’appairage enregistré a changé. Fermez puis rouvrez cette fenêtre pour le vérifier, ou utilisez une nouvelle invitation.",
   "account.runnerRemembered": "Ce navigateur est déjà appairé à ce runner. Confirmez la connexion.",
   "account.runnerApprovalUntil": "Autorisation valable jusqu’au",
   "account.runnerRenew": "Renouveler l’autorisation",

@@ -309,6 +309,7 @@
   "account.runnerScanMismatch": "This QR code does not match this site and runner.",
   "account.runnerQrTitle": "Connect to this runner",
   "account.runnerPairAgain": "Pair again",
+  "account.runnerPairingChanged": "The saved pairing has changed. Close and reopen this dialog to check it, or use a new invitation.",
   "account.runnerRemembered": "This browser is already paired with this runner. Confirm the connection.",
   "account.runnerApprovalUntil": "Approval valid until",
   "account.runnerRenew": "Renew approval",
