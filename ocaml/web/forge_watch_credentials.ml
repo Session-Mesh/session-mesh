@@ -402,18 +402,20 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
     | None -> if safe_dir tokens_dir then Ok () else Error Write_failed
     | Some _ ->
         let target = Forge_watch_provider.token_dir ~tokens_dir account in
-        (match os (fun () -> Some (Unix.lstat target)) None with
-        | Some st when safe_dir_stat st -> Ok ()
-        | Some _ -> Error Write_failed
-        | None ->
-            os
-              (fun () ->
-                Unix.mkdir target 0o700;
-                let parent = open_dir tokens_dir in
-                Fun.protect ~finally:(fun () -> close parent) (fun () ->
-                    sync_dir parent;
-                    if safe_dir target then Ok () else Error Write_failed))
-              (Error Write_failed))
+        os
+          (fun () ->
+            let* () =
+              match Unix.lstat target with
+              | st when safe_dir_stat st -> Ok ()
+              | _ -> Error Write_failed
+              | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Unix.mkdir target 0o700; Ok ()
+            in
+            (* A failed parent sync can leave a newly created account directory visible on retry. *)
+            let parent = open_dir tokens_dir in
+            Fun.protect ~finally:(fun () -> close parent) (fun () ->
+                sync_dir parent;
+                if safe_dir target then Ok () else Error Write_failed))
+          (Error Write_failed)
   in
   let install_new ~account host token =
     let target_host = if host = "github.com" then Github else Gitlab in

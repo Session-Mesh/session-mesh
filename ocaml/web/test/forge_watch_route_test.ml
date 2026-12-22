@@ -2594,6 +2594,35 @@ let project_response ?(revision = String.make 64 'b') op fields =
 
 let fixture_project_title = String.concat "" (List.init 120 (fun _ -> "漢"))
 
+let account_directory_sync_retry () =
+  let module Credentials = Forge_watch_credentials in
+  with_runtime ~credential:false (fun h ->
+      let account = Some (Option.get (Mesh_forge_watch_api.account "work")) in
+      let host = "github.com" in
+      let dir = Forge_watch_provider.token_dir ~tokens_dir:h.tokens account in
+      let target = Filename.concat dir host in
+      let parent = Unix.stat h.tokens in
+      let attempts = ref 0 in
+      let sync_dir fd =
+        let st = Unix.fstat fd in
+        if st.st_dev = parent.st_dev && st.st_ino = parent.st_ino then (
+          incr attempts;
+          if !attempts <= 2 then raise (Unix.Unix_error (Unix.EIO, "fixture", "")));
+        Unix.fsync fd
+      in
+      let read = Runtime.token ~tokens_dir:h.tokens in
+      let credentials = Credentials.make ~sync_dir ~tokens_dir:h.tokens ~read
+          ~now:h.backend.now ~identity:h.backend.identity (fun _ ~token:_ -> Ok (200, {|{"id":1}|})) in
+      let add () = credentials.add ~host ~account ~token:"ghp_fixture" in
+      Alcotest.(check bool) "failed parent sync after mkdir" true (add () = Error Credentials.Write_failed);
+      Alcotest.(check bool) "account directory remains visible" true (Sys.is_directory dir);
+      Alcotest.(check bool) "existing directory needs parent sync on retry" true
+        (add () = Error Credentials.Write_failed);
+      Alcotest.(check bool) "no credential published before parent sync" false (Sys.file_exists target);
+      Alcotest.(check bool) "retry after parent sync succeeds" true (add () = Ok ());
+      Alcotest.(check int) "parent synced on each attempt" 3 !attempts;
+      Alcotest.(check bool) "credential readable" true (read ~account host = Ok "ghp_fixture"))
+
 let publication_failures () =
   let module Credentials = Forge_watch_credentials in
   List.iter (fun replace ->
@@ -3087,6 +3116,7 @@ let () =
           Alcotest.test_case "GitLab rotation and recovery" `Quick renew_gitlab;
           Alcotest.test_case "GitLab rejects shared tokens across the default and named accounts"
             `Quick gitlab_tokens_are_independently_renewable;
+          Alcotest.test_case "account directory sync retry" `Quick account_directory_sync_retry;
           Alcotest.test_case "publication failures" `Quick publication_failures;
           Alcotest.test_case "settings size limit" `Quick settings_size_limit;
           Alcotest.test_case "host defaults, account policy and project account" `Quick
