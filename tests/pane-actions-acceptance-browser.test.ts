@@ -263,6 +263,15 @@ describe('pane actions in the real app', {skip}, () => {
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowAllFutureYolo')}).click();
     await grant;
     assert.deepEqual(decisions[1], {approve: true, claim_nonce: nonce, reviewed_details: true, reviewed_yolo: true});
+
+    // The same dialog is reused for ordinary launches. Neither the warning nor the consent may carry over.
+    const ordinary = tab.evaluate(request => sessionRequestGate.consider([request]),
+      {...common, id: 'ordinary', action: 'create', preset: 'codex', options_revision: 'standard'});
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.session-request-description.warn').count(), 0);
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow'), exact: true}).click();
+    await ordinary;
+    assert.deepEqual(decisions[2], {approve: true, claim_nonce: nonce, options_revision: 'standard'});
   });
 
   for (const phone of [false, true]) {
