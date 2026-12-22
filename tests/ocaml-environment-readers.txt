@@ -7,8 +7,6 @@ ocaml/platform/mesh_platform.ml
 ocaml/runner/bin/mesh_runner_main.ml
 ocaml/runner_commands/open_native.ml
 ocaml/runner_commands/platform_native.ml
-ocaml/session_cli/attach_native.ml
-ocaml/session_cli/rename_native.ml
 ocaml/web/files_routes.ml
 ocaml/web/front_main.ml
 ocaml/web/history_resume.ml
