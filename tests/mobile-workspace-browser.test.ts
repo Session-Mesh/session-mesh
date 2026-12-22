@@ -14,6 +14,30 @@ declare const lineComposing: boolean;
 declare function openWeb(target: string): Promise<void>;
 declare function refresh(): Promise<void>;
 
+declare const phoneDrafts: Map<string, {text: string; start: number; end: number}>;
+declare const lastListing: {transport_session_listing?: unknown};
+declare function restorePhoneLine(): void;
+
+test('a scoped omission keeps a phone draft editable until exact revocation', {skip}, async () => {
+  const mesh = new TerminalMesh();
+  try {
+    await mesh.start();
+    await mesh.newShell('mobile-b');
+    const page = await mesh.openPage('mobile-b', PHONE, recordInputFrames, undefined, {phone: true});
+    assert.deepEqual(await page.evaluate(() => {
+      const key = JSON.stringify(['mobile-a', 123]);
+      phoneDrafts.set(key, {text: 'first draft', start: 0, end: 0});
+      const check = (created: number) => {
+        lastListing.transport_session_listing = {version: 1, coverage: {kind: 'scoped', scope: 'b'},
+          revoked: [{name: 'mobile-a', created}]};
+        restorePhoneLine();
+        return [phoneDrafts.has(key), document.querySelector<HTMLTextAreaElement>('#line-text')!.readOnly];
+      };
+      return [check(124), check(123)];
+    }), [[true, false], [false, true]]);
+  } finally { await mesh.stop(); }
+});
+
 const PHONE = {width: 390, height: 780};
 const field = (page: Page) => page.locator('#line-text');
 async function fits(page: Page) {

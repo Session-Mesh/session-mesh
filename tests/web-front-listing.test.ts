@@ -464,6 +464,7 @@ async function scenario(isolated: boolean): Promise<void> {
     // In either mode, admit only terminals created by this fixture.
     const where = await scratchHome('listing-', {MESH_MESH_HISTORY_CMD: MESH_HISTORY,
       MESH_TEST_TERMINAL_PARENT: fixtureParent});
+    delete where.env.MESH_FORGE_WATCH_AUTO_APPROVE;
     seedHome(where.home, claudePid, dirB);
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
     const token = crypto.randomBytes(32).toString('hex');
