@@ -158,6 +158,7 @@ let inventoryLoaded = false;   // a listing from the server has been applied
 let lastListing = null;   // the last listing applied, as the server sent it (merged when incremental)
 let sessionInfoInventoryReady = false;
 let phoneKeysInventoryReady = false;
+let phoneKeysMinInventoryIssue = 0;
 let inventoryPoller = null;
 let pageSignals = null;
 const hostSilence = Progress.createHostSilence();   // rows kept on screen while the PTY host is silent
@@ -4947,15 +4948,30 @@ function updateKeys() {
 }
 
 // Only an observed question belonging to this terminal can reveal the special keys automatically.
-// Generic waiting (including a guessed wait or a permission prompt) is not evidence of a question.
+// Unknown evidence must not cancel a dismissal of the last observed question.
 function phoneKeysQuestion() {
   const connection = active?.conn;
   if (!phoneKeysInventoryReady || !connection || connection.closed || connection.ended || active.provisional)
-    return false;
+    return null;
   const row = find(active.id);
-  return row?.kind === "mesh" && row.name === connection.name && Number.isFinite(connection.created) &&
-    connection.created > 0 && row.created === connection.created && rowAuthoritative(row) &&
-    row.agent?.foreground === true && row.agent.status === "waiting" && row.agent.waiting_for === "input needed";
+  if (row?.kind !== "mesh" || row.name !== connection.name || !Number.isFinite(connection.created) ||
+      connection.created <= 0 || row.created !== connection.created || !rowAuthoritative(row)) return null;
+  if (row.agent === null || row.agent?.foreground === false) return false;
+  if (row.agent?.foreground !== true) return null;
+  if (row.agent.status === "waiting") {
+    if (row.agent.waiting_for === "input needed") return true;
+    if (row.agent.waiting_for === "permission prompt") return false;
+    return null;
+  }
+  return ["busy", "idle", "shell", "error"].includes(row.agent.status) ? false : null;
+}
+
+function invalidatePhoneKeysInventory() {
+  phoneKeysInventoryReady = false;
+  // A single-flight request already underway may answer before the wake-up refresh starts.
+  // Its observation predates this visibility/network boundary even if it arrives after it.
+  phoneKeysMinInventoryIssue = paneInventoryIssue + 1;
+  syncPhoneKeyBar();
 }
 
 function syncPhoneKeyBar() {
@@ -4970,8 +4986,8 @@ function syncPhoneKeyBar() {
     phoneKeysQuestionDismissed = false;
     if (ctrlArmed) setCtrl(false);
   }
-  const question = !!connection && phoneKeysQuestion();
-  if (!question) phoneKeysQuestionDismissed = false;
+  const question = phoneKeysQuestion();
+  if (question === false) phoneKeysQuestionDismissed = false;
   // Do not hide a control while the user is operating it or an armed Ctrl awaits its letter.
   const inUse = sameConnection && (ctrlArmed || keys.contains(document.activeElement));
   const open = !!connection && (phoneKeysManualOpen || (question && !phoneKeysQuestionDismissed) || inUse);
@@ -6534,8 +6550,7 @@ function markSeen() {
   saveSeen();
 }
 document.addEventListener("visibilitychange", (event) => {
-  phoneKeysInventoryReady = false;
-  syncPhoneKeyBar();
+  invalidatePhoneKeysInventory();
   // going hidden: what was on screen was read until now
   if (document.visibilityState === "hidden") {
     sessionInfoInventoryReady = false;
@@ -8132,16 +8147,16 @@ function startInventory(context, cacheResume = false) {
   pageSignals?.dispose();
   // A stopped page polls nothing and watches no page signal.
   if (meshStopped) return Promise.resolve();
-  phoneKeysInventoryReady = false;
-  syncPhoneKeyBar();
+  invalidatePhoneKeysInventory();
   const epoch = meshPageEpoch;
   let shortRecoveryDeadline = cacheResume;
   const current = () => localMeshEffectsAllowed() && meshContext === context && epoch === meshPageEpoch;
   let issue = paneInventoryIssue;
+  let phoneKeysOnline = navigator.onLine !== false;
   const report = (ready) => {
     reportDictationInventory(issue, ready);
     sessionInfoInventoryReady = ready;
-    phoneKeysInventoryReady = !!ready && !document.hidden && !pageSignals?.offline();
+    phoneKeysInventoryReady = !!ready && issue >= phoneKeysMinInventoryIssue && !document.hidden && phoneKeysOnline;
     syncPhoneKeyBar();
     if (ready) void active?.refreshSessionInfo();
     else active?.clearSessionInfo();
@@ -8197,11 +8212,13 @@ function startInventory(context, cacheResume = false) {
       console.error("session-mesh: the session list could not be applied", error);
     },
   });
-  pageSignals = Progress.watchPageSignals({ win: window, doc: document, wake: () => void refresh(), changed: () => {
-    phoneKeysInventoryReady = false;
-    syncPhoneKeyBar();
+  /** @type {import("./page-signals.ts").PageSignals} */
+  const signals = Progress.watchPageSignals({ win: window, doc: document, wake: () => void refresh(), changed: () => {
+    phoneKeysOnline = !signals.offline();
+    invalidatePhoneKeysInventory();
     sessionsStatus.render();
   } });
+  pageSignals = signals;
   return inventoryPoller.start();
 }
 
@@ -10180,7 +10197,8 @@ lineKeys.addEventListener("click", () => {
   const keys = /** @type {HTMLElement} */ (document.querySelector("#keys"));
   const open = !keys.classList.contains("keys-requested");
   phoneKeysManualOpen = open;
-  phoneKeysQuestionDismissed = !open && phoneKeysQuestion();
+  const question = phoneKeysQuestion();
+  if (open || question !== null) phoneKeysQuestionDismissed = !open && question === true;
   if (!open) {
     setCtrl(false);
     if (keys.contains(document.activeElement))
@@ -13264,7 +13282,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
-  phoneKeysInventoryReady = false;
+  invalidatePhoneKeysInventory();
   closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   sessionInfoInventoryReady = false;

@@ -116,6 +116,13 @@ test('phone terminal keys follow only the active agent’s observed question, wi
     await toggle.tap(); // a user may dismiss the automatic bar for the current question
     await visible(false);
     await update(question, false);
+    unavailable = true;
+    await page.evaluate(() => refresh());
+    await visible(false);
+    unavailable = false;
+    await update(question, false); // a failed poll has not established that the dismissed wait ended
+    await update(question, false, true);
+    await update(question, false); // an undescribed row has not ended it either
     await update(ordinary, false);
     await update(question, true);
     await update({...question, waiting_for: 'permission prompt'}, false);
@@ -156,6 +163,58 @@ test('phone terminal keys follow only the active agent’s observed question, wi
     await visible(false);
     await page.context().close();
   } finally { await mesh.stop(); }
+});
+
+test('a listing in flight across an offline/online boundary cannot reopen the phone key bar', {skip, timeout: 90000}, async () => {
+  const mesh = new TerminalMesh();
+  const question = {type: 'claude', foreground: true, status: 'waiting', waiting_for: 'input needed'};
+  function hold(revision: number) {
+    let seen!: () => void, release!: () => void;
+    const intercepted = new Promise<void>(resolve => { seen = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    return {revision, intercepted, seen, gate, release};
+  }
+  const old = hold(1), fresh = hold(2);
+  const pending: ReturnType<typeof hold>[] = [];
+  try {
+    await mesh.start();
+    await mesh.newShell('network-question');
+    const page = await mesh.openPage('network-question', PHONE, undefined, undefined, {phone: true, routes: async page => {
+      await page.route('**/api/sessions*', async route => {
+        const held = pending.shift();
+        const response = await route.fetch({url: withoutSince(route.request().url())});
+        const listing = await response.json();
+        for (const row of listing.mesh ?? []) if (row.id === 'network-question') row.agent = held
+          ? question : {...question, status: 'busy', waiting_for: null};
+        listing.keybarRevision = held?.revision ?? 0;
+        if (held) { held.seen(); await held.gate; }
+        await route.fulfill({response, json: listing});
+      });
+    }});
+    const keys = page.locator('#keys'), toggle = page.locator('#line-keys');
+    assert.equal(await keys.isVisible(), false);
+    pending.push(old, fresh);
+    await page.evaluate(() => { void refresh(); });
+    await old.intercepted;
+    // Leave the actual network up so the pre-boundary HTTP response can still arrive.
+    // The online event requests a refresh behind the single request already in flight.
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    });
+    old.release();
+    await fresh.intercepted;
+    await page.waitForFunction(() => data.keybarRevision === 1 && data.mesh.some((row: any) =>
+      row.id === 'network-question' && row.ready !== false && row.agent?.status === 'waiting' &&
+      row.agent?.waiting_for === 'input needed'));
+    assert.equal(await keys.isVisible(), false, 'the previous network epoch cannot establish a fresh question');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    fresh.release();
+    await page.waitForFunction(() => data.keybarRevision === 2);
+    await keys.waitFor({state: 'visible'});
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await page.context().close();
+  } finally { old.release(); fresh.release(); await mesh.stop(); }
 });
 
 test('phone navigation preserves IME, independent drafts and scroll, and fits the keyboard viewport', {skip, timeout: 90000}, async () => {
