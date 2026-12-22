@@ -451,6 +451,10 @@ let acknowledged_v2_no_draft () =
     expect "no-draft writer attached" (member "ok" reply = `Bool true);
     expect "no-draft input accepted"
       (member "input_ack" (v2_input socket 1 "a") = `Bool true);
+    expect "accepted input remains dirty until H or detach"
+      (member "reason"
+         (switch_fence fixture "switch_input_acquire" created fence_id)
+       = `String "input_pending");
     (* Disconnect after the ack, without a final H frame. *)
     close_attachment socket;
     ignore (wait_until "released without draft grace" 3. (fun () ->
