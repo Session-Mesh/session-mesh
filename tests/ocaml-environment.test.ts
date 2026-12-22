@@ -85,6 +85,32 @@ test('local modules cannot hide explicit Stdlib paths', () => {
   assert.equal(readsEnvironment(local + 'module S = Stdlib.Sys let lookup = S.getenv_opt'), true);
 });
 
+test('Stdlib namespace aliases follow module bindings and scopes', () => {
+  assert.equal(readsEnvironment('Unix.unsafe_getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module S = Stdlib let home = S.Sys.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module S = Stdlib module T = S module U = T.Sys let f = U.getenv'), true);
+  assert.equal(readsEnvironment('let module S = Stdlib in S.Sys.(getenv_opt "HOME")'), true);
+  assert.equal(readsEnvironment('module S = Stdlib let f = let module S = Context in S.Sys.getenv'), false);
+});
+
+test('value bindings shadow open readers only within their lexical scope', () => {
+  for (const body of [
+    'let getenv _ = None let f = getenv',
+    'let f = let getenv = Context.getenv in getenv "HOME"',
+    'let rec getenv x = getenv x',
+    'let f (getenv, _) = getenv "HOME"',
+    'let f = function Some getenv -> getenv "X" | None -> None',
+    'let f = let* getenv = source in getenv "X"',
+  ]) assert.equal(readsEnvironment('open Sys\n' + body), false, body);
+  for (const body of [
+    'let getenv = getenv',
+    'let f ?(getenv = getenv) () = getenv',
+    'let f = function Some getenv -> getenv | None -> getenv',
+    'let f getenv = getenv let g = getenv',
+    'let getenv _ = None open Sys let g = getenv',
+  ]) assert.equal(readsEnvironment('open Sys\n' + body), true, body);
+});
+
 test('nested module scopes restore aliases and opens', () => {
   assert.equal(readsEnvironment('module M = struct open Sys end let getenv _ = None'), false);
   assert.equal(readsEnvironment('module M = struct module A = Sys end let f = A.getenv'), false);
