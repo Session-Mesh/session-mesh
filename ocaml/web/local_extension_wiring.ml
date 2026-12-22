@@ -245,13 +245,13 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
           let seq_bytes n =
             String.init 4 (fun i -> Char.chr ((n lsr (8 * (3 - i))) land 0xff))
           in
-          (* An input the host accepts marks this actor's lease dirty, which
-             holds back the agent's wake-ups (for 600 s after a disconnect).
-             Once an I frame is begun, the lease is reported clean whatever
-             happens next: an accepted ack, a refusal, a timeout, or the
-             cancellation of this fiber when the client goes away. The host
-             reads frames in order, so the H frame comes after the I. *)
-          let clean () =
+          (* Only send H after the complete I frame was written and while the
+             transport is still open. If I failed partway through, the byte
+             stream's framing is uncertain and H could be consumed as the
+             remainder of I. This actor was attached with [draft=false], so
+             the host releases its lease on detach even when H cannot arrive. *)
+          let clean ~input_sent () =
+            if input_sent && not (Eio.Promise.is_resolved closed) then
             Eio.Cancel.protect (fun () ->
                 ignore
                   (Eio.Time.with_timeout clock 2. (fun () ->
@@ -272,11 +272,14 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
             let seq = !next_seq in
             if not (check ()) then `Not_begun
             else
+              let input_sent = ref false in
               (* no yield between the check and the start of the write *)
-              Fun.protect ~finally:clean @@ fun () ->
+              Fun.protect ~finally:(clean ~input_sent) @@ fun () ->
               match frame 'I' (seq_bytes seq ^ data) with
               | Error `Closed -> `Closed
-              | Ok () -> (
+              | Ok () ->
+                  input_sent := true;
+                  (
                   match await_ack (`Input seq) with
                   | `Ack (_, true, _) ->
                       (* the host records a sequence number only when it
