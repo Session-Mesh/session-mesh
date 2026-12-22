@@ -198,11 +198,11 @@ const SOCKET_NAMES = new Set(['ws', 'socket', 'readyState', 'localTerminalSocket
 const SOCKET_SOURCE = /(?<![\w$])(?:ws|socket|readyState|localTerminalSockets)(?![\w$])|(?<![\w$])WebSocket\s*\??\.\s*(?:CONNECTING|OPEN|CLOSING|CLOSED)(?![\w$])/g;
 const SOCKET_BUNDLE = /\.\s*(?:ws|socket|readyState|localTerminalSockets)(?![\w$])|(?<![\w$])(?:ws|socket|readyState|localTerminalSockets)\s*:|(?<![\w$])WebSocket\s*\??\.\s*(?:CONNECTING|OPEN|CLOSING|CLOSED)(?![\w$])/g;
 
-interface SocketAllowed {file: string; fn: string | null; line?: string; count: number; reason: string}
+interface SocketAllowed {file: string; fn: string | null; line?: string; found?: string; count: number; reason: string}
 const SOCKET_ALLOWED: SocketAllowed[] = [
   {file: 'static/runner-camera.ts', fn: null, line: 'if (w && h && video.readyState >= 2) {', count: 1,
     reason: 'camera decoding requires a current HTMLVideoElement frame before drawing to the canvas'},
-  {file: 'static/public-runner-provider.js', fn: null, count: 1,
+  {file: 'static/public-runner-provider.js', fn: null, found: '.readyState', count: 1,
     reason: 'the built QR scanner checks the same media element readiness before frame capture'},
   {file: 'static/app.js', fn: 'localTerminalSocketReady', count: 4, reason: 'the local adapter: a socket is open'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 4, reason: 'the local adapter: it opens the socket ("ws" scheme)'},
@@ -212,7 +212,7 @@ const SOCKET_ALLOWED: SocketAllowed[] = [
     reason: 'the local adapter: the registry entry of the handle over a local channel, for local diagnostics'},
   {file: 'static/app.js', fn: null, line: 'const localTerminalSockets = new WeakMap();', count: 1,
     reason: 'the registry of the local adapter (channel and handle to socket), read by browser tests only'},
-  {file: 'static/account-host-connector.js', fn: null, count: 17,
+  {file: 'static/account-host-connector.js', fn: null, found: '.readyState', count: 17,
     reason: 'the built Account connector checks verified output and opt-in direct DataChannel state'},
   {file: 'static/browser-pairing-v1.ts', fn: 'outputBridge', count: 2,
     reason: 'the verified pairing bridge exposes only the output DataChannel state'},
@@ -220,7 +220,7 @@ const SOCKET_ALLOWED: SocketAllowed[] = [
     reason: 'pairing proof and handoff check the verified output DataChannel state'},
   {file: 'static/browser-runner-follow.ts', fn: 'connectRunner', count: 2,
     reason: 'the browser runner follow adapter checks its output DataChannel state'},
-  {file: 'static/public-account-entry.js', fn: null, count: 17,
+  {file: 'static/public-account-entry.js', fn: null, found: '.readyState', count: 17,
     reason: 'the built public Account entry checks only verified direct runner DataChannels'},
   {file: 'static/runner-interactive-v3.ts', fn: null, count: 4,
     reason: 'the scoped interactive controller checks its selected DataChannel state'},
@@ -237,7 +237,9 @@ function socketSites(text: string, bundle = false, html = false): {offset: numbe
   for (const offset of named) sites.set(offset, text.slice(offset, text.indexOf(text[offset]!, offset + 1) + 1));
   return [...sites].sort(([a], [b]) => a - b).map(([offset, found]) => {
     const start = text.lastIndexOf('\n', offset) + 1, end = text.indexOf('\n', offset);
-    return {offset, found, fn: enclosingFunction(text, offset), line: text.slice(start, end === -1 ? text.length : end).trim()};
+    // A minified bundle can start with a function and never have a standalone closing brace.
+    // Attribute its sites to the bundle. Check original function names in the source files.
+    return {offset, found, fn: bundle ? null : enclosingFunction(text, offset), line: text.slice(start, end === -1 ? text.length : end).trim()};
   });
 }
 const builtBundle = (file: string) => file.endsWith('.js') && fs.existsSync(file.slice(0, -3) + '.ts');
@@ -326,6 +328,13 @@ describe('transport ratchet', () => {
     for (const line of ['var ws=1;', 'f(ws,socket)']) assert.equal(socketSites(`${line}\n`, true).length, 0, `bundle: ${line}`);
   });
 
+  test('a leading minified function does not own the following bundle sites', () => {
+    const bundle = 'function Sn(e){return e}function T(e){return e.readyState}a.socket';
+    assert.deepEqual(socketSites(bundle, true).map(({fn, found}) => [fn, found]),
+      [[null, '.readyState'], [null, '.socket']]);
+    assert.equal(socketSites('function adapter() {\n  return c.readyState;\n}\n')[0]!.fn, 'adapter');
+  });
+
   test('no raw terminal socket use outside the local adapter', () => {
     const counts = new Map<SocketAllowed, number>();
     const unexpected: string[] = [];
@@ -335,6 +344,7 @@ describe('transport ratchet', () => {
       const text = fs.readFileSync(file, 'utf8');
       for (const site of socketSites(text, builtBundle(file), relative.endsWith('.html'))) {
         const allowed = SOCKET_ALLOWED.find(entry => entry.file === relative && entry.fn === site.fn
+          && (entry.found === undefined || entry.found === site.found)
           && (entry.line === undefined || entry.line === site.line));
         if (!allowed) { unexpected.push(`${relative}:${lineOf(text, site.offset)}: ${site.found}`); continue; }
         counts.set(allowed, (counts.get(allowed) ?? 0) + 1);
