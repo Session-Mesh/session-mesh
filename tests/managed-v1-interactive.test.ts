@@ -15,7 +15,7 @@ const fingerprint = Uint8Array.from({length: 32}, () => 7);
 const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
 
 function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true,
-  extra: {signal?: AbortSignal; uploads?: UploadStore; documents?: Documents; allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
+  extra: {checkOwner?: () => Promise<void>; signal?: AbortSignal; uploads?: UploadStore; documents?: Documents; allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
@@ -420,4 +420,32 @@ test('a stalled upload and late frames do not close a granted terminal or block 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.sent[4], {v: 3, t: 'input_ack', seq: 1, accepted: true});
   f.control.close();
+});
+
+test('file control waits for history and rechecks the owner after opening the writer', async () => {
+  for (const outcome of ['closed', 'withdrawn', 'granted']) {
+    let confirmed = 0, checks = 0;
+    const f = fixture(async () => { confirmed++; return true; }, {
+      async checkOwner() {
+        checks++;
+        if (outcome === 'withdrawn') throw new Error('session_incarnation_unavailable');
+      },
+    });
+    f.receive(request);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(confirmed, 0);
+    assert.deepEqual(f.sent, []);
+    if (outcome === 'closed') f.control.close();
+    f.control.historyReady();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(confirmed, outcome === 'closed' ? 0 : 1);
+    assert.equal(checks, confirmed);
+    if (outcome === 'granted') {
+      assert.deepEqual(f.sent, [{v: 3, t: 'interactive_granted', ...selected}]);
+    } else {
+      assert.deepEqual(f.sent, []);
+      assert.deepEqual(f.events, outcome === 'closed' ? [] : ['writer_closed']);
+    }
+    f.control.close();
+  }
 });

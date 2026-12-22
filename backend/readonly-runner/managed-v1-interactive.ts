@@ -29,6 +29,7 @@ export type InteractiveOptions = Readonly<{
   signal: AbortSignal;
   confirm: (request: Readonly<{name: string; created: number; browserFingerprint: Uint8Array}>,
     signal: AbortSignal) => Promise<boolean>;
+  checkOwner?: () => Promise<void>;
   onGranted?: () => void;
   allowInteractive?: boolean;
   documents?: Documents;
@@ -39,12 +40,16 @@ export type InteractiveOptions = Readonly<{
 }>;
 
 /** Dormant opt-in control on the already authenticated and selected DTLS channel. */
-export function startManagedV1Interactive(options: InteractiveOptions): {close(): void} {
+export function startManagedV1Interactive(options: InteractiveOptions): {close(): void; historyReady(): void} {
   const {channel, selected, signal} = options;
   const fingerprint = Uint8Array.from(options.browserFingerprint);
   if (fingerprint.length !== 32 || channel.readyState !== 'open' || signal.aborted)
     throw new Error('interactive_scope_invalid');
   const lifetime = new AbortController();
+  // A file-backed choice is provisional until the exact observer has sent
+  // its authorized history. Keep one early request pending, never its input.
+  let historyReady: () => void = () => {};
+  const history = options.checkOwner && new Promise<void>(resolve => { historyReady = resolve; });
   let state: 'offered' | 'pending' | 'granted' | 'refused' | 'closed' = 'offered';
   let writer: Writer | null = null;
   const store = options.uploads;
@@ -69,6 +74,7 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     if (state === 'closed') return;
     state = 'closed';
     lifetime.abort();
+    historyReady();
     uploads?.close();
     sender?.close();
     options.scoped?.setInteractiveGranted?.(false);
@@ -95,6 +101,10 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
       if (control.t !== 'interactive_request' || control.name !== selected.name ||
           control.created !== selected.created) throw new Error('interactive_scope_invalid');
       state = 'pending';
+      if (history) {
+        await history;
+        if (isClosed()) return;
+      }
       const approved = await options.confirm({name: selected.name, created: selected.created,
         browserFingerprint: Uint8Array.from(fingerprint)}, lifetime.signal);
       if (isClosed()) return;
@@ -113,6 +123,11 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
         return;
       }
       if (isClosed()) { writer.close(); writer = null; return; }
+      if (options.checkOwner) {
+        await options.checkOwner();
+        if (isClosed()) return;
+        if (!writer.isOpen()) throw new Error('interactive_writer_closed');
+      }
       state = 'granted';
       options.scoped?.setInteractiveGranted?.(true, () => writer?.isOpen() === true);
       send({v: 3, t: 'interactive_granted', name: selected.name, created: selected.created});
@@ -199,5 +214,5 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
   signal.addEventListener('abort', onAbort, {once: true});
   channel.onmessage = onMessage;
   if (channel.readyState !== 'open' || signal.aborted) onAbort();
-  return {close};
+  return {close, historyReady};
 }
