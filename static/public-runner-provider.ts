@@ -191,8 +191,14 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         const saved = await certificateStore.load();
         if (settled || signal.aborted) return;
         if (!saved || !await certificateStore.renewalDigest()) {
+          // The certificate may have expired while the renewal prompt was suspended.
+          const current = await certificateStore.pairingStatus();
+          if (settled || signal.aborted) return;
           renew.hidden = true; prepare.disabled = false; input.disabled = false;
-          if (expiryNotice) expiryNotice.textContent = t('account.runnerApprovalExpired');
+          if (expiryNotice) expiryNotice.textContent = current === 'certificate-expired'
+            ? t('account.runnerCertificateExpired') : current === 'expired'
+              ? t('account.runnerApprovalExpired') : t('account.runnerPairingChanged');
+          input.focus();
           return;
         }
         if (settled || signal.aborted || input.value) { finish(null); return; }
