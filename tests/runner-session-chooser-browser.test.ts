@@ -69,7 +69,10 @@ test('hosted inventory survives selection until disconnect and opens only the co
     for (const scenario of ['first-offline','missed-ice','online-only','wake','restore','wake-logout','retry','offline','offline-logout','logout','busy','mobile','desktop']) {
       const width = scenario === 'desktop' ? 1360 : 390;
       const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390});
-      await page.clock.install();
+      // Keep the five-second selection budget independent of Chromium round trips
+      // during filter and translation checks. Resume before testing network recovery.
+      await page.clock.install({time: 1_000_000});
+      await page.clock.pauseAt(1_060_000);
       await page.setContent('<body class="public-account-auth-enabled"><section id="host"></section><div id="list"></div></body>');
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.evaluate(() => {
@@ -135,6 +138,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
       assert.equal(await rows.count(), 2);
       assert.equal(await rows.nth(1).isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => (window as any).selected), {name: 'one', created: 1.5});
+      await page.clock.resume();
       await page.evaluate(() => (window as any).ready(new AbortController().signal));
       assert.deepEqual(await page.evaluate(() => (window as any).opened), []);
       await page.evaluate(() => (window as any).ready());
