@@ -2936,7 +2936,7 @@
   "forgeConfig.automaticForAccount": "Suivre automatiquement les nouvelles demandes de surveillance pour {account}",
   "forgeConfig.automaticWatch": "Suivre automatiquement les nouvelles demandes de surveillance",
   "forgeConfig.projectAccount": "Compte de forge pour {project}",
-  "forgeConfig.inherit": "Hériter du compte par défaut ({account})",
+  "forgeConfig.inherit": "Par défaut ({account})",
   "forgeConfig.unavailableSelection": "{account} (indisponible)",
   "forgeConfig.noAccounts": "Aucun compte configuré pour cet hôte.",
   "forgeConfig.noProjects": "Aucun projet avec une forge prise en charge.",

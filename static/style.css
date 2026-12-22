@@ -1760,27 +1760,39 @@ body.accounting #btn-new { display: none !important; }
 .public-runner-pairing button { margin: 0.5rem 0.5rem 0 0; }
 .public-runner-pin { overflow-wrap: anywhere; font-family: monospace; }
 
-/* Configuration / Forges: host grouping and one transient credential editor. */
-.forge-config { min-width: 0; overflow-wrap: anywhere; }
+/* Configuration / Forges: full-width sections with responsive account and project rows. */
+.forge-config { grid-column: 1 / -1; min-width: 0; padding: 12px 14px; overflow-wrap: anywhere; container-type: inline-size; }
 .forge-config-heading, .forge-config-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .forge-config-heading { justify-content: space-between; }
-.forge-config h4, .forge-config h5 { margin: 0; }
-.forge-host, .forge-project { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.forge-config h4 { margin: 0 0 6px; font-size: 15px; }
+.forge-config-heading h4, .forge-config h5 { margin: 0; }
+.forge-host, .forge-project { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
 .forge-host:first-child, .forge-project:first-child { border-top: 0; }
+.forge-host:last-child, .forge-project:last-child { padding-bottom: 0; }
 .forge-host > h5 { font-size: 15px; }
-.forge-credential { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.forge-credential { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; min-width: 0; }
+.forge-row-summary { min-width: 0; display: grid; gap: 3px; }
 .forge-credential h5, .forge-project h5 { font-size: 14px; }
+.forge-credential > .btn { justify-self: end; }
+.forge-credential-note, .forge-credential > .forge-credential-form { grid-column: 1 / -1; }
 .forge-config p { margin: 0; }
 .forge-config p:empty { display: none; }
-.forge-config .btn, .forge-config select, .forge-config input:not([type="checkbox"]) { min-height: 44px; max-width: 100%; box-sizing: border-box; }
-.forge-config-field { display: grid; gap: 6px; min-width: 0; width: 100%; }
+.forge-config .btn, .forge-config select, .forge-config input:not([type="checkbox"]) { min-height: 44px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.forge-config .btn { white-space: normal; }
+.forge-config select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); font: inherit; }
+.forge-config select:focus-visible, .forge-config .forge-policy input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.forge-config-field { display: grid; gap: 6px; min-width: 0; width: 100%; margin: 0; }
 .forge-config-field[hidden] { display: none; }
-.forge-config-field select { width: 100%; }
-.forge-config .forge-policy { display: flex; align-items: center; flex-direction: row-reverse; justify-content: flex-end; gap: 10px; min-height: 44px; }
-.forge-policy input { width: 20px; height: 20px; flex: none; }
+.forge-config .forge-default, .forge-project { grid-template-columns: minmax(0, 1fr) minmax(0, 22rem); align-items: center; }
+.forge-config .forge-policy { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; margin: 0; color: var(--fg); cursor: pointer; }
+.forge-policy span { min-width: 0; }
+.forge-config .forge-policy input[type="checkbox"] { width: 18px; height: 18px; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
 .forge-credential-form:not([hidden]) { display: grid; gap: 12px; justify-items: start; width: 100%; margin-top: 10px; }
 .forge-credential-guide { display: grid; gap: 8px; justify-items: start; }
 .forge-expiry-warning { color: var(--wait); font-weight: 600; }
+@container (max-width: 560px) {
+  .forge-credential, .forge-config .forge-default, .forge-project { grid-template-columns: minmax(0, 1fr); }
+}
 #session-request-fields { max-height: 45dvh; overflow: auto; }
 #session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 

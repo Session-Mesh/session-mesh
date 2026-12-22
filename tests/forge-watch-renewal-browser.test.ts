@@ -586,6 +586,75 @@ test('configuration manages multiple accounts, defaults, project selection and m
   } finally { await browser.close(); }
 });
 
+test('forge sections and watch policy controls remain compact in English and French', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const state = fixtureConfiguration([
+      {host: 'github.com', revision: 'a'.repeat(64)},
+      {host: 'github.com', account: 'work', revision: 'b'.repeat(64)},
+      {host: 'gitlab.com', account: 'research', revision: 'c'.repeat(64)},
+      {host: 'gitlab.com', account: 'personal', revision: 'd'.repeat(64)},
+    ]);
+    state.accounts[1]!.automaticWatch = true;
+    state.accounts[2]!.gitlab = {available: true, active: true, expiresAt: '2027-01-20', selfRotate: false, dueReminder: '7d'};
+    const data = {...state, defaults: [{host: 'github.com', account: 'work'}, {host: 'gitlab.com', account: 'research'}],
+      projects: [{id: 'p-42', title: 'Project 42', host: 'github.com', selection: {mode: 'inherit'}},
+        {id: 'p-43', title: 'Research and documentation', host: 'gitlab.com', selection: {mode: 'account', account: 'personal'}}]};
+    for (const locale of ['en-US', 'fr-FR']) {
+      for (const width of [1098, 390]) {
+        const mobile = width === 390;
+        const page = await browser.newPage({locale, viewport: {width, height: mobile ? 780 : 759},
+          isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block'});
+        try {
+          await servePage(page, route => route.fulfill({json: data}));
+          if (mobile) {
+            await openMobileActions(page);
+            await page.locator('[data-mobile-action="btn-config"]').click();
+            await page.locator(forges).click();
+          } else await openRenewal(page);
+          await page.locator('.forge-credential').last().waitFor();
+          await page.locator('.forge-project').last().waitFor();
+          const sections = await page.locator('.forge-config').evaluateAll(cards => cards.map(card => {
+            const rect = card.getBoundingClientRect();
+            return {left: rect.left, width: rect.width, top: rect.top, bottom: rect.bottom};
+          }));
+          assert.equal(sections.length, 2);
+          assert.equal(sections[0]!.left, sections[1]!.left, `${locale} ${width}: sections align`);
+          assert.equal(sections[0]!.width, sections[1]!.width, `${locale} ${width}: sections share the full width`);
+          assert.ok(sections[1]!.top >= sections[0]!.bottom, `${locale} ${width}: sections stack`);
+          const policies = page.locator('.forge-policy');
+          assert.equal(await policies.count(), 4);
+          for (const policy of await policies.all()) {
+            const measured = await policy.evaluate(label => {
+              const input = label.querySelector('input')!.getBoundingClientRect();
+              const span = label.querySelector('span')!;
+              const text = span.getBoundingClientRect();
+              const row = label.closest('.forge-credential')!.getBoundingClientRect();
+              return {checkboxWidth: input.width, gap: text.left - input.right, textWidth: text.width,
+                lines: text.height / parseFloat(getComputedStyle(span).lineHeight), inside: text.right <= row.right};
+            });
+            assert.equal(measured.checkboxWidth, 18);
+            assert.ok(measured.gap >= 0 && measured.gap <= 12, `${locale} ${width}: policy text next to checkbox`);
+            assert.ok(measured.textWidth >= 120 && measured.lines <= 4 && measured.inside, `${locale} ${width}: readable policy label`);
+          }
+          const fits = await page.locator('.forge-credential, .forge-project, .forge-default').evaluateAll(rows =>
+            rows.every(row => row.scrollWidth <= row.clientWidth));
+          assert.ok(fits, `${locale} ${width}: rows have no horizontal overflow`);
+          const select = page.locator('.forge-project select').first();
+          assert.equal(await select.inputValue(), 'inherit');
+          assert.ok((await select.boundingBox())!.height >= 44);
+          if (process.env.MESH_FORGE_SCREENSHOT_DIR) {
+            const dir = process.env.MESH_FORGE_SCREENSHOT_DIR;
+            await page.screenshot({path: path.join(dir, `forges-accounts-${locale}-${width}.png`)});
+            await page.locator('.forge-project').first().scrollIntoViewIfNeeded();
+            await page.screenshot({path: path.join(dir, `forges-projects-${locale}-${width}.png`)});
+          }
+        } finally { await page.close(); }
+      }
+    }
+  } finally { await browser.close(); }
+});
+
 test('a stale manual replacement refreshes GitLab rotation eligibility', {skip, timeout: 15_000}, async () => {
   const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
   try {
