@@ -22,13 +22,33 @@ function readsEnvironment(source: string): boolean {
   for (const [, alias, target] of source.matchAll(/\bmodule\s+([A-Z][\w']*)\s*=\s*(?:Stdlib\s*\.\s*)?([A-Z][\w']*)\b/g)) {
     if (modules.has(target!)) modules.add(alias!);
   }
-  for (const [, owner] of source.matchAll(/\b([A-Z][\w']*)\s*\.\s*(?:\(\s*)?(?:getenv(?:_opt)?|secure_getenv|environment|unsafe_environment)\b/g)) {
-    if (modules.has(owner!)) return true;
-  }
-  for (const match of source.matchAll(/\bopen!?\s+(?:Stdlib\s*\.\s*)?([A-Z][\w']*)\b/g)) {
-    const owner = match[1]!;
-    const rest = source.slice(match.index! + match[0].length);
-    if (modules.has(owner) && /(?<![.\w'])(?:getenv(?:_opt)?|secure_getenv|unsafe_environment|environment)\b/.test(rest)) return true;
+  // Track local opens through nested expressions. Ignore parentheses in
+  // strings, character literals and nested OCaml comments.
+  const opens: boolean[] = [];
+  let active = false;
+  let comments = 0;
+  let opening = false;
+  let previous = '';
+  let owner = '';
+  for (const [token] of source.matchAll(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\])'|\(\*|\*\)|[\w']+|\S/g)) {
+    if (token === '(*') { comments++; continue; }
+    if (comments) {
+      if (token === '*)') comments--;
+      continue;
+    }
+    if (token === '(') {
+      opens.push(active);
+      active ||= previous === '.' && modules.has(owner);
+    } else if (token === ')') {
+      active = opens.pop() ?? false;
+    } else if (modules.has(token) && opening) {
+      active = true;
+    } else if (/^(?:getenv(?:_opt)?|secure_getenv|unsafe_environment|environment)$/.test(token)) {
+      if (previous === '.' ? modules.has(owner) : active) return true;
+    }
+    opening = token === 'open' || (opening && ['!', 'Stdlib', '.'].includes(token));
+    owner = previous;
+    previous = token;
   }
   return false;
 }
@@ -41,6 +61,22 @@ test('the environment guard detects qualified, locally opened and aliased reader
     'module S = Sys in S.getenv_opt', 'UnixLabels.unsafe_environment ()',
   ]) assert.equal(readsEnvironment(source), true, source);
   assert.equal(readsEnvironment('let lookup = Context.getenv'), false);
+});
+
+test('a local open covers its entire expression', () => {
+  assert.equal(readsEnvironment('Sys.(let key = "HOME" in getenv_opt key)'), true);
+  assert.equal(readsEnvironment('module U = Unix\nU.(ignore (lazy ()); environment ())'), true);
+  assert.equal(readsEnvironment('Sys.(ignore ")"; getenv "HOME")'), true);
+  assert.equal(readsEnvironment('Sys.(ignore ()); getenv "HOME"'), false);
+  assert.equal(readsEnvironment('Sys.( (* ) (* ( *) *) getenv_opt "HOME")'), true);
+  assert.equal(readsEnvironment('let open! Stdlib.Sys in getenv_opt "HOME"'), true);
+  assert.equal(readsEnvironment('let open Sys in Context . (* injected *) getenv'), false);
+});
+
+test('an injected lookup stays qualified across whitespace', () => {
+  assert.equal(readsEnvironment('open Sys\nlet lookup = Context . getenv'), false);
+  assert.equal(readsEnvironment('Sys.(let lookup = Context . getenv in lookup)'), false);
+  assert.equal(readsEnvironment('let open Sys in let lookup = Context . getenv in getenv "HOME"'), true);
 });
 
 test('only the environment registry reads the process environment', () => {
