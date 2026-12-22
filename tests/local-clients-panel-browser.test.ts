@@ -346,6 +346,12 @@ async function writeRights(lab: Lab, page: Page, size: {width: number; height: n
   const secondStep = secondClient.locator('.local-confirm');
   await secondStep.waitFor({state: 'visible'});
   assert.equal(await secondStep.locator('.local-confirm-title').textContent(), "Allow resizing this session's terminal?");
+  const resizing = await secondStep.locator('.local-confirm-text').textContent() ?? '';
+  assert.match(resizing, sessionText);
+  assert.ok(resizing.includes(`if you confirm, ${label} can change this session's terminal size.`), resizing);
+  assert.equal(await secondResize.isChecked(), false);
+  assert.equal(await secondClient.getByRole('button', {name: 'Save'}).isDisabled(), true);
+  assert.equal(posts.length, 1, 'no resize grant before confirmation');
   await secondStep.getByRole('button', {name: 'Confirm'}).click();
   await secondClient.getByRole('button', {name: 'Save'}).click();
   await waitFor('the concurrent resize grant', 15_000, () => posts.length === 2);
