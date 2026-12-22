@@ -3666,10 +3666,11 @@ class Pane {
     }
     // A held Enter can span the first identification of its own pane.
     // Navigation and subsequent incarnation changes must still cancel it.
-    const identifying = opts.refreshBinding && previousConnection?.name === name &&
+    const identifying = "refreshBinding" in opts && opts.refreshBinding === true &&
+      previousConnection && previousConnection.name === name &&
       previousConnection.created == null && Number.isFinite(session?.created) && session.created > 0 &&
       rowAuthoritative(session) && linePending?.hold && !lineDictationOrigin;
-    this.detach({identifying});
+    this.detach({identifying: !!identifying});
     this.inputLease = this.inputLeaseFor(name);
     this.renderRetainedInput();
     // xterm's reset temporarily clears the viewport row height.  If a pending
@@ -10267,7 +10268,8 @@ function restorePhoneLine() {
     // focus. Surface its stranded draft using the existing recovery UI.
     // Never infer that a missing row during a partial listing is obsolete.
     if (listingObserved()) {
-      const metadata = MeshPaneActions.transport.parseTransportSessionListing(lastListing.transport_session_listing);
+      const metadata = MeshPaneActions.transport.parseTransportSessionListing(
+        "transport_session_listing" in data ? data.transport_session_listing : undefined);
       if (metadata === null) return;
       for (const [draftKey, draft] of phoneDrafts) {
         const [name, created] = JSON.parse(draftKey);
