@@ -2963,6 +2963,33 @@ let replace_gitlab_account () =
       Alcotest.(check string) "the old credential is preserved" "fixture-gitlab-old"
         (ok (Runtime.token ~tokens_dir:h.tokens ~account:None "gitlab.com")))
 
+let expiry_sync_retry () =
+  let module Expiry = Forge_watch_expiry in
+  with_runtime ~credential:false (fun h ->
+      let path = Filename.concat h.tokens "receipts.json" in
+      let failing = ref true and calls = ref 0 in
+      let sync_dir fd =
+        incr calls;
+        Alcotest.(check int) "receipt parent" (Unix.stat h.tokens).st_ino (Unix.fstat fd).st_ino;
+        if !failing then raise (Unix.Unix_error (Unix.EIO, "fixture", ""))
+        else Unix.fsync fd
+      in
+      let store = Expiry.make_with_sync_dir ~path ~sync_dir in
+      let account = { Expiry.host = "gitlab.com"; alias = None } and expiry_date = "2027-01-20" in
+      let check_retry mark =
+        failing := true;
+        let before = !calls in
+        Alcotest.(check bool) "failed sync is reported" true (mark () = Error `Unavailable);
+        let inode = (Unix.stat path).st_ino in
+        Alcotest.(check bool) "unchanged receipt still needs sync" true (mark () = Error `Unavailable);
+        failing := false;
+        ok (mark ());
+        Alcotest.(check int) "retry syncs unchanged receipt" (before + 3) !calls;
+        Alcotest.(check int) "unchanged retry avoids replacement" inode (Unix.stat path).st_ino
+      in
+      check_retry (fun () -> Expiry.mark_recipient store ~account ~expiry_date Seven_days (String.make 64 'a'));
+      check_retry (fun () -> Expiry.mark_sent store ~account ~expiry_date Seven_days))
+
 let expiry_reminder_delivery () =
   let provider = ref {|{"id":71,"user_id":42,"active":true,"scopes":["read_api","fixture-gitlab-reminder"],"expires_at":"2027-01-20"}|} in
   let metadata_reads = ref 0 in
@@ -3056,6 +3083,7 @@ let () =
           Alcotest.test_case "corrupt policy fails closed" `Quick corrupt_policy;
           Alcotest.test_case "orphaned watch account cannot be rebound" `Quick orphaned_grant;
           Alcotest.test_case "GitLab manual replacement preserves principal" `Quick replace_gitlab_account;
+          Alcotest.test_case "expiry receipt retries directory sync" `Quick expiry_sync_retry;
           Alcotest.test_case "GitLab expiry reminder pushes once" `Quick expiry_reminder_delivery;
           Alcotest.test_case "GitLab reserves data before rotating and checks marker cleanup"
             `Quick gitlab_reservation_and_cleanup;

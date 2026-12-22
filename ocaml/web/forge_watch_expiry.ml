@@ -5,7 +5,7 @@ type threshold = Seven_days | One_day | Six_hours | One_hour
 type warning = { expiry_date : string; threshold : threshold; due_at : float }
 type account = { host : string; alias : string option }
 
-type t = { path : string; lock : Eio.Mutex.t }
+type t = { path : string; lock : Eio.Mutex.t; sync_dir : Unix.file_descr -> unit }
 type receipt = { host : string; alias : string option; date : string;
                  sent : string list; recipients : (string * string list) list }
 
@@ -102,7 +102,8 @@ let read t =
   with Unix.Unix_error (Unix.ENOENT, _, _) -> Some []
      | Unix.Unix_error _ | Sys_error _ -> None
 
-let make ~path = { path; lock = Eio.Mutex.create () }
+let make_with_sync_dir ~path ~sync_dir = { path; lock = Eio.Mutex.create (); sync_dir }
+let make ~path = make_with_sync_dir ~path ~sync_dir:Unix.fsync
 
 let due ~now ~expiry_date =
   Option.bind (expiry_start expiry_date) (fun expiry ->
@@ -137,6 +138,13 @@ let recipients t ~account ~expiry_date threshold =
           | Some row -> Option.value ~default:[] (List.assoc_opt (threshold_name threshold) row.recipients))
         (read t))
 
+let sync_parent t =
+  try
+    let fd = Unix.openfile (Filename.dirname t.path) [Unix.O_RDONLY; Unix.O_CLOEXEC] 0 in
+    Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> t.sync_dir fd);
+    Ok ()
+  with Unix.Unix_error _ -> Error `Unavailable
+
 let update t ~(account : account) ~expiry_date change =
   if not (valid_account account) || Option.is_none (expiry_start expiry_date) then Error `Unavailable
   else
@@ -149,7 +157,8 @@ let update t ~(account : account) ~expiry_date change =
                 ~default:{ host = account.host; alias = account.alias; date = expiry_date; sent = []; recipients = [] }
                 (List.find_opt matches rows) in
             let row = change prior in
-            if row = prior then Ok ()
+            (* A previous rename may be visible even when its directory sync failed. *)
+            if row = prior then sync_parent t
             else
               (* The current cycle supersedes older expiry dates for this account. *)
               let next = row :: List.filter (fun old -> old.host <> account.host || old.alias <> account.alias) rows in
@@ -163,7 +172,7 @@ let update t ~(account : account) ~expiry_date change =
               in
               let document = `Assoc [ ("schema", `Int 2); ("sent", `List (List.map json_row next)) ] in
               match Launch_settings.atomic_write t.path (Yojson.Safe.to_string document) 0o600 with
-              | Ok () -> Ok ()
+              | Ok () -> sync_parent t
               | Error _ -> Error `Unavailable)
 
 let mark_recipient t ~account ~expiry_date threshold key =
