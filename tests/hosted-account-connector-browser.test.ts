@@ -65,7 +65,7 @@ test('hosted account connector reaches the Account panel on desktop and phone', 
       assert.notEqual(await page.locator('#transport-status').getAttribute('data-state'), 'connected',
         'session restoration must not claim a connected terminal');
       await card.getByRole('button', {name: 'Connect runner runner-1'}).click();
-      await card.getByText('Browser pairing is unavailable. This runner needs an independently provisioned browser certificate.').waitFor();
+      await card.getByText('Connection cancelled or pairing unavailable. Check the selected runner and its pairing.').waitFor();
       assert.equal(selections, 0, 'missing browser pairing refuses before selection');
       if (width === 1360) {
         await Promise.all([page.waitForNavigation(), page.evaluate(() =>
