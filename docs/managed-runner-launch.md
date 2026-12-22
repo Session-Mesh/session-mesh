@@ -238,11 +238,14 @@ headless runs still handle one connection.
 
 ## Reconnecting from a phone
 
-Use the same account, site and browser profile. Reload the page after the
-previous connection ends, select the runner and confirm the saved pairing.
-If the browser saved an approval before it could remember the runner key,
-scan a fresh invitation once to confirm that key. Keep the existing browser
-storage intact.
+Use the same account, site and browser profile. If a connection attempt ends,
+choose **Reload to reconnect**. A reload in the same tab can restore the exact
+terminal after sign-in. In a new tab, sign in, select your runner and confirm
+the saved pairing. Open **Sessions** to choose a terminal.
+
+A connection failure alone does not require another invitation. If the approval
+has expired, use **Renew approval** when available. If the browser no longer has
+the runner key or its certificate has expired, use a fresh invitation.
 
 A runner accepts one browser certificate at a time for each registration.
 If another browser already has approval, the runner dismisses the new

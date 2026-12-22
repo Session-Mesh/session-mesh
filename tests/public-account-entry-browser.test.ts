@@ -343,6 +343,7 @@ test('hosted account shows an explicit reload after a failed one-shot connection
     const card = html.match(/<section class="account-card account-remote"[^>]*>[\s\S]*?<\/section>/)?.[0];
     assert.ok(card);
     const css = await readFile(new URL('../static/style.css', import.meta.url), 'utf8');
+    const en = JSON.parse(await readFile(new URL('../static/i18n/en.json', import.meta.url), 'utf8'));
     const fr = JSON.parse(await readFile(new URL('../static/i18n/fr.json', import.meta.url), 'utf8'));
     const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
     const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
@@ -353,21 +354,19 @@ test('hosted account shows an explicit reload after a failed one-shot connection
       for (const width of [1360, 390, 320, 393]) {
         const context = await browser.newContext({locale: 'en-US', viewport: {width, height: 844},
           isMobile: width < 600, hasTouch: width < 600});
-        await context.addInitScript(config => {
+        const messages = width === 320 || width === 393 ? fr : en;
+        await context.addInitScript(({config, messages}) => {
           (window as any).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
           (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
             resolve: async () => { throw new Error('one-shot attempt failed'); }};
           (window as any).MeshUI = {selectRunnerSession: async () => null};
-          (window as any).MeshI18n = {t: (key: string) => ({
-            'account.remoteRetryRequired': 'This connection attempt ended. Reload the page before trying a new invitation.',
-            'account.remoteRetryPage': 'Reload to reconnect',
-          })[key] ?? key};
+          (window as any).MeshI18n = {t: (key: string) => messages[key] ?? key};
           window.addEventListener('mesh-login-ready', event => { (window as any).MESH_TEST_LOGIN_DETAIL =
             (event as CustomEvent).detail; });
           window.addEventListener('mesh-runner-reload-required', () => {
             (window as any).MESH_TEST_RELOAD_REQUIRED = ((window as any).MESH_TEST_RELOAD_REQUIRED ?? 0) + 1;
           });
-        }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
+        }, {messages, config: {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri}});
         const page = await context.newPage();
         let selectionPosts = 0;
         await page.route('https://app.example.test/**', async route => {
@@ -403,21 +402,20 @@ test('hosted account shows an explicit reload after a failed one-shot connection
           {registrationId: 'reg', runnerId: 'runner'}, new AbortController().signal));
         assert.equal(outcome, 'unavailable');
         assert.equal(selectionPosts, 0);
-        await page.getByText('This connection attempt ended.').waitFor({state: 'visible'});
+        const notice = page.locator('.account-remote-recovery');
+        await notice.waitFor();
         assert.equal(await page.evaluate(() => (window as any).MESH_TEST_RELOAD_REQUIRED), 1);
-        const reload = page.getByRole('button', {name: 'Reload to reconnect'});
+        assert.equal(await notice.getByRole('status').textContent(), messages['account.remoteRetryHelp']);
+        assert.notEqual(messages['account.remoteRetryHelp'], messages['account.remoteRetryRequired']);
+        const reload = notice.getByRole('button', {name: messages['account.remoteRetryPage'], exact: true});
         await reload.waitFor();
         if (width === 320 || width === 393) {
-          await page.locator('.account-remote-recovery').evaluate((notice, translations) => {
-            notice.querySelector('p')!.textContent = translations[0];
-            notice.querySelector('button')!.textContent = translations[1];
-          }, [fr['account.remoteRetryRequired'], fr['account.remoteRetryPage']]);
           const fits = await page.locator('.account-remote').evaluate(card =>
             card.scrollWidth <= card.clientWidth && [...card.querySelectorAll('.account-remote-recovery *')]
               .every(child => child.getBoundingClientRect().right <= card.getBoundingClientRect().right));
           assert.ok(fits, 'French recovery controls fit at ' + width + 'px');
         }
-        await page.locator('.account-remote-recovery button').click();
+        await reload.click();
         await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)
           ?.dataset.i18n === 'account.authSignedOut');
         assert.equal(await page.locator('.account-remote-recovery').count(), 0);
