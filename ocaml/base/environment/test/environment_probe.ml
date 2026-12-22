@@ -7,7 +7,8 @@ open Longident
 (* Inspect syntax only. The compiler delimits expressions, including local opens,
    and excludes comments, literals and binding names from identifier uses. *)
 let reads_environment tree =
-  let modules = ref [ "Sys"; "Unix"; "UnixLabels" ] and opened = ref false in
+  let builtin_modules = [ "Sys"; "Unix"; "UnixLabels" ] in
+  let modules = ref builtin_modules and opened = ref false in
   let scoped visit =
     let saved = !modules, !opened in
     visit ();
@@ -15,7 +16,8 @@ let reads_environment tree =
     opened := snd saved
   in
   let known = function
-    | Lident name | Ldot (Lident "Stdlib", name) -> List.mem name !modules
+    | Lident name -> List.mem name !modules
+    | Ldot (Lident "Stdlib", name) -> List.mem name builtin_modules
     | _ -> false
   in
   let rec direct m =
