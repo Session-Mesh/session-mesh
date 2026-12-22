@@ -88,7 +88,7 @@
 (library
  (name mesh_pty_agent_stop)
  (modules mesh_pty_agent_stop)
- (libraries mesh_platform))
+ (libraries mesh_environment mesh_platform))
 
 (library
  (name mesh_ptyhost)
