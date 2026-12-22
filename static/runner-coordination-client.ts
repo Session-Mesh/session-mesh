@@ -19,6 +19,17 @@ const ACCEPT_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const SHA256_PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 
+export class InvitationHttpError extends Error {
+  readonly diagnostic: 'invite_gateway_unavailable' | 'invite_access_refused' | 'invite_http_error';
+  constructor(response: Response) {
+    super('invitation_http_failure');
+    const status = response.status;
+    this.diagnostic = [502, 503, 504].includes(status) && !response.headers.has('retry-after')
+      ? 'invite_gateway_unavailable'
+      : status === 401 || status === 403 ? 'invite_access_refused' : 'invite_http_error';
+  }
+}
+
 export class CoordinationError extends Error {
   readonly operation: string;
   readonly outcomeUnknown: boolean;
@@ -123,7 +134,7 @@ export function createRunnerCoordination(baseUrl: string | URL, bearer: string, 
     }
     if (response.status !== 200) {
       try { await response.body?.cancel(); } catch { /* Discard an untrusted error body. */ }
-      throw new CoordinationError(operation, true);
+      throw new CoordinationError(operation, true, operation === 'invite' ? new InvitationHttpError(response) : undefined);
     }
     try {
       return parse(await readJson(response));

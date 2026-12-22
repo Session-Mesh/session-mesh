@@ -115,7 +115,10 @@ issuance response stops the run and requires operator reconciliation. Pairing,
 session visibility and interactive consent remain separate.
 
 While waiting for a browser, a foreground machine runner retries the pending
-invitation lookup after temporary transport failures. The delay doubles from
+invitation lookup after temporary transport failures or HTTP 502, 503 or 504
+without Retry-After. On an HTTP error, a Retry-After header stops the run, as do
+other HTTP errors. The runner reports only a fixed diagnostic category for
+HTTP failures and discards the response body. The delay doubles from
 one second up to 30 seconds. Stopping the runner cancels the wait. The lookup
 keeps its original credential even across the renewal boundary. A server
 refusal, including an expired credential, or an invalid reply ends the run.

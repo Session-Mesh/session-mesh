@@ -3,7 +3,7 @@
 
 import {UnapprovedPrompt} from './managed-v1-consent.ts';
 import {isUnfinishedChoice} from './managed-v1-selection.ts';
-import {CoordinationError, type RunnerCoordination} from '../../static/runner-coordination-client.ts';
+import {CoordinationError, InvitationHttpError, type RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -121,6 +121,7 @@ export const waitForNetwork: Pause = (ms, signal) => delay(ms, undefined, {signa
 function temporaryPollFailure(error: unknown) {
   if (!(error instanceof CoordinationError) || error.operation !== 'invite') return false;
   const cause = error.cause;
+  if (cause instanceof InvitationHttpError) return cause.diagnostic === 'invite_gateway_unavailable';
   if (cause instanceof DOMException && cause.name === 'TimeoutError') return true;
   if (!(cause instanceof TypeError) || !(cause.cause instanceof Error)) return false;
   const code = (cause.cause as NodeJS.ErrnoException).code;
