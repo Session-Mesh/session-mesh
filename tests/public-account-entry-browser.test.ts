@@ -931,12 +931,11 @@ test('a visible tab resumes the exact second terminal once when back online with
   ].map(row => ({...row, agent: {type: 'cli', session_id: String(row.created)}}));
   await save('sessions-snapshot.json', {live});
   await save('pinned-sessions.json', ['42', '41'].map(id => ({agent: 'cli', id})));
-  await save('projects.json', {machine_id: 'here', projects: [
+  const catalog = (title: string) => save('projects.json', {machine_id: 'here', projects: [
     {title: 'Tools', folders: ['/tools']},
-    {title: 'Build', participations: [{id: 'p', recorded_relation: 'active',
+    {title, participations: [{id: 'p', recorded_relation: 'active',
       target: {kind: 'mesh', machine_id: 'here', ...sessions[1]}}]},
   ]});
-  const display = await ownerWorkspace(dir, sessions);
   const {build} = await import('esbuild');
   const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
   const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts', contents: source + `
@@ -952,6 +951,8 @@ test('a visible tab resumes the exact second terminal once when back online with
   try {
     for (const width of [390, 1360]) {
       const page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390, hasTouch: width === 390});
+      await catalog('Build');
+      await page.exposeFunction('readWorkspace', () => ownerWorkspace(dir, sessions));
       await page.clock.install();
       await page.route('**/*', route => route.fulfill({contentType:'text/html', body:`
         <meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
@@ -963,7 +964,7 @@ test('a visible tab resumes the exact second terminal once when back online with
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
       });
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await page.evaluate(async ({sessions, display}) => {
+      await page.evaluate(async sessions => {
         const w = window as any, api = w.Handoff;
         const trace = w.trace = {selections: 0, selected: [] as string[], opened: [] as string[],
           inputs: [] as string[], acks: [] as number[], retained: [] as boolean[], replacements: 0, iceEvents: 0};
@@ -1010,13 +1011,14 @@ test('a visible tab resumes the exact second terminal once when back online with
               offerSha256: await hash(desc), answerSha256: await hash(answer)});
             channel.send(await sign('pairing_attestation_v1', proof));
           };
-          channel.onmessage = event => {
+          channel.onmessage = async event => {
             const row = JSON.parse(event.data);
             if (!ready) {
               api.parsePairingReadyFrame(event.data, api.decodeBase64url32(answer.pairing_v1.attempt_nonce));
               ready = true;
               // A new inventory can arrive in a different order. The other
               // incarnation still comes first, and pin order follows rank.
+              const display = await w.readWorkspace();
               const order = turn === 1 ? [0, 1, 2] : [0, 2, 1];
               channel.send(JSON.stringify({v: 3, t: 'workspace',
                 sessions: order.map(i => sessions[i]), display: order.map(i => display[i])}));
@@ -1091,12 +1093,12 @@ test('a visible tab resumes the exact second terminal once when back online with
           window.addEventListener('online', () => { w.online = true; }, {once: true});
         };
         api.login();
-      }, {sessions, display});
+      }, sessions);
       await page.locator('button[data-runner-select]').click();
       await page.getByText('account.runnerQrContinue', {exact: true}).click();
       const menu = page.locator('.account-runner-session-menu[data-workspace="true"]');
       const labels = menu.locator('li button .name');
-      const checkWorkspace = async () => {
+      const checkWorkspace = async (project: string) => {
         const rows = menu.locator('li.group:visible, li button:visible .name');
         assert.deepEqual(await rows.allTextContents(), ['★ pins.groupLabel (2)', 'Monitor', 'Review', 'Archive (1)', 'Other']);
         const current = menu.locator('button[aria-current="true"]');
@@ -1109,25 +1111,26 @@ test('a visible tab resumes the exact second terminal once when back online with
         const view = (detail: string) => menu.evaluate((el, detail) =>
           el.dispatchEvent(new CustomEvent('mesh-workspace-view', {detail})), detail);
         await view('projects');
-        assert.deepEqual(await rows.allTextContents(), ['Tools (2)', 'Monitor', 'Other', 'Build (1)', 'Review']);
+        assert.deepEqual(await rows.allTextContents(), ['Tools (2)', 'Monitor', 'Other', project + ' (1)', 'Review']);
         await view('sessions');
         assert.deepEqual(await labels.allTextContents(), ['Monitor', 'Review', 'Other']);
         assert.equal(await current.locator('.name').textContent(), 'Review');
       };
       await labels.nth(1).click();
       await page.waitForFunction(() => (window as any).trace.opened.length === 1);
-      await checkWorkspace();
+      await checkWorkspace('Build');
       await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 65)));
       await page.waitForFunction(() => (window as any).trace.acks.length === 1);
       await page.context().setOffline(true);
       assert.equal(await page.evaluate(() => navigator.onLine || document.hidden), false);
       await page.evaluate(() => (window as any).disconnect());
       assert.equal(await page.evaluate(() => (window as any).trace.selections), 1);
+      await catalog('Release');
       await page.context().setOffline(false);
       await page.waitForFunction(() => (window as any).online);
       await page.clock.fastForward(8001);
       await page.waitForFunction(() => (window as any).trace.opened.length === 2, null, {timeout: 10000});
-      await checkWorkspace();
+      await checkWorkspace('Release');
       await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 66)));
       await page.waitForFunction(() => (window as any).trace.acks.length === 2);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
