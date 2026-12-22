@@ -2594,6 +2594,34 @@ let project_response ?(revision = String.make 64 'b') op fields =
 
 let fixture_project_title = String.concat "" (List.init 120 (fun _ -> "漢"))
 
+let publication_failures () =
+  let module Credentials = Forge_watch_credentials in
+  with_runtime ~credential:false (fun h ->
+      let fail () = raise (Unix.Unix_error (Unix.EIO, "fixture", "")) in
+      let read = Runtime.token ~tokens_dir:h.tokens in
+      let credentials = Credentials.make ~unlink_stage:(fun _ -> fail ())
+          ~tokens_dir:h.tokens ~read ~now:h.backend.now ~identity:h.backend.identity
+          (fun _ ~token:_ -> Ok (200, {|{"id":1}|})) in
+      let host = "github.com" in
+      Alcotest.(check bool) "failed cleanup after publication is reported" true
+        (credentials.add ~host ~account:None ~token:"ghp_fixture" = Error Credentials.Durability_unknown);
+      Alcotest.(check int) "published target still has its staging link" 2
+        (Unix.stat (Filename.concat h.tokens host)).st_nlink;
+      let path = Filename.concat h.tokens "settings.json" in
+      let sync_dir fd =
+        Alcotest.(check bool) "settings are visible before directory sync" true (Sys.file_exists path);
+        Alcotest.(check int) "sync parent" (Unix.stat h.tokens).st_ino (Unix.fstat fd).st_ino;
+        fail ()
+      in
+      let settings = Forge_watch_settings.make_with_sync_dir ~path ~sync_dir in
+      let published = ref None in
+      let on_saved value = published := Some value in
+      Alcotest.(check bool) "failed directory sync is reported" true
+        (Forge_watch_settings.set_policy ~on_saved settings ~account:{host; alias = None}
+           ~automatic:true = Error `Durability_unknown);
+      Alcotest.(check (option bool)) "listing reflects the visible policy" (Some true) !published;
+      Alcotest.(check bool) "readback agrees" true (Forge_watch_settings.any_automatic settings))
+
 let owner_configuration_settings () =
   with_runtime ~credential:false (fun h ->
       let work = Filename.concat h.tokens "@work" in
@@ -2924,6 +2952,7 @@ let () =
           Alcotest.test_case "GitLab rotation and recovery" `Quick renew_gitlab;
           Alcotest.test_case "GitLab rejects shared tokens across the default and named accounts"
             `Quick gitlab_tokens_are_independently_renewable;
+          Alcotest.test_case "publication failures" `Quick publication_failures;
           Alcotest.test_case "host defaults, account policy and project account" `Quick
             owner_configuration_settings;
           Alcotest.test_case "configured accounts are used and pinned to omitted requests" `Quick
