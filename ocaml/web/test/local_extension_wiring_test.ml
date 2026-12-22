@@ -41,7 +41,7 @@ let interrupted_input_does_not_send_cleanup () =
     | Ok writer -> writer
     | Error _ -> Alcotest.fail "writer attachment"
   in
-  (match writer.input ~check:(fun () -> true) "payload" with
+  (match writer.input ~deadline:infinity ~check:(fun () -> true) "payload" with
   | `Closed -> ()
   | _ -> Alcotest.fail "interrupted input did not close");
   Alcotest.(check (list char)) "only attach and the failed input were sent"
@@ -126,7 +126,7 @@ let cancelled_input_then_reattach ~cancel_during_write () =
     Eio.Cancel.sub (fun context ->
         Eio.Promise.resolve set_cancel_context context;
         try
-          ignore (writer.input ~check:(fun () -> true) "first");
+          ignore (writer.input ~deadline:infinity ~check:(fun () -> true) "first");
           false
         with Eio.Cancel.Cancelled _ -> true)
   in
@@ -134,12 +134,12 @@ let cancelled_input_then_reattach ~cancel_during_write () =
   Alcotest.(check (list char)) "cleanup follows the complete input frame"
     [ 'C'; 'I'; 'H' ] (List.rev !sent);
   Alcotest.(check int) "cancelled attachment closed" 1 !closes;
-  (match writer.input ~check:(fun () -> true) "second" with
+  (match writer.input ~deadline:infinity ~check:(fun () -> true) "second" with
   | `Closed -> ()
   | _ -> Alcotest.fail "a cancelled attachment was reused");
   writer.close ();
   let fresh = attach () in
-  (match fresh.input ~check:(fun () -> true) "second" with
+  (match fresh.input ~deadline:infinity ~check:(fun () -> true) "second" with
   | `Refused "input_pending" -> ()
   | _ -> Alcotest.fail "a late ACK answered a different input");
   Alcotest.(check (list char)) "second input waits for its own attachment"
@@ -201,16 +201,86 @@ let timed_out_frame_closes_connection blocked () =
     | Ok writer -> writer
     | Error _ -> Alcotest.fail "writer attachment"
   in
-  (match blocked, writer.input ~check:(fun () -> true) "blocked" with
+  (match blocked, writer.input ~deadline:infinity ~check:(fun () -> true) "blocked" with
   | 'I', `Closed | 'H', `Detached `Done -> ()
   | _ -> Alcotest.fail "the outcome must reflect the input ACK");
-  (match writer.resize ~check:(fun () -> true) ~rows:24 ~cols:80 with
+  (match writer.resize ~deadline:infinity ~check:(fun () -> true) ~rows:24 ~cols:80 with
   | `Closed -> ()
   | _ -> Alcotest.fail "resize used a retired attachment");
   Alcotest.(check (list char)) "no frame follows a partial frame"
     (if blocked = 'I' then [ 'C'; 'I' ] else [ 'C'; 'I'; 'H' ]) (List.rev !sent);
   Alcotest.(check bool) "the timed-out byte stream was closed" true !did_close;
   writer.close ()
+
+let host_answer_budget_includes_frame_ack_and_cleanup () =
+  let run ~send_ack () =
+    let sent = ref [] in
+    let closed = ref false in
+    let clock = ref None in
+    let incoming = Eio.Stream.create 4 in
+    let block_cleanup, _never_release = Eio.Promise.create () in
+    let pty : (module Term_session.PTY) =
+      (module struct
+        type conn = { mutable attached : bool }
+
+        let connect ~sw:_ = Ok { attached = false }
+
+        let send _ (frame : Mesh_wire.frame) =
+          sent := frame.kind :: !sent;
+          (match frame.kind with
+          | 'I' ->
+              let clock = Option.get !clock in
+              Eio.Time.sleep clock 0.06;
+              if send_ack then
+                Eio.Stream.add incoming
+                  { Mesh_wire.kind = 'C'; payload = {|{"seq":1,"input_ack":true}|} }
+          | 'H' -> Eio.Promise.await block_cleanup
+          | _ -> ());
+          Ok ()
+
+        let recv conn =
+          if not conn.attached then (
+            conn.attached <- true;
+            Ok
+              {
+                Mesh_wire.kind = 'C';
+                payload =
+                  {|{"ok":true,"input_ack_v2":{"slot":0,"generation":1},"pty_capabilities":["acknowledged_input_v2"]}|};
+              })
+          else Ok (Eio.Stream.take incoming)
+
+        let close _ = closed := true
+      end)
+    in
+    Eio_main.run @@ fun env ->
+    clock := Some (Eio.Stdenv.clock env);
+    Eio.Switch.run @@ fun sw ->
+    let now = Eio.Stdenv.clock env in
+    let session = Lx_protocol.{ name = "alpha"; created = 1. } in
+    let writer =
+      match Local_extension_wiring.write pty ~clock:now ~sw session with
+      | Ok writer -> writer
+      | Error _ -> Alcotest.fail "writer attachment"
+    in
+    let started = Eio.Time.now now in
+    let answer =
+      writer.input ~deadline:(started +. 0.1) ~check:(fun () -> true) "payload"
+    in
+    let elapsed = Eio.Time.now now -. started in
+    Alcotest.(check bool) "one shared host-answer window" true (elapsed < 0.5);
+    Alcotest.(check bool) "the expired attachment closed" true !closed;
+    Alcotest.(check (list char)) "cleanup cannot exceed the remaining window"
+      (if send_ack then [ 'C'; 'I'; 'H' ] else [ 'C'; 'I' ]) (List.rev !sent);
+    Alcotest.(check string) "ACK result is retained when cleanup times out"
+      (if send_ack then "detached_done" else "timeout")
+      (match answer with
+      | `Detached `Done -> "detached_done"
+      | `Timeout -> "timeout"
+      | _ -> "other");
+    writer.close ()
+  in
+  run ~send_ack:false ();
+  run ~send_ack:true ()
 
 let () =
   Alcotest.run "local_extension_wiring"
@@ -223,4 +293,6 @@ let () =
           Alcotest.test_case "close after a timed-out input write" `Quick
             (timed_out_frame_closes_connection 'I');
           Alcotest.test_case "preserve ACK and close after timed-out cleanup" `Quick
-            (timed_out_frame_closes_connection 'H') ] ) ]
+            (timed_out_frame_closes_connection 'H');
+          Alcotest.test_case "share the host-answer deadline" `Quick
+            host_answer_budget_includes_frame_ack_and_cleanup ] ) ]
