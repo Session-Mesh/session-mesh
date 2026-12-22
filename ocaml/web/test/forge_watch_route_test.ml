@@ -3006,7 +3006,16 @@ let expiry_reminder_delivery () =
       let identity = { h.backend.identity with blocking = (fun f -> Eio_unix.run_in_systhread f) } in
       let credentials = Forge_watch_credentials.make ~tokens_dir:h.tokens
           ~read:(Runtime.token ~tokens_dir:h.tokens) ~now:h.backend.now ~identity renew in
-      let backend = { h.backend with now = (fun () -> 1_799_798_400.); credentials } in
+      let syncs = ref 0 in
+      let sync_dir fd =
+        incr syncs;
+        (* The recipient is durable. Publishing the threshold fails twice. *)
+        if !syncs = 2 || !syncs = 3 then raise (Unix.Unix_error (Unix.EIO, "fixture", ""))
+        else Unix.fsync fd
+      in
+      let expiry = Forge_watch_expiry.make_with_sync_dir
+          ~path:(Filename.concat h.tokens "reminder-receipts.json") ~sync_dir in
+      let backend = { h.backend with now = (fun () -> 1_799_798_400.); credentials; expiry } in
       let item = List.hd (credentials.list ()) in
       let metadata = Option.get (credentials.inspect_gitlab ~account:item.account ~revision:item.revision) in
       Alcotest.(check (list string)) "untrusted scope names are never returned" ["read_api"] metadata.scopes;
@@ -3023,7 +3032,13 @@ let expiry_reminder_delivery () =
       Runtime.expiry_once ~can_notify:(fun () -> false) backend send;
       Alcotest.(check int) "without a push recipient no metadata request is made" before !metadata_reads;
       Runtime.expiry_once backend send;
+      Alcotest.(check int) "recipient and threshold published" 2 !syncs;
       Runtime.expiry_once backend send;
+      Alcotest.(check int) "next scan retries directory sync" 3 !syncs;
+      Runtime.expiry_once ~can_notify:(fun () -> false) backend send;
+      Alcotest.(check int) "pending sync completes without another recipient" 4 !syncs;
+      Runtime.expiry_once backend send;
+      Alcotest.(check int) "durable receipt needs no more retries" 4 !syncs;
       Alcotest.(check int) "one reminder per account/expiry/threshold" 1 (List.length !delivered);
       Alcotest.(check string) "first due threshold is seven days" "7d"
         (List.hd !delivered |> U.member "threshold" |> U.to_string);

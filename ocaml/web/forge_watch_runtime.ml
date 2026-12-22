@@ -931,6 +931,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       poll_once )
 
 let expiry_once ?(can_notify = fun () -> true) (backend : Forge_watch_route.backend) notify =
+  Forge_watch_expiry.retry_pending_sync backend.expiry;
   if can_notify () then List.iter
     (fun (item : Forge_watch_credentials.selection) ->
       if item.host = Forge_watch_credentials.Gitlab && can_notify () then
