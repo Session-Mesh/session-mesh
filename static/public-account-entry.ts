@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {waitForNetwork} from './runner-connectivity.ts';
 import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
 import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from './public-account-bearer.ts';
@@ -10,6 +9,7 @@ import {createPublicAccountSelection} from './public-account-selection.ts';
 import {createPublicPairedRunnerSelection} from './public-account-paired-selection.ts';
 import type {PublicPairedRunnerBridge} from './public-account-paired-selection.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
+import {waitForNetwork} from './runner-connectivity.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
 import type {MeshTransport} from './transport-contract.ts';
 import {makeResumeHint, saveResumeHint, takeResumeHint, resumeRegistration, sameResumeApproval, resumeTerminal} from './runner-resume.ts';
