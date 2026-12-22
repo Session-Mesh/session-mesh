@@ -91,8 +91,8 @@ type host_answer =
   | `Timeout ]
 
 type host_writer = {
-  input : check:(unit -> bool) -> string -> host_answer;
-  resize : check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
+  input : deadline:float -> check:(unit -> bool) -> string -> host_answer;
+  resize : deadline:float -> check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
   close : unit -> unit;
 }
 
@@ -1523,8 +1523,8 @@ let run_writer t w =
           let deadline = Eio.Time.now t.config.clock +. B.host_ack_seconds in
           let answer =
             match job.action with
-            | `Input data -> h.input ~check data
-            | `Resize (rows, cols) -> h.resize ~check ~rows ~cols
+            | `Input data -> h.input ~deadline ~check data
+            | `Resize (rows, cols) -> h.resize ~deadline ~check ~rows ~cols
           in
           let result, drop = answer_of t w job ~deadline answer in
           if drop then drop_host ();

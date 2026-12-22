@@ -225,21 +225,37 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               `Stop_daemon);
           let next_seq = ref 1 and next_resize = ref 1 in
           let frame kind payload = Pty.send conn { Mesh_wire.kind; payload } in
-          let send_input payload =
+          let send_frame ~deadline ~max_seconds kind payload =
+            let left = deadline -. Eio.Time.now clock in
+            if left <= 0. then (close (); `Timeout)
+            else
+              match
+                Eio.Cancel.protect (fun () ->
+                    Eio.Time.with_timeout clock (min left max_seconds) (fun () ->
+                        Ok (frame kind payload)))
+              with
+              | Ok result -> `Written result
+              | Error `Timeout ->
+                  (* A timed-out frame may have been only partly sent. *)
+                  close ();
+                  `Timeout
+          in
+          let send_input ~deadline payload =
             (* Cancellation cannot interrupt a started frame write: the peer is
                still consuming its declared payload length. Bound the shield;
                if the write does not finish, close the connection because its
-               next frame boundary can no longer be trusted. *)
-            Eio.Cancel.protect (fun () ->
-                match Eio.Time.with_timeout clock 2. (fun () -> Ok (frame 'I' payload)) with
-                | Ok result -> result
-                | Error `Timeout ->
-                    close ();
-                    Error `Closed)
+               next frame boundary can no longer be trusted. The host answer
+               deadline covers this frame, its acknowledgement and cleanup. *)
+            match send_frame ~deadline ~max_seconds:2. 'I' payload with
+            | `Written result -> result
+            | `Timeout -> Error `Closed
           in
-          let await_ack seq =
+          let await_ack ~deadline seq =
+            let left = deadline -. Eio.Time.now clock in
+            if left <= 0. then `Timeout
+            else
             match
-              Eio.Time.with_timeout clock Lx_protocol.Bounds.host_ack_seconds
+              Eio.Time.with_timeout clock left
                 (fun () ->
                   Ok
                     (Eio.Fiber.first
@@ -265,20 +281,19 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
              stream's framing is uncertain and H could be consumed as the
              remainder of I. This actor was attached with [draft=false], so
              the host releases its lease on detach even when H cannot arrive. *)
-          let clean () =
-            Eio.Cancel.protect (fun () ->
-                let payload =
-                  Yojson.Safe.to_string
-                    (`Assoc
-                       [ ("slot", `Int slot); ("generation", `Int generation);
-                         ("dirty", `Bool false) ])
-                in
-                match Eio.Time.with_timeout clock 2. (fun () -> Ok (frame 'H' payload)) with
-                | Ok (Ok ()) -> true
-                | Ok (Error `Closed) | Error `Timeout -> false
-                | exception (Eio.Io _ | Invalid_argument _) -> false)
+          let clean ~deadline () =
+            let payload =
+              Yojson.Safe.to_string
+                (`Assoc
+                   [ ("slot", `Int slot); ("generation", `Int generation);
+                     ("dirty", `Bool false) ])
+            in
+            match send_frame ~deadline ~max_seconds:2. 'H' payload with
+            | `Written (Ok ()) -> true
+            | `Written (Error `Closed) | `Timeout -> false
+            | exception (Eio.Io _ | Invalid_argument _) -> false
           in
-          let input ~check data : Lx_server.host_answer =
+          let input ~deadline ~check data : Lx_server.host_answer =
             let seq = !next_seq in
             if !retired then `Closed
             else if not (check ()) then `Not_begun
@@ -288,16 +303,18 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
                 (* Without a definitive ACK, a late reply could match a new
                    input using the same sequence. A partial H also makes the
                    next frame boundary uncertain. Retire either attachment. *)
-                let cleaned = !sent && not (Eio.Promise.is_resolved closed) && clean () in
+                let cleaned =
+                  !sent && not (Eio.Promise.is_resolved closed) && clean ~deadline ()
+                in
                 if not (cleaned && !answered) then close ()
               in
               let result =
                 Fun.protect ~finally:finish (fun () ->
-                    match send_input (seq_bytes seq ^ data) with
+                    match send_input ~deadline (seq_bytes seq ^ data) with
                     | Error `Closed -> `Closed
                     | Ok () ->
                         sent := true;
-                        match await_ack (`Input seq) with
+                        match await_ack ~deadline (`Input seq) with
                         | `Ack (_, ok, reason) ->
                             answered := true;
                             if ok then (next_seq := seq + 1; `Done)
@@ -308,7 +325,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               | (`Done | `Refused _) as reply when !retired -> `Detached reply
               | other -> other
           in
-          let resize ~check ~rows ~cols : Lx_server.host_answer =
+          let resize ~deadline ~check ~rows ~cols : Lx_server.host_answer =
             if !retired then `Closed
             else if not (check ()) then `Not_begun
             else
@@ -326,10 +343,10 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
                        ("resize_ack_v1", `Int seq);
                      ])
               in
-              match frame 'R' claim with
-              | Error `Closed -> `Closed
-              | Ok () -> (
-                  match await_ack (`Resize seq) with
+              match send_frame ~deadline ~max_seconds:2. 'R' claim with
+              | `Timeout | `Written (Error `Closed) -> `Closed
+              | `Written (Ok ()) -> (
+                  match await_ack ~deadline (`Resize seq) with
                   | `Ack (_, true, _) -> `Done
                   | `Ack (_, false, "other") -> `Other_owner
                   | `Ack _ -> `Not_applied

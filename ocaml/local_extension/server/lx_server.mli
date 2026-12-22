@@ -96,11 +96,14 @@ type host_answer =
     attachment with acknowledged input (docs/local-extension.md, "The PTY
     host side of a writer"). Its calls are made one at a time. *)
 type host_writer = {
-  input : check:(unit -> bool) -> string -> host_answer;
+  input : deadline:float -> check:(unit -> bool) -> string -> host_answer;
       (** [check] runs right before the frame is begun, with no yield in
-          between: [false], nothing is sent ([`Not_begun]) *)
-  resize : check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
-      (** a claim of the size, never a take-over; [check] as for [input] *)
+          between: [false], nothing is sent ([`Not_begun]). All writes and the
+          acknowledgement must fit before [deadline], measured on the server's
+          clock. *)
+  resize : deadline:float -> check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
+      (** a claim of the size, never a take-over; [check] and [deadline] as for
+          [input] *)
   close : unit -> unit;  (** idempotent *)
 }
 

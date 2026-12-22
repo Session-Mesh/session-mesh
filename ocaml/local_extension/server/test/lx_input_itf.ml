@@ -150,7 +150,7 @@ let config ~socket_path ~store_path ~binding ~live ~gates ~begun ~typed ~mock =
           Ok
             {
               S.input =
-                (fun ~check data ->
+                (fun ~deadline:_ ~check data ->
                   let k = request_of data in
                   let started, start = Eio.Promise.create () in
                   let answered, answer = Eio.Promise.create () in
@@ -172,7 +172,8 @@ let config ~socket_path ~store_path ~binding ~live ~gates ~begun ~typed ~mock =
                     end
                     else `Closed
                   end);
-              resize = (fun ~check:_ ~rows:_ ~cols:_ -> failwith "the model sends no resize");
+              resize =
+                (fun ~deadline:_ ~check:_ ~rows:_ ~cols:_ -> failwith "the model sends no resize");
               close = ignore;
             });
   }

@@ -148,7 +148,7 @@ let config w =
                 Ok
                   {
                     S.input =
-                      (fun ~check data ->
+                      (fun ~deadline:_ ~check data ->
                         if !closed then `Closed
                         else if not (check ()) then `Not_begun
                         else begin
@@ -161,7 +161,7 @@ let config w =
                           | other -> other
                         end);
                     resize =
-                      (fun ~check ~rows ~cols ->
+                      (fun ~deadline:_ ~check ~rows ~cols ->
                         if !closed then `Closed
                         else if not (check ()) then `Not_begun
                         else begin
