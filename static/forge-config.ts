@@ -307,16 +307,17 @@ export class ForgeConfigPanel {
     const rejection = this.rejected.get(id), rejected = rejection?.revision === row.revision;
     const recovery = this.recovery.get(id);
     button.disabled = this.pending || !supported || !!recovery || rejected || row.host === gitlab && (!metadata?.available || !metadata.active);
-    block.append(button);
-    if (metadata?.available && metadata.dueReminder && !metadata.selfRotate && metadata.active) {
-      block.append(this.make('p', 'forge-expiry-warning forge-credential-note', t('forgeConfig.reminder', {threshold: t(`forgeConfig.threshold.${metadata.dueReminder}`)})));
-    }
     if (rotate) {
-      const warning = this.make('p', 'mute forge-credential-note', t('forgeRenew.gitlabWarning'));
+      block.classList.add('forge-credential-rotate');
+      const warning = this.make('p', 'mute forge-rotate-warning', t('forgeRenew.gitlabWarning'));
       warning.id = `forge-rotate-warning-${this.data?.accounts.indexOf(row) ?? 0}`;
       button.setAttribute('aria-describedby', warning.id); block.append(warning);
     } else {
       button.setAttribute('aria-controls', this.form.id); button.setAttribute('aria-expanded', 'false');
+    }
+    block.append(button);
+    if (metadata?.available && metadata.dueReminder && !metadata.selfRotate && metadata.active) {
+      block.append(this.make('p', 'forge-expiry-warning forge-credential-note', t('forgeConfig.reminder', {threshold: t(`forgeConfig.threshold.${metadata.dueReminder}`)})));
     }
     button.addEventListener('click', () => {
       if (!this.usable() || button.disabled) return;

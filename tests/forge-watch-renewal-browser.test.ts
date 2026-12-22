@@ -640,6 +640,21 @@ test('forge sections and watch policy controls remain compact in English and Fre
           const fits = await page.locator('.forge-credential, .forge-project, .forge-default').evaluateAll(rows =>
             rows.every(row => row.scrollWidth <= row.clientWidth));
           assert.ok(fits, `${locale} ${width}: rows have no horizontal overflow`);
+          const rotate = page.locator('.forge-credential-rotate > button');
+          const warningPlacement = await rotate.evaluate(button => {
+            const warning = document.getElementById(button.getAttribute('aria-describedby')!)!;
+            const message = warning.getBoundingClientRect();
+            const action = button.getBoundingClientRect();
+            return {precedes: Boolean(warning.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING),
+              messageTop: message.top, messageBottom: message.bottom, messageRight: message.right,
+              actionTop: action.top, actionBottom: action.bottom, actionLeft: action.left};
+          });
+          assert.ok(warningPlacement.precedes, `${locale} ${width}: rotation warning comes before the action`);
+          assert.ok(warningPlacement.messageTop <= warningPlacement.actionTop
+            && warningPlacement.messageBottom <= warningPlacement.actionBottom,
+          `${locale} ${width}: warning is visible by the time the action is fully visible`);
+          if (mobile) assert.ok(warningPlacement.messageBottom <= warningPlacement.actionTop);
+          else assert.ok(warningPlacement.messageRight <= warningPlacement.actionLeft);
           const select = page.locator('.forge-project select').first();
           assert.equal(await select.inputValue(), 'inherit');
           assert.ok((await select.boundingBox())!.height >= 44);
