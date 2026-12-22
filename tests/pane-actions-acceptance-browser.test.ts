@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
 import type {Browser, BrowserContext, Page} from 'playwright-core';
 import {closeContexts, FakeAttach, type FakeAttachOptions, gotoOk, launchBrowser, ownerPost, signedContext, skip, sleep, ui, waitFor} from './browser-fixtures/batch2-support.ts';
-import {TerminalMesh} from './terminal-browser-lib.ts';
+import {TerminalMesh, withoutSince} from './terminal-browser-lib.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const data: any;
@@ -22,7 +22,7 @@ declare const panes: any[];
 declare const paneMenuHolds: Set<unknown>;
 declare const paneInput: any;
 declare const inventoryLoaded: boolean;
-declare const sessionRequestGate: {consider(requests: object[]): Promise<void>};
+declare function refresh(): Promise<void>;
 declare const adlg: HTMLDialogElement;
 declare const capActive: any;
 declare let lineRecovery: any;
@@ -92,7 +92,13 @@ describe('pane actions in the real app', {skip}, () => {
   test('configured session requests show full details before sending an owner decision', async () => {
     const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
     const decisions: unknown[] = [];
+    let listed: {id: string}[] = [];
     const claimNonce = 'review-claim-nonce-example';
+    await tab.route('**/api/sessions*', async route => {
+      const response = await route.fetch({url: withoutSince(route.request().url())});
+      const listing = await response.json();
+      await route.fulfill({response, json: {...listing, sessionRequests: listed}});
+    });
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
       decisions.push(route.request().postDataJSON());
@@ -104,15 +110,24 @@ describe('pane actions in the real app', {skip}, () => {
     });
     await gotoOk(tab, `${mesh.base}/`);
     await tab.waitForFunction(() => inventoryLoaded);
+    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
+    async function review(request: {id: string}) {
+      listed = [request];
+      await tab.evaluate(() => refresh());
+      await tab.waitForFunction(id => data.sessionRequests?.some((request: {id: string}) => request.id === id), request.id);
+      assert.equal(await dialog.isVisible(), false, 'a mobile request waits for the owner to select it');
+      if (!await tab.evaluate(() => document.body.classList.contains('drawer'))) await tab.locator('#btn-menu').click();
+      await tab.locator('[data-session-filter="decisions"]').click();
+      await tab.locator(`[data-mobile-decision="session"][data-request-id="${request.id}"]`).click();
+      await dialog.waitFor();
+    }
 
     const base = {state: 'pending', preset: 'codex', source: {id: 'requesting-agent'}};
     const prompt = '<img src=x onerror=alert(1)>\n' + 'Long prompt line\n'.repeat(250) + 'End\u202e.';
     const create = {...base, id: 'configure-session', action: 'create', cwd: '/projects/destination',
       name: 'review-session', title: 'Revue réseau', account: 'work', account_label: 'Work account',
       initial_prompt: prompt, effort: 'high', model: 'gpt-test', options: '--no-alt-screen', options_revision: 'reviewed'};
-    const createReview = tab.evaluate(request => sessionRequestGate.consider([request]), create);
-    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
-    await dialog.waitFor();
+    await review(create);
     assert.deepEqual(decisions, []);
     const details = dialog.locator('dl');
     assert.deepEqual(await details.locator('dt').allTextContents(), [
@@ -125,7 +140,7 @@ describe('pane actions in the real app', {skip}, () => {
     assert.equal(await dialog.locator('img').count(), 0);
     assert.equal(await details.evaluate(list => list.scrollHeight > list.clientHeight), true);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
-    await createReview;
+    await tab.getByText(ui('paneActions.sessionRequest.titleSaveFailed'), {exact: true}).waitFor();
     assert.equal(decisions.length, 2);
     assert.deepEqual(decisions[0], {approve: true, claim_nonce: claimNonce,
       reviewed_details: true, reviewed_title: create.title, options_revision: 'reviewed'});
@@ -133,45 +148,44 @@ describe('pane actions in the real app', {skip}, () => {
 
     const command = {...base, id: 'configure-shell', action: 'create', cwd: '/projects/destination',
       command: 'printf "%s" "hello"', options: '--no-alt-screen', options_revision: 'reviewed'};
-    const commandReview = tab.evaluate(request => sessionRequestGate.consider([request]), command);
-    await dialog.waitFor();
+    await review(command);
     assert.ok((await dialog.textContent())?.includes(
       ui('paneActions.sessionRequest.createCommandAtDestination', {agent: base.source.id})));
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
     await tab.keyboard.press('Escape');
-    await commandReview;
+    await dialog.waitFor({state: 'hidden'});
 
     assert.equal(decisions.length, 2);
 
     const assignment = {...base, id: 'assign-folder', action: 'assign_folder', folder: 'Planning'};
-    const folderReview = tab.evaluate(request => sessionRequestGate.consider([request]), assignment);
-    await dialog.waitFor();
+    await review(assignment);
     assert.equal(decisions.length, 2);
     assert.ok((await dialog.textContent())?.includes(
       ui('paneActions.sessionRequest.assignFolder', {agent: base.source.id})));
     assert.deepEqual(await dialog.locator('dt').allTextContents(), [ui('paneActions.sessionRequest.listFolder')]);
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [assignment.folder]);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
-    await folderReview;
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/assign-folder/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click(),
+    ]);
     assert.deepEqual(decisions[2], {approve: true, claim_nonce: claimNonce, reviewed_details: true});
 
-    const refusal = tab.evaluate(request => sessionRequestGate.consider([request]), {...command, id: 'refuse-shell'});
-    await dialog.waitFor();
+    await review({...command, id: 'refuse-shell'});
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click();
-    await refusal;
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/refuse-shell/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click(),
+    ]);
     assert.equal(decisions.length, 4);
     assert.deepEqual(decisions[3], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
 
     const pending = {...create, id: 'pending-title'};
-    const observing = tab.evaluate(request => sessionRequestGate.consider([request]), pending);
-    await dialog.waitFor();
+    await review(pending);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
-    await observing;
     await tab.getByText(ui('paneActions.sessionRequest.launchPending'), {exact: true}).waitFor();
     assert.equal(decisions.length, 4 + 21);
     for (const decision of decisions.slice(4)) assert.deepEqual(decision, decisions[0]);
-    await tab.evaluate(request => sessionRequestGate.consider([request]), pending);
+    await tab.evaluate(() => refresh());
     assert.equal(decisions.length, 4 + 21);
     assert.equal(await dialog.isVisible(), false);
   });

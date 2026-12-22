@@ -194,10 +194,13 @@ test('a pane header updates dictation presentation for only that pane, not every
   const queries = [0, 0, 0], panes = queries.map((_count, index) => ({id: String(index), conn: null, el: {querySelector() {
     queries[index]++; return {dataset: {}};
   }}}));
-  const context = vm.createContext({outputOnlyTerminal: () => false, panes, find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null});
+  const phoneMic = {hidden: false}, phoneStatus = {hidden: false};
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes, find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null,
+    active: null, $: (selector: string) => selector === '#line-mic' ? phoneMic : phoneStatus});
   vm.runInContext(source.slice(source.indexOf('function renderInlineDictation('), source.indexOf('function renderComposeStatus(')), context);
   context.renderDictationBadges(panes[1]);
   assert.deepEqual(queries, [0, 3, 0]);
+  assert.equal(phoneMic.hidden && phoneStatus.hidden, true, 'no active pane means no mobile microphone');
   assert.match(source.slice(source.indexOf('  header() {'), source.indexOf('  remember(nextId) {')), /renderDictationBadges\(this\)/);
 });
 
@@ -426,10 +429,16 @@ test('compose app channel releases the original terminal when pre-factory mode l
 });
 
 test('inline header marks recording only after permission and recorder startup', () => {
-  const attributes = new Map<string,string>(), button = {setAttribute(key: string,value: string) {attributes.set(key,value);}};
+  const attributes = new Map<string,string>(), button = {title: '', setAttribute(key: string,value: string) {attributes.set(key,value);},
+    getAttribute(key: string) {return key === 'title' ? this.title : attributes.get(key) ?? null;}};
   const status = {id: 'native-status', dataset: {}}, session = {state: 'requesting'};
   const pane = {id: 'A',conn: {name: 'A',created: 1},el: {querySelector(selector: string) {return selector.includes('dictate') ? button : status;}}};
-  const context = vm.createContext({outputOnlyTerminal: () => false, panes: [pane],touch: false,t: (key: string) => key,
+  const phoneAttributes = new Map<string,string>(), phoneMic = {hidden: true,
+    setAttribute(key: string, value: string) {phoneAttributes.set(key, value);}};
+  const phoneStatus = {hidden: true, dataset: {state: ''}, textContent: ''}, line = {hidden: false};
+  const phoneElements = new Map<string, unknown>([['#line-mic', phoneMic], ['#mobile-mic-status', phoneStatus], ['#line', line]]);
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes: [pane],active: pane,touch: true,t: (key: string) => key,
+    $: (selector: string) => phoneElements.get(selector),
     find: () => ({kind: 'mesh'}),inlineContext: () => ({}),inlineContextReason: () => '',inlineContexts: new WeakMap(),
     inlineStateLabel: () => '',inlineReasonText: () => '',inlineDictation: {
       holds: () => [session],session: () => session,reason: () => '',disabledReason: () => null}});
@@ -438,6 +447,16 @@ test('inline header marks recording only after permission and recorder startup',
   assert.equal(attributes.get('aria-pressed'),'false','permission-pending is not recording');
   assert.equal(attributes.get('aria-disabled'),'false','the pending hold remains cancellable');
   assert.equal(attributes.get('aria-describedby'), 'native-status');
+  assert.equal(phoneMic.hidden || phoneStatus.hidden, false);
+  assert.equal(phoneAttributes.get('aria-pressed'), 'false');
+  assert.equal(phoneAttributes.get('aria-disabled'), 'false');
+  assert.equal(phoneStatus.dataset.state, 'requesting');
   session.state = 'recording'; context.renderInlineDictation(); assert.equal(attributes.get('aria-pressed'),'true');
+  assert.equal(phoneAttributes.get('aria-pressed'), 'true');
+  assert.equal(phoneStatus.dataset.state, 'recording');
   session.state = 'idle'; context.renderInlineDictation(); assert.equal(attributes.get('aria-pressed'),'false');
+  assert.equal(phoneAttributes.get('aria-pressed'), 'false');
+  assert.equal(phoneStatus.dataset.state, 'idle');
+  line.hidden = true; context.renderInlineDictation();
+  assert.equal(phoneMic.hidden && phoneStatus.hidden, true, 'closing the composer hides its microphone and status');
 });

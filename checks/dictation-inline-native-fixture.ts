@@ -372,7 +372,7 @@ export async function waitRetired(f: NativeFixture): Promise<void> {
 export async function record(f: NativeFixture, text: string, options: {gesture?: 'Space' | 'Enter' | 'pointer'; beforeResult?: () => Promise<void>} = {}): Promise<void> {
   const count = f.upstream.calls, answers = f.uploadAnswers.length, uploadsBefore = f.uploads.length;
   const recordedChunks = await f.page.evaluate(() => (window as any).recordedChunks as number);
-  const mic = f.page.locator('.pane.active [data-act="dictate"]');
+  const mic = f.page.locator(f.touch ? '#line-mic' : '.pane.active [data-act="dictate"]');
   await f.page.waitForFunction(({name, created}) => {
     const s = inlineDictation.peekSession?.(name, created) ?? inlineDictation.session(name, created);
     return !inlineDictation.reason(s);
@@ -389,7 +389,8 @@ export async function record(f: NativeFixture, text: string, options: {gesture?:
     } else {await f.page.mouse.move(x, y); await f.page.mouse.down();}
   } else {await mic.focus(); await f.page.keyboard.down(gesture);}
   await f.page.waitForFunction(({name, created}) => inlineDictation.session(name, created).state === 'recording', {name: f.name, created: f.created});
-  const status = f.page.locator('.pane.active .p-inline-dictation-status');
+  const status = f.page.locator(f.touch ? '#mobile-mic-status' : '.pane.active .p-inline-dictation-status');
+  assert.ok(await status.isVisible(), 'the active microphone has a visible recording status');
   assert.ok((await status.textContent())?.trim(), 'visible recording status');
   // Chromium can take longer than one timeslice to deliver fake microphone data under load.
   await f.page.waitForFunction(previous => (window as any).recordedChunks > previous, recordedChunks);

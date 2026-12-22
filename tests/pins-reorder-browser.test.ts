@@ -559,11 +559,13 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await noOrderWrites(page);
       await unchangedContext(f);
       // Ordinary drawer dismissal/opening remains usable after drag cancellation.
-      const side = await page.locator('#side').boundingBox();
-      assert.ok(side);
-      const swipe = {x: side.x + side.width - 30, y: side.y + 8};
+      // Start on the drawer brand, outside its Close and New buttons, whose gestures
+      // must remain excluded from drawer navigation.
+      const swipe = await position(page.locator('#side .side-head .brand'));
+      assert.ok(swipe.x > 60);
+      assert.equal(await page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('.brand'), swipe), true);
       await send('touchStart', [swipe]);
-      await send('touchMove', [{x: swipe.x - 100, y: swipe.y}]);
+      await send('touchMove', [{x: swipe.x - 60, y: swipe.y}]);
       await send('touchEnd', []);
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), false, 'ordinary drawer swipe closes Sessions');
       await page.locator('#btn-menu').click();
