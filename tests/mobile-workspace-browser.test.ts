@@ -59,10 +59,12 @@ async function session(page: Page, name: string) {
 
 test('phone terminal keys follow only the active agent’s observed question, with a manual override', {skip, timeout: 90000}, async () => {
   const mesh = new TerminalMesh();
-  type Agent = {type: string; foreground: boolean; status: string; waiting_for: string | null};
-  const question: Agent = {type: 'claude', foreground: true, status: 'waiting', waiting_for: 'input needed'};
+  type Agent = {type: string; foreground: boolean; status: string; waiting_for: string | null; since?: number};
+  const question: Agent = {type: 'claude', foreground: true, status: 'waiting', waiting_for: 'input needed', since: 1790000000};
   const ordinary: Agent = {...question, status: 'busy', waiting_for: null};
+  const nextQuestion = {...question, since: 1790000001};
   let agent: Agent | null = ordinary;
+  let hook: {type: string; received: number} | null = null;
   let loading = false, unavailable = false, revision = 0;
   try {
     await mesh.start();
@@ -76,6 +78,7 @@ test('phone terminal keys follow only the active agent’s observed question, wi
         for (const row of listing.mesh ?? []) {
           if (row.id === 'asking') {
             row.agent = agent;
+            row.hook = hook;
             if (loading) row.ready = false;
           }
           if (row.id === 'other') row.agent = ordinary;
@@ -126,6 +129,9 @@ test('phone terminal keys follow only the active agent’s observed question, wi
     await update(question, false); // a failed poll has not established that the dismissed wait ended
     await update(question, false, true);
     await update(question, false); // an undescribed row has not ended it either
+    await update(nextQuestion, true); // a new wait may start between two observations
+    await toggle.tap();
+    await update(nextQuestion, false);
     await update(ordinary, false);
     await update(question, true);
     await update({...question, waiting_for: 'permission prompt'}, false);
@@ -149,6 +155,42 @@ test('phone terminal keys follow only the active agent’s observed question, wi
     await visible(true);
     await toggle.tap();
     unavailable = false;
+    await update(question, false); // closing while the listing was unavailable dismisses this wait
+    await update(question, false);
+    await update(nextQuestion, true);
+    await toggle.tap();
+    await update(nextQuestion, false);
+    await toggle.tap(); // manually opening clears that dismissal
+    await visible(true);
+    await update(nextQuestion, true);
+    await update(ordinary, true);
+    await toggle.tap();
+    await visible(false);
+
+    unavailable = true;
+    await page.evaluate(() => refresh());
+    await toggle.tap();
+    await visible(true);
+    await toggle.tap();
+    unavailable = false;
+    await update(question, false); // a newly reported question after an unknown close is also dismissed
+    await update(ordinary, false);
+
+    const hookQuestion = {...question, type: 'vibe', since: undefined};
+    hook = {type: 'waiting_question', received: 1790000010};
+    await update(hookQuestion, true);
+    await toggle.tap();
+    await update(hookQuestion, false);
+    hook = {...hook, received: 1790000011};
+    await update(hookQuestion, true);
+    hook = null;
+    await update(ordinary, false);
+    await update(hookQuestion, true);
+    await toggle.tap();
+    await update(hookQuestion, false); // an unidentifiable wait remains dismissed until known false
+    await update(ordinary, false);
+    await update(hookQuestion, true);
+    await update(ordinary, false);
     await update(question, true);
     await session(page, 'other'); // even while another terminal still reports a question
     await visible(false);

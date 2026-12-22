@@ -170,7 +170,8 @@ let ctrlArmed = false;
 /** @type {any} */
 let phoneKeysConnection = null;
 let phoneKeysManualOpen = false;
-let phoneKeysQuestionDismissed = false;
+/** @type {false|null|string} No dismissal, dismissal without a wait identity, or the dismissed wait. */
+let phoneKeysDismissedWait = false;
 let copyNoticeAt = null;   // when the "copy blocked" notice was last shown (see noteCopyBlocked)
 // An input that ends the program's line (Enter, ^C, ^D): the input lease is clean again after it.
 const completesInput = (str) => str === "\r" || str === "\x03" || str === "\x04";
@@ -4959,7 +4960,15 @@ function phoneKeysQuestion() {
   if (row.agent === null || row.agent?.foreground === false) return false;
   if (row.agent?.foreground !== true) return null;
   if (row.agent.status === "waiting") {
-    if (row.agent.waiting_for === "input needed") return true;
+    if (row.agent.waiting_for === "input needed") {
+      // Claude publishes statusUpdatedAt as since. Other agents may get their
+      // waiting state from a hook, whose received timestamp identifies that event.
+      const since = row.agent.type === "claude" ? row.agent.since
+        : row.hook?.type === "waiting_question" ? row.hook.received : null;
+      const identity = Number.isFinite(since) && since > 0
+        ? JSON.stringify([row.agent.type, row.agent.pid, since]) : null;
+      return {identity};
+    }
     if (row.agent.waiting_for === "permission prompt") return false;
     return null;
   }
@@ -4970,6 +4979,7 @@ function invalidatePhoneKeysInventory() {
   phoneKeysInventoryReady = false;
   // A single-flight request already underway may answer before the wake-up refresh starts.
   // Its observation predates this visibility/network boundary even if it arrives after it.
+  // The next listing can still contain the agent's last published status.
   phoneKeysMinInventoryIssue = paneInventoryIssue + 1;
   syncPhoneKeyBar();
 }
@@ -4983,14 +4993,18 @@ function syncPhoneKeyBar() {
   if (!sameConnection) {
     phoneKeysConnection = connection;
     phoneKeysManualOpen = false;
-    phoneKeysQuestionDismissed = false;
+    phoneKeysDismissedWait = false;
     if (ctrlArmed) setCtrl(false);
   }
   const question = phoneKeysQuestion();
-  if (question === false) phoneKeysQuestionDismissed = false;
+  if (question === false) phoneKeysDismissedWait = false;
+  else if (question && question.identity !== null) {
+    if (phoneKeysDismissedWait === null) phoneKeysDismissedWait = question.identity;
+    else if (phoneKeysDismissedWait !== question.identity) phoneKeysDismissedWait = false;
+  }
   // Do not hide a control while the user is operating it or an armed Ctrl awaits its letter.
   const inUse = sameConnection && (ctrlArmed || keys.contains(document.activeElement));
-  const open = !!connection && (phoneKeysManualOpen || (question && !phoneKeysQuestionDismissed) || inUse);
+  const open = !!connection && (phoneKeysManualOpen || (!!question && phoneKeysDismissedWait === false) || inUse);
   const wasOpen = keys.classList.contains("keys-requested");
   keys.classList.toggle("keys-requested", open);
   toggle.setAttribute("aria-expanded", String(open));
@@ -10200,7 +10214,7 @@ lineKeys.addEventListener("click", () => {
   const open = !keys.classList.contains("keys-requested");
   phoneKeysManualOpen = open;
   const question = phoneKeysQuestion();
-  if (open || question !== null) phoneKeysQuestionDismissed = !open && question === true;
+  phoneKeysDismissedWait = open || question === false ? false : question?.identity ?? null;
   if (!open) {
     setCtrl(false);
     if (keys.contains(document.activeElement))
