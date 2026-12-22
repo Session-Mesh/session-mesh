@@ -5,7 +5,7 @@ import type {Socket} from 'node:net';
 export type PtyFrame = {kind: string; payload: Buffer};
 
 export class PtyFrameReader {
-  private buffer = Buffer.alloc(0);
+  private buffer: Buffer = Buffer.alloc(0);
   private offset = 0;
   private buffered = 0;
   private bufferOwned = false;
