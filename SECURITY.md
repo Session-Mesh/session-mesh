@@ -798,7 +798,8 @@ is never filtered. When the `codex-yolo` preset is enabled, an agent can request
 `mesh-board`. Each launch requires a dedicated owner confirmation describing the loss of
 approvals and sandboxing. The owner can separately grant unlimited future YOLO launches to
 one authenticated session incarnation, after reviewing the warning. The grant is not inherited
-by the new sessions or by a replacement of the requesting session.
+by the new sessions or by a replacement of the requesting session. Requests naming a session-list
+folder still require owner approval of the folder and the YOLO warning together.
 
 ### Native switch input fence (not a checkpoint)
 
