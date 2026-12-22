@@ -912,3 +912,184 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
     }
   } finally { await browser.close(); }
 });
+
+// A local WebRTC runner and in-memory coordinator exercise the public app from
+// signedIn through the real chooser, signed pairing and interactive transport.
+// Only the UI shell, session data and the missing ICE notification are fixtures.
+test('a visible tab resumes the exact second terminal once when back online without an ICE event', {skip}, async () => {
+  const {build} = await import('esbuild');
+  const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
+  const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts', contents: source + `
+    export const login = () => signedIn({accessToken: 'fixture', tokenType: 'Bearer', expiresAt: Date.now()+300000});
+    export {mountRemoteRunnerDiscovery} from './remote-runner-discovery.ts';
+    export {createPublicRunnerQrResolver} from './public-runner-provider.ts';
+    export {createHostedRunnerCertificateStore} from './hosted-browser-certificate.ts';
+    export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './runner-signaling-v1.ts';
+    export {encodeBase64url32, decodeBase64url32, encodeApprovalInput, encodeAttestationInput,
+      encodeSignedEnvelope, sha256Bytes, parsePairingReadyFrame} from './local-pairing-v1.ts';
+  `}, bundle: true, write: false, format: 'iife', globalName: 'Handoff'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [390, 1360]) {
+      const page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390, hasTouch: width === 390});
+      await page.clock.install();
+      await page.route('**/*', route => route.fulfill({contentType:'text/html', body:`
+        <meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
+        <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
+        <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section><div id="list"></div>`}));
+      await page.goto('https://app.example.test/app/');
+      await page.evaluate(() => {
+        (window as any).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
+          clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+      });
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.evaluate(async () => {
+        const w = window as any, api = w.Handoff;
+        const trace = w.trace = {selections: 0, selected: [] as string[], opened: [] as string[],
+          inputs: [] as string[], acks: [] as number[], retained: [] as boolean[], replacements: 0, iceEvents: 0};
+        const account = 'A'.repeat(43), runner = {registrationId: 'reg', runnerId: 'run'};
+        const sessions = [{name: 'shell', created: 43}, {name: 'shell', created: 42}];
+        const store = api.createHostedRunnerCertificateStore({accountNamespace: account, runner, enabled: true});
+        await store.prepare();
+        const browserCert = (await store.load()).browserCertificate;
+        const keys = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+        const runnerKey = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey));
+        const pin = (cert: RTCCertificate) => Uint8Array.from(cert.getFingerprints()
+          .find(x => x.algorithm === 'sha-256')!.value!.split(':').map(x => parseInt(x, 16)));
+        const sign = async (kind: string, input: Uint8Array) => api.encodeSignedEnvelope(kind, input,
+          new Uint8Array(await crypto.subtle.sign('Ed25519', keys.privateKey, new Uint8Array(input))));
+        const now = Math.floor(Date.now()/1000);
+        const approval = api.encodeApprovalInput({runnerPublicKey: runnerKey, account, registration: 'reg', runner: 'run',
+          browserFingerprint: pin(browserCert), pairingChallenge: crypto.getRandomValues(new Uint8Array(32)),
+          issued: now - 1, expiry: now + 3600});
+        if (!await store.saveVerifiedApproval(api.encodeBase64url32(runnerKey), await sign('pairing_approval_v1', approval)))
+          throw Error('missing fixture approval');
+        // Keep real SDP, DTLS and DataChannels. Capture only the app's peers
+        // to model a visible tab that missed an ICE state notification.
+        const Peer = RTCPeerConnection;
+        const clients: RTCPeerConnection[] = [];
+        w.RTCPeerConnection = class extends Peer {
+          constructor(config: RTCConfiguration) { super(config); clients.push(this); }
+        };
+        const offer = async (turn: number) => {
+          const algorithm: EcKeyGenParams = {name: 'ECDSA', namedCurve: 'P-256'};
+          const cert = await Peer.generateCertificate(algorithm);
+          const remote = new Peer({iceServers: [], certificates: [cert]});
+          const channel = remote.createDataChannel('terminal-output');
+          const events: any[] = [{sequence: 0}];
+          remote.onicecandidate = e => events.push({sequence: events.length, message: e.candidate
+            ? api.candidateToSignal(e.candidate.toJSON()) : {version: 1, kind: 'end'}});
+          await remote.setLocalDescription(await remote.createOffer());
+          const desc = api.sdpToDescription('offer', remote.localDescription!.sdp);
+          events[0].message = desc;
+          let answer: any, ready = false;
+          const hash = (message: unknown) => api.sha256Bytes(new TextEncoder().encode(api.descriptionToSdp(message).sdp));
+          channel.onopen = async () => {
+            const proof = api.encodeAttestationInput({approvalInputSha256: await api.sha256Bytes(approval),
+              attemptNonce: api.decodeBase64url32(answer.pairing_v1.attempt_nonce),
+              runnerFingerprint: pin(cert), browserFingerprint: pin(browserCert),
+              offerSha256: await hash(desc), answerSha256: await hash(answer)});
+            channel.send(await sign('pairing_attestation_v1', proof));
+          };
+          channel.onmessage = event => {
+            const row = JSON.parse(event.data);
+            if (!ready) {
+              api.parsePairingReadyFrame(event.data, api.decodeBase64url32(answer.pairing_v1.attempt_nonce));
+              ready = true;
+              channel.send(JSON.stringify({v: 2, t: 'inventory', sessions}));
+            } else if (row.t === 'select') {
+              trace.selected.push(row.name + ':' + row.created);
+              channel.send('{"v":2,"t":"history_end"}');
+            } else if (row.t === 'interactive_request') {
+              channel.send(JSON.stringify({v: 3, t: 'interactive_granted', ...sessions[1]}));
+            } else if (row.t === 'input') {
+              trace.inputs.push(turn + ':' + atob(row.data));
+              channel.send(JSON.stringify({v: 3, t: 'input_ack', seq: row.seq, accepted: true}));
+            }
+          };
+          return async (op: string, body: any) => {
+            if (op === 'receive') return Response.json(events.filter(row => row.sequence > body.after));
+            if (op !== 'submit') throw Error('unexpected operation');
+            const message = body.message;
+            if (body.sequence === 0) {
+              answer = message;
+              await remote.setRemoteDescription(api.descriptionToSdp(message));
+            } else await remote.addIceCandidate(message.kind === 'end' ? null : api.signalToCandidate(message));
+            return Response.json({status: 'accepted'});
+          };
+        };
+        const peers = new Map<string, Awaited<ReturnType<typeof offer>>>();
+        w.fetch = async (url: string, init: RequestInit) => {
+          const op = new URL(url).pathname.split('/').pop()!;
+          if (op === 'discovery') return Response.json([{registration_id: 'reg', runner_id: 'run'}]);
+          if (op === 'pairing-context') return Response.json({pairing_account_id: account}, {headers: {'Cache-Control': 'no-store'}});
+          if (op === 'select') {
+            const turn = ++trace.selections;
+            const id = String(turn).repeat(43);
+            peers.set(id, await offer(turn));
+            return Response.json({id}, {status: 201});
+          }
+          const body = JSON.parse(String(init.body));
+          return peers.get(body.id)!(op, body);
+        };
+        const resolve = api.createPublicRunnerQrResolver(w, document);
+        w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true, resolve(...args: any[]) {
+          trace.retained.push(!!args[3]); return resolve(...args);
+        }};
+        const panel = api.mountRemoteRunnerDiscovery(document.querySelector('#account-remote-discovery'),
+          (key: string) => key, (signal: AbortSignal) => w.login.readDiscovery(signal), 10000, 30000,
+          {show() {}, finished() {}, open(row: any) { trace.opened.push(row.name + ':' + row.created); return true; }});
+        const bind = async ({transport}: any) => {
+          await transport.open();
+          w.channel = transport.openTerminal({...sessions[1], rows: 24, cols: 80,
+            inputAck: {version: 1, created: 42, id: 'fixture'}}, {
+            opened() {}, closed() {}, frame(frame: string) {
+              const reply = JSON.parse(frame);
+              if (reply.t === 'input_ack' && reply.input_ack) trace.acks.push(reply.seq);
+            }});
+        };
+        w.MeshUI = {selectRunnerSession: panel.selectRunnerSession, resumeRunner: panel.resumeRunner,
+          async start(options: any) {
+            await bind(options);
+            return {canSwitch: () => true, suspendForSwitch() {}, dispose() {},
+              async replaceForSwitch(next: any) { await bind(next); trace.replacements++; }};
+          }};
+        window.addEventListener('mesh-login-ready', (event: any) => {
+          w.login = event.detail; panel.signedIn(w.login.selectRegistration);
+        });
+        window.addEventListener('mesh-runner-follow-state', (event: any) => {
+          const {runner, state, attemptSignal} = event.detail;
+          panel.followState(runner, state, attemptSignal);
+        });
+        w.disconnect = () => {
+          const peer = clients[0]!;
+          peer.addEventListener('iceconnectionstatechange', () => trace.iceEvents++);
+          Object.defineProperty(peer, 'iceConnectionState', {value: 'disconnected'});
+          window.addEventListener('online', () => { w.online = true; }, {once: true});
+        };
+        api.login();
+      });
+      await page.locator('button[data-runner-select]').click();
+      await page.getByText('account.runnerQrContinue', {exact: true}).click();
+      await page.locator('.account-runner-session-menu li button').nth(1).click();
+      await page.waitForFunction(() => (window as any).trace.opened.length === 1);
+      await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 65)));
+      await page.waitForFunction(() => (window as any).trace.acks.length === 1);
+      await page.context().setOffline(true);
+      assert.equal(await page.evaluate(() => navigator.onLine || document.hidden), false);
+      await page.evaluate(() => (window as any).disconnect());
+      assert.equal(await page.evaluate(() => (window as any).trace.selections), 1);
+      await page.context().setOffline(false);
+      await page.waitForFunction(() => (window as any).online);
+      await page.clock.fastForward(8001);
+      await page.waitForFunction(() => (window as any).trace.opened.length === 2, null, {timeout: 10000});
+      await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 66)));
+      await page.waitForFunction(() => (window as any).trace.acks.length === 2);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.clock.fastForward(30001);
+      assert.deepEqual(await page.evaluate(() => (window as any).trace), {selections: 2, selected: ['shell:42', 'shell:42'],
+        opened: ['shell:42', 'shell:42'], inputs: ['1:A', '2:B'], acks: [1, 1], retained: [false, true], replacements: 1, iceEvents: 0});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
