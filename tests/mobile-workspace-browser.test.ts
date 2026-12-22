@@ -11,7 +11,10 @@ import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 
 declare const active: any;
 declare const data: any;
+declare const panes: any[];
 declare const lineComposing: boolean;
+declare function addPane(id: string): void;
+declare function setActive(pane: unknown): void;
 declare function openWeb(target: string): Promise<void>;
 declare function refresh(): Promise<void>;
 
@@ -161,6 +164,30 @@ test('phone terminal keys follow only the active agent’s observed question, wi
     await page.evaluate(() => active.attach(active.id)); // replacing the connection resets its manual choice
     await page.waitForFunction(() => active.conn?.terminal?.isOpen() && !active.conn.replaying);
     await visible(false);
+
+    await update(question, true);
+    await page.evaluate(() => addPane('other'));
+    await page.waitForFunction(() => active.id === 'other' && panes.length === 2 &&
+      panes.every(pane => pane.conn?.terminal?.isOpen() && !pane.conn.replaying));
+    await visible(false);
+    await toggle.tap();
+    await visible(true);
+    const switched = await page.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>('#keys')!;
+      strip.scrollLeft = strip.scrollWidth;
+      const before = strip.scrollLeft;
+      const next = panes.find(pane => pane.id === 'asking');
+      // Selecting the attached question pane leaves the strip displayed throughout the switch.
+      setActive(next);
+      return {before, after: strip.scrollLeft, open: !strip.hidden && strip.classList.contains('keys-requested'),
+        samePane: active === next, interruptLeft: strip.querySelector('[data-k="cc"]')!.getBoundingClientRect().left,
+        width: innerWidth};
+    });
+    assert.ok(switched.before > 0);
+    assert.equal(switched.samePane, true);
+    assert.equal(switched.open, true);
+    assert.equal(switched.after, 0, 'switching directly to a question resets the visible strip');
+    assert.ok(switched.interruptLeft >= switched.width, 'the interrupt segment is offscreen on the new terminal');
     await page.context().close();
   } finally { await mesh.stop(); }
 });

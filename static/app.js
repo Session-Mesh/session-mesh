@@ -4995,8 +4995,8 @@ function syncPhoneKeyBar() {
   keys.classList.toggle("keys-requested", open);
   toggle.setAttribute("aria-expanded", String(open));
   // A display:none strip reports scrollLeft=0 but can retain its previous offset.
-  // Reset after revealing it too, so the interrupt segment never opens under a finger.
-  if (wasOpen !== open) keys.scrollLeft = 0;
+  // Reveal the main keys on opening or changing terminals, even if the bar stays visible.
+  if (wasOpen !== open || (!sameConnection && open)) keys.scrollLeft = 0;
 }
 
 function syncMobileSessionTitle() {
