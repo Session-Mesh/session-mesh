@@ -166,13 +166,19 @@ describe('pane actions in the real app', {skip}, () => {
       ui('paneActions.sessionRequest.assignFolder', {agent: base.source.id})));
     assert.deepEqual(await dialog.locator('dt').allTextContents(), [ui('paneActions.sessionRequest.listFolder')]);
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [assignment.folder]);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/assign-folder/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click(),
+    ]);
     await waitFor('folder decision', 5000, () => decisions.length === 3);
     assert.deepEqual(decisions[2], {approve: true, claim_nonce: claimNonce, reviewed_details: true});
 
     await review({...command, id: 'refuse-shell'});
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click();
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/refuse-shell/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click(),
+    ]);
     await waitFor('shell refusal', 5000, () => decisions.length === 4);
     assert.equal(decisions.length, 4);
     assert.deepEqual(decisions[3], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
