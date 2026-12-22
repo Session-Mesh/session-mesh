@@ -322,6 +322,23 @@ test('a retained signed approval survives reload only for the same account, runn
     assert.equal(await page.getByText('account.runnerQrFingerprint').isVisible(), true);
     await page.getByRole('button', {name: 'common.cancel'}).click();
     assert.equal(await expiredPrompt, null);
+    const scanned = page.evaluate(async () => {
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+      const resolve = api.createPublicRunnerQrResolver({
+        MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, browserRenewalV1: true},
+      }, document, () => 'prefilled');
+      return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+        'subject-retained', new AbortController().signal);
+    });
+    const scannedInput = page.getByRole('textbox', {name: 'account.runnerQrInput'});
+    assert.equal(await scannedInput.inputValue(), 'prefilled');
+    const renewHelp = page.getByText('account.runnerRenewHelp', {exact: true});
+    const hiddenWithScan = await renewHelp.isHidden();
+    await scannedInput.fill('');
+    const restoredAfterScan = await renewHelp.isVisible();
+    await page.getByRole('button', {name: 'common.cancel'}).click();
+    assert.equal(await scanned, null);
+    assert.ok(hiddenWithScan && restoredAfterScan, 'clearing a scan restores renewal help');
     const renewal = page.evaluate(async () => {
       const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const resolve = api.createPublicRunnerQrResolver({
@@ -338,11 +355,20 @@ test('a retained signed approval survives reload only for the same account, runn
     const button = page.getByRole('button', {name: 'account.runnerRenew', exact: true});
     await button.waitFor({timeout: 5000});
     const input = page.getByRole('textbox', {name: 'account.runnerQrInput'});
+    const notice = page.getByText('account.runnerRenewHelp', {exact: true});
+    assert.equal(await notice.isVisible(), true);
     await input.fill('manual');
+    await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
+    const invalid = page.getByText('account.runnerQrInvalid', {exact: true});
+    assert.equal(await invalid.isVisible(), true);
     assert.equal(await button.isVisible(), false);
+    const noticeWhileTyping = await notice.isVisible();
     await input.fill('');
+    const errorAfterClearing = await invalid.isVisible();
+    assert.equal(await notice.isVisible(), true);
     await button.click();
     assert.deepEqual(await renewal, {hasDigest: true, grants: false});
+    assert.deepEqual({noticeWhileTyping, errorAfterClearing}, {noticeWhileTyping: false, errorAfterClearing: false});
     await page.clock.setFixedTime(new Date(first.certificateEnd));
     const replace = page.evaluate(async () => {
       const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
