@@ -219,7 +219,7 @@
   mesh_update_report
   mesh_update_image_url
   mesh_update_image)
- (libraries yojson unix))
+ (libraries mesh_environment yojson unix))
 
 ; The PTY host's schedule of that check: one fiber, a bounded Eio child.
 
@@ -227,7 +227,7 @@
  (name mesh_update_host)
  (wrapped false)
  (modules mesh_update_host)
- (libraries mesh_update yojson eio eio.unix unix))
+ (libraries mesh_environment mesh_update yojson eio eio.unix unix))
 
 (library
  (name mesh_agent_settings)

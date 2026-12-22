@@ -3,7 +3,6 @@ ocaml/client/bin/mesh_client_main.ml
 ocaml/history/mesh_history_index.ml
 ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml
-ocaml/lib/mesh_update_host.ml
 ocaml/platform/mesh_platform.ml
 ocaml/runner/bin/mesh_runner_main.ml
 ocaml/runner_commands/board_mcp_native.ml
