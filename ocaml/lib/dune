@@ -96,6 +96,7 @@
  (libraries
   mesh_agent_resume_preset
   mesh_platform
+  mesh_environment
   mesh_pty_agent_stop
   mesh_project_store
   mesh_project_observation

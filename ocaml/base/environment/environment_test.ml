@@ -195,6 +195,26 @@ let stop_grace () =
     [None, 3.; Some "", 3.; Some "0", 0.; Some " 0.5 ", 0.5; Some "3", 3.;
      Some "-1", 3.; Some "3.1", 3.; Some "nan", 3.; Some "inf", 3.]
 
+let pty_settings () =
+  List.iter (fun (raw, expected) ->
+      let getenv key =
+        Alcotest.(check string) "lease key" "MESH_PTYHOST_HUMAN_LEASE_GRACE" key;
+        raw
+      in
+      Alcotest.(check (float 0.)) "lease grace" expected (read ~getenv human_lease_grace))
+    [None, 600.; Some "", 600.; Some "nan", 600.; Some "inf", 600.;
+     Some "-1", 600.; Some "0", 0.; Some " 0.5 ", 0.5; Some "700", 700.];
+  let names = List.map name pty_inherited in
+  Alcotest.(check int) "unique keys" 18 (List.length (List.sort_uniq String.compare names));
+  Alcotest.(check bool) "no session token" false (List.mem (name session_token) names);
+  List.iter (fun key ->
+      let getenv key_name =
+        Alcotest.(check string) "raw key" (name key) key_name;
+        Some ""
+      in
+      Alcotest.(check (option string)) "keep empty" (Some "") (read ~getenv key))
+    (pty_agent_uid :: pty_observe_basename :: pty_inherited)
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -212,5 +232,6 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "PTY host" `Quick pty_settings;
                   Alcotest.test_case "agent stop grace" `Quick stop_grace;
                   Alcotest.test_case "observation" `Quick observation]]
