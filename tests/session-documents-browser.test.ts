@@ -850,10 +850,10 @@ describe('session documents', {skip}, () => {
         const loads = await page.evaluate(id => panes.find(p => p.id === id).frameLoadSerial, webId(doc));
         await page.evaluate(id => addPane(id), HID);
         await cardShown();
-        // The new column lays the columns out again, which re-inserts the document's frame: it
-        // reloads. Clicking before that load ends clicks a page about to be replaced.
-        await page.waitForFunction(([id, n]) => panes.find(p => p.id === id).frameLoadSerial > (n as number),
-          [webId(doc), loads], {timeout: 5000});
+        // Adding a column keeps the existing document connected. A reload would
+        // discard its state and invalidate the already-shown case.
+        assert.equal(await page.evaluate(id => panes.find(p => p.id === id).frameLoadSerial, webId(doc)),
+          loads, 'opening the history column preserves the loaded document');
         await page.evaluate(id => setActive(panes.find(p => p.id === id)), webId(doc));
         fetched.length = 0;
       }
