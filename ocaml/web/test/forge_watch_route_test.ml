@@ -2596,17 +2596,51 @@ let fixture_project_title = String.concat "" (List.init 120 (fun _ -> "漢"))
 
 let publication_failures () =
   let module Credentials = Forge_watch_credentials in
+  List.iter (fun replace ->
+      with_runtime ~credential:false (fun h ->
+          let attempts = ref 0 and staging = ref "" in
+          let unlink_stage path =
+            incr attempts;
+            staging := path;
+            if replace && !attempts = 1 then (
+              Unix.unlink path;
+              Out_channel.with_open_bin path (fun out -> output_string out "replacement"));
+            raise (Unix.Unix_error (Unix.EIO, "fixture", ""))
+          in
+          let credentials = Credentials.make ~unlink_stage ~tokens_dir:h.tokens
+              ~read:(Runtime.token ~tokens_dir:h.tokens) ~now:h.backend.now ~identity:h.backend.identity
+              (fun _ ~token:_ -> Ok (200, {|{"id":1}|})) in
+          Alcotest.(check bool) "failed cleanup cannot report success" true
+            (credentials.add ~host:"github.com" ~account:None ~token:"ghp_fixture"
+             = Error Credentials.Durability_unknown);
+          Alcotest.(check int) "retry only the original staging link"
+            (if replace then 1 else 2) !attempts;
+          if replace then
+            Alcotest.(check string) "replacement untouched" "replacement"
+              (In_channel.with_open_bin !staging In_channel.input_all)
+          else
+            Alcotest.(check int) "persistent failure leaves the second link visible" 2
+              (Unix.stat !staging).st_nlink))
+    [ false; true ];
   with_runtime ~credential:false (fun h ->
       let fail () = raise (Unix.Unix_error (Unix.EIO, "fixture", "")) in
       let read = Runtime.token ~tokens_dir:h.tokens in
-      let credentials = Credentials.make ~unlink_stage:(fun _ -> fail ())
+      let attempts = ref 0 in
+      let unlink_stage path =
+        incr attempts;
+        if !attempts = 1 then fail () else Unix.unlink path
+      in
+      let credentials = Credentials.make ~unlink_stage
           ~tokens_dir:h.tokens ~read ~now:h.backend.now ~identity:h.backend.identity
           (fun _ ~token:_ -> Ok (200, {|{"id":1}|})) in
       let host = "github.com" in
       Alcotest.(check bool) "failed cleanup after publication is reported" true
         (credentials.add ~host ~account:None ~token:"ghp_fixture" = Error Credentials.Durability_unknown);
-      Alcotest.(check int) "published target still has its staging link" 2
+      Alcotest.(check int) "retry cleanup exactly once" 2 !attempts;
+      Alcotest.(check int) "published target has no staging link" 1
         (Unix.stat (Filename.concat h.tokens host)).st_nlink;
+      Alcotest.(check bool) "published credential is readable after cleanup" true
+        (read ~account:None host = Ok "ghp_fixture");
       let path = Filename.concat h.tokens "settings.json" in
       let sync_dir fd =
         Alcotest.(check bool) "settings are visible before directory sync" true (Sys.file_exists path);

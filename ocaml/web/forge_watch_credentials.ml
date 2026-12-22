@@ -213,10 +213,10 @@ let token_active send host token =
 let close fd = os (fun () -> Unix.close fd) ()
 let remove path = os (fun () -> Unix.unlink path) ()
 
-let stage_matches fd path =
+let stage_matches ?(links = 1) fd path =
   let safe st =
     st.Unix.st_kind = Unix.S_REG && st.st_uid = Unix.geteuid ()
-    && st.st_perm = 0o600 && st.st_nlink = 1
+    && st.st_perm = 0o600 && st.st_nlink = links
   in
   os
     (fun () ->
@@ -443,8 +443,16 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                                 Unix.link stage target;
                                 (* Once linked, publication is visible. A leftover second
                                    link also makes the target unreadable by the provider. *)
-                                os (fun () -> unlink_stage stage; sync_dir dir_fd; Ok ())
-                                  (Error Durability_unknown)
+                                let unlinked = os (fun () -> unlink_stage stage; true) false in
+                                if unlinked then
+                                  os (fun () -> sync_dir dir_fd; Ok ()) (Error Durability_unknown)
+                                else (
+                                  (* Only retry while both names still identify the opened file.
+                                     A failed first unlink always leaves publication uncertain. *)
+                                  if stage_matches ~links:2 fd target && stage_matches ~links:2 fd stage then
+                                    os (fun () -> unlink_stage stage) ();
+                                  os (fun () -> sync_dir dir_fd) ();
+                                  Error Durability_unknown)
                               with Unix.Unix_error (Unix.EEXIST, _, _) -> Error Account_exists)))
                   (Error Write_failed)))
   in
