@@ -26,9 +26,13 @@ const array = (value: unknown) => Array.isArray(value) ? value : [];
 function projectTitle(catalog: {machine_id?: unknown; projects?: unknown} | null, session: SessionIdentity, cwd: string) {
   const machine = text(catalog?.machine_id);
   let attached: string | undefined, nearest = '', depth = 0;
+  const matches = (ref: {machine_id?: unknown; name?: unknown; created?: unknown} | null) => ref?.machine_id === machine &&
+    ref.name === session.name && ref.created === session.created;
   for (const project of array(catalog?.projects)) {
-    if (machine && array(project?.sessions).some(ref => ref?.machine_id === machine &&
-        ref.name === session.name && ref.created === session.created)) {
+    // A project may carry the same attachment in both catalogue formats.
+    if (machine && (array(project?.sessions).some(matches) ||
+        array(project?.participations).some(p => p?.recorded_relation === 'active' &&
+          p.target?.kind === 'mesh' && matches(p.target)))) {
       attached = attached === undefined ? text(project.title) : '';
     }
     let longest = 0;
