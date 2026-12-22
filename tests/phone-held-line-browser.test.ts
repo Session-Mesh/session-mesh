@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
 import type {Page} from 'playwright-core';
-import {REPO, TerminalMesh, rows, skip, withoutSince} from './terminal-browser-lib.ts';
+import {REPO, TerminalMesh, countRows, rows, skip, waitForRow, withoutSince} from './terminal-browser-lib.ts';
 
 const VIEW = {width: 1280, height: 800};
 const HOLD_BOUND = 10_000;
@@ -32,7 +32,8 @@ after(async () => { await mesh?.stop(); });
 
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
-declare const active: {id: string; provisional?: boolean; conn: {name: string; created: number; terminal: object | null} | null} | null;
+declare const active: {id: string; provisional?: boolean; inputAck?: {version: number};
+  conn: {name: string; created: number; cacheRestore: boolean; terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
 declare const inventoryObserved: boolean;
 declare const paneTargets: {identity(id: string): unknown};
@@ -54,13 +55,19 @@ const held = (page: Page): Promise<Held> => page.evaluate(() => ({pending: !!lin
   status: document.querySelector('#line + section')?.textContent ?? ''}));
 
 /** Reload with every listing delayed, then Enter on a line while the pane is still unnamed. */
-async function holdLine(marker: string): Promise<{page: Page; release: () => void}> {
-  const page = await mesh.openPage('alpha', VIEW);
+async function holdLine(marker: string, cachedV1 = false): Promise<{page: Page; release: () => void}> {
+  const page = await mesh.openPage('alpha', cachedV1 ? {width: 390, height: 844} : VIEW,
+    undefined, undefined, {phone: cachedV1});
   // A reload can attach before the next listing only with a cached ACK identity.
   await page.waitForFunction(() => {
     const known = Progress.readKnown(store.get(KNOWN_KEY, null));
     return ['alpha', 'beta'].every(name => known?.rows.some(row =>
       row.name === name && row.created !== null && row.created > 0 && row.pty_capabilities?.length));
+  });
+  if (cachedV1) await page.evaluate(() => {
+    const known = JSON.parse(localStorage.getItem('mesh.knownSessions')!);
+    known.rows.find((row: {name: string}) => row.name === 'alpha').pty_capabilities = ['acknowledged_input_v1'];
+    localStorage.setItem('mesh.knownSessions', JSON.stringify(known));
   });
   let release!: () => void;
   const listing = new Promise<void>(resolve => { release = resolve; });
@@ -76,6 +83,7 @@ async function holdLine(marker: string): Promise<{page: Page; release: () => voi
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha',
       undefined, {timeout: 30_000});
     assert.equal(await page.evaluate(() => !!active?.provisional), true, 'the pane is not named yet');
+    if (cachedV1) await page.waitForFunction(() => active?.inputAck?.version === 1 && active.conn?.cacheRestore === false);
     await page.evaluate((text) => { line.value = text; enterLine(); }, marker);
     const state = await held(page);
     assert.equal(state.pending, true);
@@ -243,6 +251,20 @@ test('an open socket does not send a line before terminal binding is confirmed',
     return false;
   }, marker, {timeout: 20_000});
   await page.context().close();
+});
+
+test('a phone preserves held Enter when cached ACK v1 upgrades to v2 for the same incarnation', {skip}, async () => {
+  const marker = 'HELD_LINE_ACK_UPGRADE';
+  const {page, release} = await holdLine('echo ' + marker, true);
+  try {
+    const created = await page.evaluate(() => active!.conn!.created);
+    release();
+    await page.waitForFunction(() => !linePending && active?.inputAck?.version === 2);
+    assert.equal(await page.evaluate(() => active!.conn!.created), created);
+    assert.equal(await page.evaluate(() => line.value), '', 'the held line was submitted');
+    await waitForRow(page, marker);
+    assert.equal(countRows(await rows(page), marker), 1, 'one Enter executed the command once');
+  } finally { await page.context().close(); }
 });
 
 test('the pane switched to another session during the wait: sent nowhere, text kept', {skip}, async () => {
