@@ -916,7 +916,27 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
 // A local WebRTC runner and in-memory coordinator exercise the public app from
 // signedIn through the real chooser, signed pairing and interactive transport.
 // Only the UI shell, session data and the missing ICE notification are fixtures.
-test('a visible tab resumes the exact second terminal once when back online without an ICE event', {skip}, async () => {
+test('a visible tab resumes the exact second terminal once when back online without an ICE event', {skip}, async t => {
+  // Use the runner's actual projection. Only one of the two shells is attached to Build.
+  const {ownerWorkspace} = await import('../backend/readonly-runner/owner-workspace.ts');
+  const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+  const dir = await mkdtemp((await import('node:os')).tmpdir() + '/mesh-handoff-');
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const sessions = [{name: 'shell', created: 43}, {name: 'shell', created: 42}, {name: 'logs', created: 41}];
+  const save = (file: string, value: unknown) => writeFile(dir + '/' + file, JSON.stringify(value));
+  const live = [
+    {...sessions[0], org: {label: 'Other', folder: 'Archive', rank: 0}, cwd: '/tools/old'},
+    {...sessions[1], org: {label: 'Review', folder: 'Today', rank: 2}, cwd: '/tools/src'},
+    {...sessions[2], org: {label: 'Monitor', folder: 'Ops', rank: 1}, cwd: '/tools/log'},
+  ].map(row => ({...row, agent: {type: 'cli', session_id: String(row.created)}}));
+  await save('sessions-snapshot.json', {live});
+  await save('pinned-sessions.json', ['42', '41'].map(id => ({agent: 'cli', id})));
+  await save('projects.json', {machine_id: 'here', projects: [
+    {title: 'Tools', folders: ['/tools']},
+    {title: 'Build', participations: [{id: 'p', recorded_relation: 'active',
+      target: {kind: 'mesh', machine_id: 'here', ...sessions[1]}}]},
+  ]});
+  const display = await ownerWorkspace(dir, sessions);
   const {build} = await import('esbuild');
   const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
   const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts', contents: source + `
@@ -943,17 +963,11 @@ test('a visible tab resumes the exact second terminal once when back online with
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
       });
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await page.evaluate(async () => {
+      await page.evaluate(async ({sessions, display}) => {
         const w = window as any, api = w.Handoff;
         const trace = w.trace = {selections: 0, selected: [] as string[], opened: [] as string[],
           inputs: [] as string[], acks: [] as number[], retained: [] as boolean[], replacements: 0, iceEvents: 0};
         const account = 'A'.repeat(43), runner = {registrationId: 'reg', runnerId: 'run'};
-        const sessions = [{name: 'shell', created: 43}, {name: 'shell', created: 42}, {name: 'logs', created: 41}];
-        const display = [
-          {label: 'Other', agent: 'cli', folder: 'Archive', project: 'Tools', directory: 'old', pinned: false, rank: 0},
-          {label: 'Review', agent: 'cli', folder: 'Today', project: 'Build', directory: 'src', pinned: true, rank: 2},
-          {label: 'Monitor', agent: 'cli', folder: 'Ops', project: 'Tools', directory: 'log', pinned: true, rank: 1},
-        ];
         const store = api.createHostedRunnerCertificateStore({accountNamespace: account, runner, enabled: true});
         await store.prepare();
         const browserCert = (await store.load()).browserCertificate;
@@ -1077,7 +1091,7 @@ test('a visible tab resumes the exact second terminal once when back online with
           window.addEventListener('online', () => { w.online = true; }, {once: true});
         };
         api.login();
-      });
+      }, {sessions, display});
       await page.locator('button[data-runner-select]').click();
       await page.getByText('account.runnerQrContinue', {exact: true}).click();
       const menu = page.locator('.account-runner-session-menu[data-workspace="true"]');
