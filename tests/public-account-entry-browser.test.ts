@@ -936,7 +936,7 @@ test('a visible tab resumes the exact second terminal once when back online with
       await page.route('**/*', route => route.fulfill({contentType:'text/html', body:`
         <meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
         <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
-        <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section><div id="list"></div>`}));
+        <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section><input id="filter"><div id="list"></div>`}));
       await page.goto('https://app.example.test/app/');
       await page.evaluate(() => {
         (window as any).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
@@ -948,7 +948,12 @@ test('a visible tab resumes the exact second terminal once when back online with
         const trace = w.trace = {selections: 0, selected: [] as string[], opened: [] as string[],
           inputs: [] as string[], acks: [] as number[], retained: [] as boolean[], replacements: 0, iceEvents: 0};
         const account = 'A'.repeat(43), runner = {registrationId: 'reg', runnerId: 'run'};
-        const sessions = [{name: 'shell', created: 43}, {name: 'shell', created: 42}];
+        const sessions = [{name: 'shell', created: 43}, {name: 'shell', created: 42}, {name: 'logs', created: 41}];
+        const display = [
+          {label: 'Other', agent: 'cli', folder: 'Archive', project: 'Tools', directory: 'old', pinned: false, rank: 0},
+          {label: 'Review', agent: 'cli', folder: 'Today', project: 'Build', directory: 'src', pinned: true, rank: 2},
+          {label: 'Monitor', agent: 'cli', folder: 'Ops', project: 'Tools', directory: 'log', pinned: true, rank: 1},
+        ];
         const store = api.createHostedRunnerCertificateStore({accountNamespace: account, runner, enabled: true});
         await store.prepare();
         const browserCert = (await store.load()).browserCertificate;
@@ -996,7 +1001,11 @@ test('a visible tab resumes the exact second terminal once when back online with
             if (!ready) {
               api.parsePairingReadyFrame(event.data, api.decodeBase64url32(answer.pairing_v1.attempt_nonce));
               ready = true;
-              channel.send(JSON.stringify({v: 2, t: 'inventory', sessions}));
+              // A new inventory can arrive in a different order. The other
+              // incarnation still comes first, and pin order follows rank.
+              const order = turn === 1 ? [0, 1, 2] : [0, 2, 1];
+              channel.send(JSON.stringify({v: 3, t: 'workspace',
+                sessions: order.map(i => sessions[i]), display: order.map(i => display[i])}));
             } else if (row.t === 'select') {
               trace.selected.push(row.name + ':' + row.created);
               channel.send('{"v":2,"t":"history_end"}');
@@ -1071,8 +1080,29 @@ test('a visible tab resumes the exact second terminal once when back online with
       });
       await page.locator('button[data-runner-select]').click();
       await page.getByText('account.runnerQrContinue', {exact: true}).click();
-      await page.locator('.account-runner-session-menu li button').nth(1).click();
+      const menu = page.locator('.account-runner-session-menu[data-workspace="true"]');
+      const labels = menu.locator('li button .name');
+      const checkWorkspace = async () => {
+        const rows = menu.locator('li.group:visible, li button:visible .name');
+        assert.deepEqual(await rows.allTextContents(), ['★ pins.groupLabel (2)', 'Monitor', 'Review', 'Archive (1)', 'Other']);
+        const current = menu.locator('button[aria-current="true"]');
+        assert.equal(await current.locator('.name').textContent(), 'Review');
+        assert.equal(await current.locator('.meta:not(.account-runner-session-created)').textContent(), 'shell · src');
+        // Pins form their own group, but the original folder remains searchable.
+        await page.locator('#filter').fill('Today');
+        assert.deepEqual(await rows.allTextContents(), ['★ pins.groupLabel (1)', 'Review']);
+        await page.locator('#filter').fill('');
+        const view = (detail: string) => menu.evaluate((el, detail) =>
+          el.dispatchEvent(new CustomEvent('mesh-workspace-view', {detail})), detail);
+        await view('projects');
+        assert.deepEqual(await rows.allTextContents(), ['Tools (2)', 'Monitor', 'Other', 'Build (1)', 'Review']);
+        await view('sessions');
+        assert.deepEqual(await labels.allTextContents(), ['Monitor', 'Review', 'Other']);
+        assert.equal(await current.locator('.name').textContent(), 'Review');
+      };
+      await labels.nth(1).click();
       await page.waitForFunction(() => (window as any).trace.opened.length === 1);
+      await checkWorkspace();
       await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 65)));
       await page.waitForFunction(() => (window as any).trace.acks.length === 1);
       await page.context().setOffline(true);
@@ -1083,6 +1113,7 @@ test('a visible tab resumes the exact second terminal once when back online with
       await page.waitForFunction(() => (window as any).online);
       await page.clock.fastForward(8001);
       await page.waitForFunction(() => (window as any).trace.opened.length === 2, null, {timeout: 10000});
+      await checkWorkspace();
       await page.evaluate(() => (window as any).channel.send(Uint8Array.of(0, 0, 0, 1, 66)));
       await page.waitForFunction(() => (window as any).trace.acks.length === 2);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
