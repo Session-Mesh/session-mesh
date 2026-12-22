@@ -191,6 +191,7 @@ tests/public-ci-workflow-macos.test.ts
 tests/public-ci-workflow.test.ts
 tests/pwa-icons.test.ts
 tests/quint-lifecycle-checker.test.ts
+tests/readonly-runner-inventory.test.ts
 tests/release-floor-scripts.test.ts
 tests/release-scripts.test.ts
 tests/release-sqlite.test.ts

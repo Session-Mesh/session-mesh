@@ -3664,7 +3664,12 @@ class Pane {
         (recoveredLineTarget.name !== name || recoveredLineTarget.created !== session?.created)) {
       saveRecoveredLine();
     }
-    this.detach();
+    // A held Enter can span the first identification of its own pane.
+    // Navigation and subsequent incarnation changes must still cancel it.
+    const identifying = opts.refreshBinding && previousConnection?.name === name &&
+      previousConnection.created == null && Number.isFinite(session?.created) && session.created > 0 &&
+      rowAuthoritative(session) && linePending?.hold && !lineDictationOrigin;
+    this.detach({identifying});
     this.inputLease = this.inputLeaseFor(name);
     this.renderRetainedInput();
     // xterm's reset temporarily clears the viewport row height.  If a pending
@@ -3964,12 +3969,12 @@ class Pane {
     };
   }
 
-  detach() {
+  detach({identifying = false} = {}) {
     if (!this.conn) return;
     // The field's text still belongs to this connection. Save before any
     // detach (including a cached page or an involuntary reconnect), even when
     // a later attach selects the same name with a different creation time.
-    if (this === active) savePhoneLine();
+    if (this === active && !identifying) savePhoneLine();
     // A recovered editor draft stays in the browser when its terminal closes.
     // Release its reservation while the original transport is still bound.
     const key = `${this.conn.name}\0${this.conn.created}`;
@@ -8309,7 +8314,7 @@ function syncPanesWithListing(observedInventory, catalogueChanged) {
               ![...p.inputAcks.values()].some((entry) => entry.input.pendingBytes || entry.lease?.dirty)));
           if (p.conn?.ended || refreshBinding) {
             const focusTerminal = active === p && p.conn?.name === p.id && p.conn?.focusRequested === true;
-            p.attach(p.id, { focusTerminal });
+            p.attach(p.id, { focusTerminal, refreshBinding });
           }
         }
       }
@@ -10262,10 +10267,14 @@ function restorePhoneLine() {
     // focus. Surface its stranded draft using the existing recovery UI.
     // Never infer that a missing row during a partial listing is obsolete.
     if (listingObserved()) {
+      const metadata = MeshPaneActions.transport.parseTransportSessionListing(lastListing.transport_session_listing);
+      if (metadata === null) return;
       for (const [draftKey, draft] of phoneDrafts) {
         const [name, created] = JSON.parse(draftKey);
         const row = find(name);
-        if (row && (!rowAuthoritative(row) || row.created === created)) continue;
+        const revoked = metadata?.revoked?.some(entry => entry.name === name && entry.created === created);
+        if (!revoked && (row ? !rowAuthoritative(row) || row.created === created
+          : metadata?.coverage.kind === "scoped")) continue;
         phoneDrafts.delete(draftKey);
         lineRecovery = {target: {displayName: name}, text: draft.text,
           result: {kind: "refused", frames: 0, wireBytes: 0, reason: t("line.draftTargetChanged")}};

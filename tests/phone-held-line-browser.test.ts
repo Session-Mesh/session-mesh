@@ -38,6 +38,7 @@ declare const inventoryObserved: boolean;
 declare const paneTargets: {identity(id: string): unknown};
 declare function find(id: string): unknown;
 declare function rowAuthoritative(session: unknown): boolean;
+declare const lineRecovery: {text: string} | null;
 declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
 declare function setActive(pane: typeof active): void;
@@ -141,10 +142,16 @@ for (const reselect of [false, true]) test(reselect
   } finally { pending = false; await page.context().close(); }
 });
 
-test('a bound terminal waits for the first observed listing before sending a held line', {skip}, async () => {
+for (const scenario of ['bound', 'identifying', 'replaced'] as const) test({
+  bound: 'a bound terminal waits for the first observed listing before sending a held line',
+  identifying: 'a phone preserves held Enter when the same session first becomes identified',
+  replaced: 'a phone cancels held Enter when the known incarnation changes',
+}[scenario], {skip}, async () => {
   let pending = true;
-  const marker = 'HELD_LINE_OBSERVED_7821';
-  const page = await mesh.openPage('alpha', VIEW, undefined, undefined, {routes: async page => {
+  const phone = scenario !== 'bound';
+  const marker = 'HELD_LINE_' + scenario;
+  const page = await mesh.openPage('alpha', phone ? {width: 390, height: 844} : VIEW,
+    undefined, undefined, {phone, routes: async page => {
     await page.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
       const listing = await response.json() as {management?: Record<string, unknown>};
@@ -155,12 +162,20 @@ test('a bound terminal waits for the first observed listing before sending a hel
   }});
   try {
     assert.equal(await page.evaluate(() => lastListing?.management?.state), 'pending');
+    if (scenario === 'identifying') await page.evaluate(() => { Reflect.deleteProperty(active!.conn!, 'created'); });
+    if (scenario === 'replaced') await page.evaluate(() => { active!.conn!.created -= 1; });
     await page.evaluate(text => { line.value = text; enterLine(); }, `echo ${marker}`);
     assert.equal((await held(page)).pending, true, 'binding alone does not settle a pending inventory');
     assert.equal(await page.evaluate(() => line.value), `echo ${marker}`);
     assert.equal(await flashText(page), '', 'no premature missing-target refusal');
     pending = false;
     await page.evaluate(() => refresh());
+    if (scenario === 'replaced') {
+      await page.waitForFunction(() => !linePending && line.readOnly && line.value === '');
+      assert.equal(await page.evaluate(() => lineRecovery?.text), `echo ${marker}`);
+      assert.ok(!(await rows(page)).join('\n').includes(marker));
+      return;
+    }
     await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
     await page.waitForFunction(wanted => {
       const buffer = (active as unknown as {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}}})
