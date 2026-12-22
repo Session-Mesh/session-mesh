@@ -164,6 +164,8 @@ describe('mobile chrome', {skip}, () => {
       setActive(selected);
       return keys.scrollLeft === 0;
     }), true);
+    assert.equal(await phone.locator('#keys').isVisible(), false);
+    await phone.locator('#line-keys').tap();
     const placement = await phone.evaluate(async () => {
       const keys = document.querySelector('#keys') as HTMLElement;
       const key = keys.querySelector('[data-k="cc"]') as HTMLElement;
