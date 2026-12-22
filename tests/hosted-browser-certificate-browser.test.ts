@@ -337,8 +337,24 @@ test('a retained signed approval survives reload only for the same account, runn
       assert.equal(await deadline.count(), 0);
       assert.equal(await page.getByRole('button', {name: 'account.runnerRenew'}).isVisible(),
         message === 'account.runnerRenewHelp');
+      let certificateExpired = false;
+      if (message === 'account.runnerRenewHelp') {
+        // A second suspension can outlast the certificate while Renew is visible.
+        await page.clock.setFixedTime(new Date(first.certificateEnd));
+        const renew = page.getByRole('button', {name: 'account.runnerRenew', exact: true});
+        await renew.click();
+        await renew.waitFor({state: 'hidden', timeout: 3000});
+        certificateExpired = await page.getByText('account.runnerCertificateExpired', {exact: true}).isVisible();
+        const invitation = page.getByRole('textbox', {name: 'account.runnerQrInput'});
+        assert.ok(await invitation.isEditable());
+        await invitation.fill('new');
+        await invitation.fill('');
+        assert.equal(await renew.isVisible(), false);
+        assert.ok(await page.getByRole('button', {name: 'account.runnerQrPrepare'}).isEnabled());
+      }
       await page.getByRole('button', {name: 'common.cancel'}).click();
       assert.equal(await choice, 'cancelled');
+      if (message === 'account.runnerRenewHelp') assert.ok(certificateExpired, 'renewal must explain certificate expiry');
     }
     await page.clock.setFixedTime(new Date(Date.now() + 2 * 3600_000));
     const expiredPrompt = page.evaluate(async () => {
