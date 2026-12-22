@@ -74,21 +74,24 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     let prepared: TrustedPublicPairing | null = null;
     const renewalEnabled = host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
       host.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true;
+    const showExpiry = (saved: 'expired' | 'certificate-expired') => {
+      expiryNotice = doc.createElement('p');
+      expiryNotice.textContent = saved === 'certificate-expired'
+        ? t('account.runnerCertificateExpired') : t('account.runnerApprovalExpired');
+      expiryNotice.hidden = !!input.value;
+      help.before(expiryNotice);
+      if (saved === 'expired' && renewalEnabled) {
+        expiryNotice.textContent = t('account.runnerRenewHelp');
+        expiryNotice.after(renew);
+        renew.hidden = !!input.value;
+      }
+    };
     if (!input.value || renewalEnabled) {
       const saved = await certificateStore.pairingStatus();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
       // A scan takes priority. Offer renewal only after the user clears it.
       if (saved === 'expired' || saved === 'certificate-expired') {
-        expiryNotice = doc.createElement('p');
-        expiryNotice.textContent = saved === 'certificate-expired'
-          ? t('account.runnerCertificateExpired') : t('account.runnerApprovalExpired');
-        expiryNotice.hidden = !!input.value;
-        help.before(expiryNotice);
-        if (saved === 'expired' && renewalEnabled) {
-          expiryNotice.textContent = t('account.runnerRenewHelp');
-          expiryNotice.after(renew);
-          renew.hidden = !!input.value;
-        }
+        showExpiry(saved);
       } else if (saved && !input.value) {
         prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
           browserCertificate: saved.browserCertificate, directScopedInventory: true};
@@ -147,7 +150,41 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
       signal.addEventListener('abort', abort, {once: true});
       dialog.addEventListener('cancel', onCancel);
       cancel.addEventListener('click', abort);
-      confirm.addEventListener('click', () => finish(prepared));
+      const showInvitation = () => {
+        // A revoked approval can still verify locally, even for the same runner key.
+        // Leave storage intact until a replacement has been verified.
+        prepared = null;
+        help.textContent = t('account.runnerQrHelp');
+        pin.hidden = true; pin.textContent = '';
+        again.hidden = true; confirm.hidden = true;
+        disposeCamera = attachCamera(input, prepare, error, runner, t);
+        input.hidden = false; prepare.hidden = false;
+        input.focus();
+      };
+      confirm.addEventListener('click', async () => {
+        if (settled || !prepared || confirm.disabled) return;
+        const choice = prepared;
+        if (!choice.retainedApproval) { finish(choice); return; }
+        // A suspended tab may resume after expiry or a change in another tab.
+        // Recheck the displayed approval before the selection can be sent.
+        confirm.disabled = true;
+        const current = await certificateStore.pairingStatus();
+        confirm.disabled = false;
+        if (settled || signal.aborted || prepared !== choice) return;
+        if (current === 'expired' || current === 'certificate-expired') {
+          showInvitation();
+          showExpiry(current);
+          if (!renew.hidden) renew.focus();
+          return;
+        }
+        if (!current || current.envelope !== choice.retainedApproval || current.key !== choice.pinnedKey) {
+          showInvitation();
+          error.textContent = t('account.runnerPairingChanged');
+          error.hidden = false;
+          return;
+        }
+        finish(choice);
+      });
       renew.addEventListener('click', async () => {
         if (settled || prepared || renew.hidden || input.value || prepare.disabled) return;
         renew.disabled = true; prepare.disabled = true; input.disabled = true;
@@ -167,15 +204,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
       });
       again.addEventListener('click', () => {
         if (settled || again.hidden) return;
-        // A revoked approval can still verify locally, even for the same runner key.
-        // Leave storage intact until a replacement has been verified.
-        prepared = null;
-        help.textContent = t('account.runnerQrHelp');
-        pin.hidden = true; pin.textContent = '';
-        again.hidden = true; confirm.hidden = true;
-        disposeCamera = attachCamera(input, prepare, error, runner, t);
-        input.hidden = false; prepare.hidden = false;
-        input.focus();
+        showInvitation();
       });
       prepare.addEventListener('click', async () => {
         if (settled || prepared) return;
