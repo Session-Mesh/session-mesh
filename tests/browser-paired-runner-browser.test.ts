@@ -374,7 +374,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                       button.textContent === 'account.runnerPairAgain');
                     if (!input.hidden || !again?.checkVisibility()) throw new Error('pair_again_missing');
                     again.click();
-                    if (input.hidden || document.activeElement !== input ||
+                    if (current.querySelector('time') || input.hidden || document.activeElement !== input ||
                         current.querySelector('.public-runner-pin:not([hidden])') ||
                         [...current.querySelectorAll('button')].some(button => button.textContent === 'account.runnerQrContinue' && button.checkVisibility()))
                       throw new Error('retained_state_not_reset');

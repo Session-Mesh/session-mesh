@@ -260,7 +260,7 @@ test('a retained signed approval survives reload only for the same account, runn
         stale: await digestFor({now: () => loaded.browserCertificate.expires}),
         expiredStatus: await expiredStore.pairingStatus(), expiredAccess: await expiredStore.loadRetained(),
         saved, wrongCertificate, wrongKey, wrongAccount, wrongRunner, tampered, expired,
-        publicText, envelope};
+        publicText, envelope, expiry: issued + 3600};
     });
     assert.equal(first.saved, true);
     assert.equal(first.wrongCertificate, false);
@@ -298,8 +298,19 @@ test('a retained signed approval survives reload only for the same account, runn
         return {approval: result?.retainedApproval, ice: result?.rtcConfig?.iceServers};
       } finally { controller.abort(); }
     });
+    const deadline = page.locator('dialog.public-runner-pairing time');
+    await page.getByRole('button', {name: 'account.runnerQrContinue'}).waitFor();
+    const times = await deadline.evaluateAll(nodes => nodes.map(node => ({
+      date: node.getAttribute('datetime'), label: node.textContent?.trim(),
+    })));
     await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
     assert.deepEqual(await reconnected, {approval: first.envelope, ice: [{urls: 'stun:login.example.test:3478'}]});
+    assert.equal(times.length, 1);
+    assert.equal(times[0].date, new Date(first.expiry * 1000).toISOString());
+    const expectedLocal = await page.evaluate(expiry => new Intl.DateTimeFormat('en', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+    }).format(expiry * 1000), first.expiry);
+    assert.equal(times[0].label, expectedLocal);
     await page.clock.setFixedTime(new Date(Date.now() + 2 * 3600_000));
     const expiredPrompt = page.evaluate(async () => {
       const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
@@ -311,6 +322,7 @@ test('a retained signed approval survives reload only for the same account, runn
         'subject-retained', new AbortController().signal);
     });
     await page.getByText('account.runnerApprovalExpired', {exact: true}).waitFor({timeout: 5000});
+    assert.equal(await deadline.count(), 0);
     assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).count(), 0);
     assert.equal(await page.getByRole('textbox', {name: 'account.runnerQrInput'}).isVisible(), true);
     await page.getByRole('textbox', {name: 'account.runnerQrInput'}).fill(JSON.stringify({version: 1,
