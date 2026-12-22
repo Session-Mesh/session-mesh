@@ -56,10 +56,12 @@ function showInteractiveRecovery() {
   notice.className = 'account-remote-recovery';
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
-  message.textContent = window.MeshI18n.t('account.remoteRetryRequired');
+  message.dataset.i18n = 'account.remoteRetryHelp';
+  message.textContent = window.MeshI18n.t(message.dataset.i18n);
   const reload = document.createElement('button');
   reload.type = 'button'; reload.className = 'btn';
-  reload.textContent = window.MeshI18n.t('account.remoteRetryPage');
+  reload.dataset.i18n = 'account.remoteRetryPage';
+  reload.textContent = window.MeshI18n.t(reload.dataset.i18n);
   reload.addEventListener('click', () => window.location.reload());
   notice.append(message, reload);
   (section.querySelector('#account-remote-title')?.parentElement ?? section).append(notice);
