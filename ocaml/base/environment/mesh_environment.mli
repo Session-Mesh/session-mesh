@@ -37,4 +37,6 @@ val claude_entrypoint : string option key
 val codex_thread : string option key
 val work_registration : string option key
 val tracker_only : ?getenv:(string -> string option) -> string -> string option
+val session_token : string option key
+val name : 'a key -> string
 val documentation : unit -> string
