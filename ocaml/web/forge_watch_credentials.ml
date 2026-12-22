@@ -471,7 +471,7 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                   ~some:(fun a -> Option.is_some (Api.account (Api.account_name a))) account)
               then Error Write_failed
               else os (fun () -> open_lock tokens_dir) (Error Write_failed)) in
-          Fun.protect ~finally:(fun () -> identity.blocking (fun () -> close lock_fd))
+          Fun.protect ~finally:(fun () -> close lock_fd)
             (fun () ->
               let target = path ~account (if host = "github.com" then Github else Gitlab) in
               let exists = identity.blocking (fun () ->
@@ -508,7 +508,7 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
           let* lock_fd = identity.blocking (fun () ->
               if not (dirs ~account) then Error Not_found
               else os (fun () -> open_lock tokens_dir) (Error Write_failed)) in
-          Fun.protect ~finally:(fun () -> identity.blocking (fun () -> close lock_fd))
+          Fun.protect ~finally:(fun () -> close lock_fd)
             (fun () ->
               let* () = identity.blocking (fun () -> marker_clear ~account) in
               let* original = snapshot ~account ~expected Gitlab in

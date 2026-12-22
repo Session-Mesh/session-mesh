@@ -2594,6 +2594,41 @@ let project_response ?(revision = String.make 64 'b') op fields =
 
 let fixture_project_title = String.concat "" (List.init 120 (fun _ -> "漢"))
 
+let cancelled_credential_lock () =
+  let module Credentials = Forge_watch_credentials in
+  List.iter (fun replacing ->
+      with_runtime ~credential:false (fun h ->
+          let identity = { h.backend.identity with blocking = (fun f -> Eio_unix.run_in_systhread f) } in
+          (* POSIX record locks belong to the process. Checking from the
+             parent could succeed even if the cancelled request leaked its fd. *)
+          let probe state =
+            Eio.Process.run (Eio.Stdenv.process_mgr h.env)
+              [Sys.executable_name; "--probe-renewal-lock"; Filename.concat h.tokens ".renewal.lock"; state]
+          in
+          let reached = ref false in
+          let run ctx =
+            let send _ ~token:_ =
+              probe "held";
+              reached := true;
+              Eio.Cancel.cancel ctx Exit;
+              Eio.Fiber.check ();
+              Alcotest.fail "request was not cancelled"
+            in
+            let credentials = Credentials.make ~tokens_dir:h.tokens
+                ~read:(Runtime.token ~tokens_dir:h.tokens) ~now:h.backend.now ~identity send in
+            if replacing then (
+              private_write (Filename.concat h.tokens "gitlab.com") "fixture-gitlab-old";
+              let item = List.hd (credentials.list ()) in
+              credentials.replace_gitlab ~account:None ~revision:item.revision ~token:"fixture-gitlab-new")
+            else credentials.add ~host:"github.com" ~account:None ~token:"ghp_fixture"
+          in
+          match Eio.Cancel.sub run with
+          | exception Eio.Cancel.Cancelled _ ->
+              Alcotest.(check bool) "cancelled during identity lookup" true !reached;
+              probe "free"
+          | _ -> Alcotest.fail "expected cancellation"))
+    [false; true]
+
 let account_directory_sync_retry () =
   let module Credentials = Forge_watch_credentials in
   with_runtime ~credential:false (fun h ->
@@ -3081,6 +3116,14 @@ let expiry_reminder_delivery () =
         (Option.is_some (Forge_watch_expiry.due ~now:1_799_798_400. ~expiry_date:"2027-01-20")))
 
 let () =
+  if Array.length Sys.argv = 4 && Sys.argv.(1) = "--probe-renewal-lock" then (
+    let fd = Unix.openfile Sys.argv.(2) [Unix.O_RDWR] 0 in
+    let state =
+      try Unix.lockf fd Unix.F_TLOCK 0; "free" with
+      | Unix.Unix_error ((Unix.EAGAIN | Unix.EACCES), _, _) -> "held"
+    in
+    Unix.close fd;
+    exit (if state = Sys.argv.(3) then 0 else 1));
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
   let argv =
     Array.append
@@ -3127,6 +3170,7 @@ let () =
           Alcotest.test_case "policy edits and registrations are serialized" `Quick policy_commit_order;
           Alcotest.test_case "corrupt policy fails closed" `Quick corrupt_policy;
           Alcotest.test_case "orphaned watch account cannot be rebound" `Quick orphaned_grant;
+          Alcotest.test_case "credential lock cleanup survives cancellation" `Quick cancelled_credential_lock;
           Alcotest.test_case "GitLab manual replacement preserves principal" `Quick replace_gitlab_account;
           Alcotest.test_case "expiry receipt retries directory sync" `Quick expiry_sync_retry;
           Alcotest.test_case "GitLab expiry reminder pushes once" `Quick expiry_reminder_delivery;
