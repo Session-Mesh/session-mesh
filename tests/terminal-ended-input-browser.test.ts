@@ -33,7 +33,13 @@ test('ended replay delivery settles into original-target recovery until explicit
     await page.evaluate(() => active.show('B'));
     await page.waitForFunction(() => active.id === 'B' && active.conn?.terminal?.isOpen() && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
     assert.deepEqual(await page.evaluate(() => [lineRecovery.target.id, lineRecovery.target.created, lineRecovery.text]), ['A', 1, 'fictional recovery text']);
-    assert.equal(await page.locator('#line-text').inputValue(), 'fictional recovery text');
+    const editor = page.locator('#line-text');
+    assert.equal(await editor.inputValue(), '', 'the original text must not populate B');
+    assert.equal(await editor.isEditable(), false);
+    const recovery = page.locator('#phone-line-status');
+    await recovery.locator('summary').click();
+    assert.equal(await recovery.locator('pre').isVisible(), true);
+    assert.equal(await recovery.locator('pre').textContent(), 'fictional recovery text');
     await page.getByRole('button', {name: 'Discard this result', exact: true}).click();
     assert.equal(await page.evaluate(() => !linePending && !lineRecovery && !(document.querySelector('#line-text') as HTMLTextAreaElement).readOnly), true);
     await page.locator('#line-text').fill('fresh edit');

@@ -48,7 +48,15 @@ test('limited touch input offers immediate terminal keys without submitting the 
     await page.evaluate(() => active.focus());
     assert.deepEqual(await page.evaluate(() => ({focus: document.activeElement?.id,
       inputMode: active.term.textarea.getAttribute('inputmode'), draft: line.value})),
-    {focus: 'line-text', inputMode: 'none', draft: 'saved phone draft'});
+    {focus: 'line-text', inputMode: 'none', draft: ''});
+    await page.locator('#line-text').fill('draft for B');
+    await page.evaluate(() => active.show('A'));
+    await page.waitForFunction(() => active.conn?.name === 'A' && active.conn.terminal?.limited && !active.conn.replayPending);
+    assert.equal(await page.locator('#line-text').inputValue(), 'saved phone draft');
+    await page.evaluate(() => active.show('B'));
+    await page.waitForFunction(() => active.conn?.terminal?.isBound('B', 2));
+    assert.equal(await page.locator('#line-text').inputValue(), 'draft for B');
+    assert.equal(await page.evaluate(() => (window as any).liveKeys.join('')), 'ok\r', 'switching does not submit either draft');
   }, false, 'en', {rows: 24, cols: 80}, phone);
 });
 
