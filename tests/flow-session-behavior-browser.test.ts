@@ -114,6 +114,9 @@ test('creating a session from Flow exposes its terminal on a phone', {skip}, asy
     await page.locator('[data-mobile-action="btn-flow"]').click();
     await page.locator('#flow').waitFor({state: 'visible'});
     await page.locator('#btn-menu').click();
+    // The drawer can still move between pointer down and release on New.
+    await page.waitForFunction(() => document.body.classList.contains('drawer')
+      && getComputedStyle(document.querySelector('#side')!).transform === 'none');
     await page.locator('#btn-new').click();
     await page.locator('#form-new input[name="cwd"]').fill(lab.mesh.home);
     await page.locator('#form-new input[name="name"]').fill('flow-phone');
