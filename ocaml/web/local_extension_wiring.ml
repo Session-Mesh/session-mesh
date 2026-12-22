@@ -222,6 +222,18 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               `Stop_daemon);
           let next_seq = ref 1 and next_resize = ref 1 in
           let frame kind payload = Pty.send conn { Mesh_wire.kind; payload } in
+          let send_input payload =
+            (* Cancellation cannot interrupt a started frame write: the peer is
+               still consuming its declared payload length. Bound the shield;
+               if the write does not finish, close the connection because its
+               next frame boundary can no longer be trusted. *)
+            Eio.Cancel.protect (fun () ->
+                match Eio.Time.with_timeout clock 2. (fun () -> Ok (frame 'I' payload)) with
+                | Ok result -> result
+                | Error `Timeout ->
+                    close ();
+                    Error `Closed)
+          in
           let await_ack seq =
             match
               Eio.Time.with_timeout clock Lx_protocol.Bounds.host_ack_seconds
@@ -275,7 +287,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               let input_sent = ref false in
               (* no yield between the check and the start of the write *)
               Fun.protect ~finally:(clean ~input_sent) @@ fun () ->
-              match frame 'I' (seq_bytes seq ^ data) with
+              match send_input (seq_bytes seq ^ data) with
               | Error `Closed -> `Closed
               | Ok () ->
                   input_sent := true;
