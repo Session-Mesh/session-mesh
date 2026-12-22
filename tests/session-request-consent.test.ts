@@ -98,13 +98,13 @@ describe('session request consent', () => {
     assert.deepEqual(asked[0]?.fields, [['paneActions.sessionRequest.listFolder', 'Planning']]);
     dialog.click('yes');
     await placed;
-    assert.deepEqual(decisions, [['p', true, 'n'.repeat(32), 'r', true, undefined, 'Planning']]);
+    assert.deepEqual(decisions, [['p', true, 'n'.repeat(32), 'r', true, undefined, 'Planning', false]]);
     // Without a folder the approval carries none, as before.
     const plain = gate.consider([{...pending('q'), options_revision: 'r'}]);
     await settle();
     dialog.click('yes');
     await plain;
-    assert.deepEqual(decisions[1], ['q', true, 'n'.repeat(32), 'r', false, undefined, undefined]);
+    assert.deepEqual(decisions[1], ['q', true, 'n'.repeat(32), 'r', false, undefined, undefined, false]);
   });
 
   test('an answer to an outdated open dialog does not claim the revised request', async () => {

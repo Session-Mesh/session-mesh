@@ -88,7 +88,7 @@
    "type": "trigger",
    "name": "yolo_legacy_approval",
    "tbl_name": "session_requests",
-   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing', 'placed_approved', 'placed_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the modes of a new store": {
@@ -802,7 +802,7 @@
    "type": "trigger",
    "name": "yolo_legacy_approval",
    "tbl_name": "session_requests",
-   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing', 'placed_approved', 'placed_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the file modes after the server opened the store": {
@@ -3171,7 +3171,7 @@
    "type": "trigger",
    "name": "yolo_legacy_approval",
    "tbl_name": "session_requests",
-   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
+   "sql": "CREATE TRIGGER yolo_legacy_approval BEFORE UPDATE OF state ON session_requests\n         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN\n         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing', 'placed_approved', 'placed_executing')\n         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END"
   }
  ],
  "the file modes after the requests": {
