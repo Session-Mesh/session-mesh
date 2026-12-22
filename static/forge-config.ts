@@ -270,7 +270,9 @@ export class ForgeConfigPanel {
     this.accountOptions(select, host, selected, true); select.value = JSON.stringify(selected);
     select.disabled = this.pending || !accounts.length;
     select.addEventListener('change', () => { if (this.usable()) void this.change('/accounts/default', {host, account: JSON.parse(select.value)}, focus); });
-    block.append(this.field(t('forgeConfig.hostDefault', {host}), select));
+    const defaults = this.field(t('forgeConfig.hostDefault', {host}), select);
+    defaults.classList.add('forge-default');
+    block.append(defaults);
     if (!accounts.length) block.append(this.note(t('forgeConfig.noAccounts')));
     for (const account of accounts) block.append(this.renderAccount(account));
     this.accountBody.append(block);
@@ -279,23 +281,23 @@ export class ForgeConfigPanel {
     const {t} = this.ports, id = key(row.host, row.account);
     const block = this.make('section', 'forge-credential'); block.dataset.forgeAccount = id;
     const label = `${row.host} · ${this.accountLabel(row.account)}`;
-    block.append(this.make('h5', '', label));
+    const summary = this.make('div', 'forge-row-summary');
+    summary.append(this.make('h5', '', label));
     const metadata = row.gitlab;
     if (metadata) {
       const labelKey = !metadata.available ? 'forgeConfig.statusUnavailable' : metadata.active ? 'forgeConfig.active' : 'forgeConfig.inactive';
-      block.append(this.make('p', 'mute', t(labelKey)));
+      summary.append(this.make('p', 'mute', t(labelKey)));
       if (metadata.available) {
-        block.append(this.make('p', 'mute', metadata.expiresAt ? t('forgeConfig.expiry', {date: metadata.expiresAt}) : t('forgeConfig.expiryUnknown')));
-        if (metadata.dueReminder && !metadata.selfRotate && metadata.active) {
-          block.append(this.make('p', 'forge-expiry-warning', t('forgeConfig.reminder', {threshold: t(`forgeConfig.threshold.${metadata.dueReminder}`)})));
-        }
+        summary.append(this.make('p', 'mute', metadata.expiresAt ? t('forgeConfig.expiry', {date: metadata.expiresAt}) : t('forgeConfig.expiryUnknown')));
       }
-    } else block.append(this.make('p', 'mute', t('forgeConfig.configured')));
+    } else summary.append(this.make('p', 'mute', t('forgeConfig.configured')));
+    block.append(summary);
     const policy = this.make('input'); policy.type = 'checkbox'; policy.checked = row.automaticWatch; policy.disabled = this.pending;
     const policyFocus = {action: 'policy', key: id}; this.mark(policy, policyFocus);
     policy.addEventListener('change', () => { if (this.usable()) void this.change('/accounts/policy', {host: row.host, account: row.account, automatic: policy.checked}, policyFocus); });
     policy.setAttribute('aria-label', t('forgeConfig.automaticForAccount', {account: label}));
-    const policyField = this.field(t('forgeConfig.automaticWatch'), policy); policyField.classList.add('forge-policy');
+    const policyField = this.make('label', 'forge-policy');
+    policyField.append(policy, this.make('span', '', t('forgeConfig.automaticWatch')));
     block.append(policyField);
     const rotate = row.host === gitlab && metadata?.available === true && metadata.active && metadata.selfRotate;
     const supported = row.host === github || row.host === gitlab;
@@ -305,8 +307,12 @@ export class ForgeConfigPanel {
     const rejection = this.rejected.get(id), rejected = rejection?.revision === row.revision;
     const recovery = this.recovery.get(id);
     button.disabled = this.pending || !supported || !!recovery || rejected || row.host === gitlab && (!metadata?.available || !metadata.active);
+    block.append(button);
+    if (metadata?.available && metadata.dueReminder && !metadata.selfRotate && metadata.active) {
+      block.append(this.make('p', 'forge-expiry-warning forge-credential-note', t('forgeConfig.reminder', {threshold: t(`forgeConfig.threshold.${metadata.dueReminder}`)})));
+    }
     if (rotate) {
-      const warning = this.make('p', 'mute', t('forgeRenew.gitlabWarning'));
+      const warning = this.make('p', 'mute forge-credential-note', t('forgeRenew.gitlabWarning'));
       warning.id = `forge-rotate-warning-${this.data?.accounts.indexOf(row) ?? 0}`;
       button.setAttribute('aria-describedby', warning.id); block.append(warning);
     } else {
@@ -317,14 +323,15 @@ export class ForgeConfigPanel {
       if (rotate) { this.clearEditor(); void this.renew(row, '/credentials/renew'); }
       else this.edit({kind: 'replace', row, button});
     });
-    const status = this.note(''); status.dataset.forgeCredentialStatus = id;
+    const status = this.note(''); status.classList.add('forge-credential-note'); status.dataset.forgeCredentialStatus = id;
     const result = recovery ?? (rejected ? rejection.result : this.results.get(id));
     if (result) status.textContent = t(result);
-    block.append(button, status); return block;
+    block.append(status); return block;
   }
   private renderProject(project: Project, data: Configuration): void {
     const {t} = this.ports, row = this.make('section', 'forge-project');
-    row.append(this.make('h5', '', project.title), this.make('p', 'mute', project.host));
+    const summary = this.make('div', 'forge-row-summary');
+    summary.append(this.make('h5', '', project.title), this.make('p', 'mute', project.host));
     const selected = data.defaults.get(project.host) ?? null;
     const inherited = data.accounts.some(a => a.host === project.host && a.account === selected)
       ? this.accountLabel(selected) : t('forgeConfig.unavailableSelection', {account: this.accountLabel(selected)});
@@ -338,7 +345,8 @@ export class ForgeConfigPanel {
       const selection = select.value === 'inherit' ? {mode: 'inherit'} : {mode: 'account', account: JSON.parse(select.value)};
       void this.change('/projects/account', {project_id: project.id, host: project.host, selection}, focus);
     });
-    row.append(this.field(t('forgeConfig.projectAccount', {project: project.title}), select)); this.projectBody.append(row);
+    select.setAttribute('aria-label', t('forgeConfig.projectAccount', {project: project.title}));
+    row.append(summary, select); this.projectBody.append(row);
   }
   private clearEditor(): Editor | null {
     const target = this.editor; this.editor = null; this.token.value = ''; this.aliasInput.value = '';
