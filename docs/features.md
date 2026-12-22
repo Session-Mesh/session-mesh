@@ -1671,6 +1671,9 @@ browser support can vary.
 The fixed input line ("Write to the agent… (⏎ sends)") replaces typing into the terminal and
 includes the microphone and send controls. The Terminal keys button reveals a key bar with
 Esc, Tab, Ctrl, arrows, "↵ line", ^C, "Copy", "Paste", ✎ (the multi-line composer), 📎 and ⏎.
+It also opens automatically when the active agent explicitly reports that it is asking for input.
+The button can dismiss it for the current waiting state or open it manually at any time,
+including in agents that do not report questions and in shells.
 A key of the bar other than ✎ and 📎 (which open their own dialog) never opens or closes the
 phone keyboard: the focus stays where it was. With the keyboard closed, the arrows move through
 an agent's menus and lists with the whole screen visible; with it open, it stays open. After

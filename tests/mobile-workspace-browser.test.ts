@@ -10,6 +10,7 @@ import {frames, forget, recordInputFrames} from './phone-direct-line-lib.ts';
 import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 
 declare const active: any;
+declare const data: any;
 declare const lineComposing: boolean;
 declare function openWeb(target: string): Promise<void>;
 declare function refresh(): Promise<void>;
@@ -52,6 +53,110 @@ async function session(page: Page, name: string) {
   await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
   await page.waitForFunction(name => active.id === name && active.conn?.terminal?.isOpen() && !active.conn.replaying, name);
 }
+
+test('phone terminal keys follow only the active agent’s observed question, with a manual override', {skip, timeout: 90000}, async () => {
+  const mesh = new TerminalMesh();
+  type Agent = {type: string; foreground: boolean; status: string; waiting_for: string | null};
+  const question: Agent = {type: 'claude', foreground: true, status: 'waiting', waiting_for: 'input needed'};
+  const ordinary: Agent = {...question, status: 'busy', waiting_for: null};
+  let agent: Agent | null = ordinary;
+  let loading = false, unavailable = false, revision = 0;
+  try {
+    await mesh.start();
+    await mesh.newShell('asking');
+    await mesh.newShell('other');
+    const page = await mesh.openPage('asking', PHONE, recordInputFrames, undefined, {phone: true, routes: async page => {
+      await page.route('**/api/sessions*', async route => {
+        if (unavailable) return route.fulfill({status: 503, body: 'Unavailable'});
+        const response = await route.fetch({url: withoutSince(route.request().url())});
+        const listing = await response.json();
+        for (const row of listing.mesh ?? []) {
+          if (row.id === 'asking') {
+            row.agent = agent;
+            if (loading) row.ready = false;
+          }
+          if (row.id === 'other') row.agent = ordinary;
+        }
+        listing.keybarRevision = revision;
+        await route.fulfill({response, json: listing});
+      });
+    }});
+    const keys = page.locator('#keys'), toggle = page.locator('#line-keys');
+    async function visible(open: boolean) {
+      await keys.waitFor({state: open ? 'visible' : 'hidden'});
+      assert.equal(await toggle.getAttribute('aria-expanded'), String(open));
+    }
+    async function update(next: Agent | null, open: boolean, pending = false) {
+      agent = next; loading = pending; revision++;
+      await page.evaluate(() => refresh());
+      await page.waitForFunction(revision => data.keybarRevision === revision, revision);
+      await visible(open);
+    }
+
+    await visible(false);
+    await field(page).fill('draft ');
+    await field(page).press('End');
+    await forget(page);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Input.imeSetComposition', {text: '漢', selectionStart: 1, selectionEnd: 1});
+      await page.waitForFunction(() => lineComposing);
+      await update(question, true);
+      assert.equal(await field(page).inputValue(), 'draft 漢');
+      assert.equal(await page.evaluate(() => lineComposing && document.activeElement?.id === 'line-text'), true);
+      await cdp.send('Input.insertText', {text: '漢'});
+      await page.waitForFunction(() => !lineComposing);
+    } finally { await cdp.detach(); }
+    await keys.locator('[data-k="down"]').tap();
+    await page.waitForFunction(() => window.__input.length === 1);
+    assert.deepEqual(await frames(page), ['\x1b[B']);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'line-text');
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+
+    await toggle.tap(); // a user may dismiss the automatic bar for the current question
+    await visible(false);
+    await update(question, false);
+    await update(ordinary, false);
+    await update(question, true);
+    await update({...question, waiting_for: 'permission prompt'}, false);
+    await update({...question, type: 'agy', waiting_for: null}, false);
+    await update({...question, foreground: false}, false);
+    await update({...ordinary, type: 'codex', status: 'idle'}, false);
+    await update(null, false);
+    await toggle.tap(); // unsupported agents and shells retain immediate manual access
+    await visible(true);
+    await update(ordinary, true);
+    await toggle.tap();
+    await visible(false);
+
+    await update(question, true);
+    await update(question, false, true); // an undescribed row cannot assert a live question
+    await update(question, true);
+    unavailable = true;
+    await page.evaluate(() => refresh());
+    await visible(false); // a former question is not fresh evidence after a failed listing
+    await toggle.tap();
+    await visible(true);
+    await toggle.tap();
+    unavailable = false;
+    await update(question, true);
+    await session(page, 'other'); // even while another terminal still reports a question
+    await visible(false);
+    await toggle.tap();
+    await visible(true);
+    await session(page, 'asking');
+    await visible(true);
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    await update(ordinary, false); // the other terminal's manual choice did not carry over
+    assert.equal(await field(page).inputValue(), 'draft 漢');
+    await toggle.tap();
+    await visible(true);
+    await page.evaluate(() => active.attach(active.id)); // replacing the connection resets its manual choice
+    await page.waitForFunction(() => active.conn?.terminal?.isOpen() && !active.conn.replaying);
+    await visible(false);
+    await page.context().close();
+  } finally { await mesh.stop(); }
+});
 
 test('phone navigation preserves IME, independent drafts and scroll, and fits the keyboard viewport', {skip, timeout: 90000}, async () => {
   const mesh = new TerminalMesh();
