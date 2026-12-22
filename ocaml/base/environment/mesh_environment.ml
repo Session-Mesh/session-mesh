@@ -161,7 +161,7 @@ let tracker_only ?(getenv = Sys.getenv_opt) name =
 let session_token = {
   name = "MESH_SESSION_TOKEN"; timing = Per_use; default = None;
   describe = (fun _ -> "unset"); parse = Option.some;
-  help = "Board MCP requires a nonempty session credential. Any nonempty value prevents owner-only work writes and supplies the board trace identity. Work traces remain anonymous.";
+  help = "Board MCP requires a nonempty session credential. Any nonempty value prevents owner-only work writes and supplies the board trace identity. Work traces remain anonymous. Event hooks strip Unicode whitespace before use.";
 }
 
 let name key = key.name
@@ -251,6 +251,17 @@ let cli_path_source ?getenv name =
 let session_name_source name =
   if name = mesh_session.name then read mesh_session else None
 
+let event_debug = {
+  name = "MESH_EVENT_DEBUG"; timing = Per_use; default = false;
+  describe = string_of_bool; parse = String.equal "1";
+  help = "Only 1 enables diagnostics when an event hook fails.";
+}
+
+let event_source ?(getenv = Sys.getenv_opt) name =
+  if name = session_token.name || name = port.name || name = event_debug.name
+  then getenv name
+  else None
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
@@ -259,7 +270,7 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
                 Key port; Key notes_url; Key notes_token_file;
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
-                Key trace_plugin; Key history_db]
+                Key trace_plugin; Key history_db; Key event_debug]
 
 let documentation () =
   let row (Key k) =
