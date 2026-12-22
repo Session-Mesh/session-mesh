@@ -80,6 +80,56 @@ test('mobile handoff ignores transient loss, recovers once and never reacts to m
   }
 });
 
+test('mobile handoff tracks ICE when the aggregate state lags behind a network change', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const recovered of ['connected', 'completed'] as const) {
+    const peer = Object.assign(new EventTarget(), {connectionState: 'disconnected' as RTCPeerConnectionState,
+      iceConnectionState: 'disconnected' as RTCIceConnectionState});
+    const lifetime = new AbortController();
+    const loss = watchNetworkHandoff(peer, lifetime.signal);
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    t.mock.timers.tick(7999);
+    peer.iceConnectionState = recovered;
+    // The timer may run before the queued ICE event after suspension.
+    t.mock.timers.tick(10000);
+    assert.equal(loss.aborted, false, 'a recovered ICE path keeps its terminal');
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    peer.connectionState = 'connected';
+    peer.iceConnectionState = 'disconnected';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    t.mock.timers.tick(7999);
+    assert.equal(loss.aborted, false);
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    t.mock.timers.tick(1);
+    assert.equal(loss.aborted, true, 'a second outage keeps the original eight-second deadline');
+    lifetime.abort();
+  }
+});
+
+test('ICE failure reports loss once unless the user closed the connection', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const end of ['failed', 'closed', 'cancel'] as const) {
+    const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+      iceConnectionState: 'disconnected' as RTCIceConnectionState});
+    const lifetime = new AbortController();
+    const loss = watchNetworkHandoff(peer, lifetime.signal);
+    let count = 0;
+    loss.addEventListener('abort', () => count++);
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    if (end === 'cancel') lifetime.abort();
+    if (end === 'closed') peer.connectionState = 'closed';
+    peer.iceConnectionState = 'failed';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    assert.equal(count, end === 'failed' ? 1 : 0);
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    t.mock.timers.tick(9000);
+    assert.equal(count, end === 'failed' ? 1 : 0);
+    lifetime.abort();
+  }
+});
+
 test('tab resume is single use and bound to the exact approval and fresh session identity', async () => {
   const {makeResumeHint, saveResumeHint, takeResumeHint, resumeRegistration, sameResumeApproval,
     resumeTerminal} = await import('../static/runner-resume.ts');
@@ -106,4 +156,39 @@ test('tab resume is single use and bound to the exact approval and fresh session
   assert.deepEqual(await resumeTerminal(hint, [fresh, target]), target);
   saveResumeHint(store, {...hint, until: Date.now() - 1});
   assert.equal(takeResumeHint(store), null);
+});
+
+test('foreground recovery notices missed ICE events without restarting a healthy connection', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const event of ['pageshow', 'visibilitychange', 'online']) {
+    const doc = Object.assign(new EventTarget(), {hidden: true});
+    const view = Object.assign(new EventTarget(), {document: doc});
+    const wake = () => (event === 'visibilitychange' ? doc : view).dispatchEvent(new Event(event));
+    for (const end of ['healthy', 'failed', 'disconnected', 'recovered', 'logout', 'closed']) {
+      const lifetime = new AbortController();
+      const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+        iceConnectionState: 'connected' as RTCIceConnectionState});
+      const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+      let count = 0;
+      loss.addEventListener('abort', () => count++);
+      doc.hidden = true;
+      if (end !== 'healthy') peer.iceConnectionState = 'disconnected';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      t.mock.timers.tick(10000);
+      assert.equal(count, 0, 'entering the background must not initiate recovery');
+      doc.hidden = false;
+      if (end === 'failed') peer.iceConnectionState = 'failed';
+      if (end === 'closed') peer.connectionState = 'closed';
+      if (end === 'logout') lifetime.abort();
+      wake();
+      assert.equal(count, end === 'failed' ? 1 : 0);
+      t.mock.timers.tick(7999);
+      if (end === 'recovered') peer.iceConnectionState = 'completed';
+      wake();
+      t.mock.timers.tick(1);
+      assert.equal(count, end === 'failed' || end === 'disconnected' ? 1 : 0, event + ' ' + end);
+      lifetime.abort();
+    }
+  }
 });

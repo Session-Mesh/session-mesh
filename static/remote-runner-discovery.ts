@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {whenOnline} from './runner-connectivity.ts';
 import {sessionTitle, sessionLocation, sessionSearch} from './client-presentation.ts';
 import {compareSessionOrder} from './sessions-contract.ts';
 import type {createAttachmentAttempt} from './public-account-bearer.ts';
@@ -555,7 +556,7 @@ export function mountRemoteRunnerDiscovery(
           const view = doc.defaultView;
           if (view?.navigator.onLine === false) {
             recoveryOnline ??= new AbortController();
-            view.addEventListener('online', resume, {once: true, signal: recoveryOnline.signal});
+            whenOnline(view, recoveryOnline.signal, resume);
             return;
           }
           void choose(runner, target);

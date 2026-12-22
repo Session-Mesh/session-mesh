@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {waitForNetwork} from './runner-connectivity.ts';
 import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
 import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from './public-account-bearer.ts';
@@ -159,11 +160,7 @@ function signedIn(access: PublicAccessToken) {
         });
         if (pending.aborted) return;
       }
-      if (navigator.onLine === false) await new Promise<void>(resolve => {
-        const done = () => { pending.removeEventListener('abort', done); resolve(); };
-        window.addEventListener('online', done, {once: true, signal: pending});
-        pending.addEventListener('abort', done, {once: true});
-      });
+      if (navigator.onLine === false) await waitForNetwork(window, pending);
       if (pending.aborted) return;
       const next = await makeResumeHint(...target);
       if (pending.aborted) return;
@@ -300,16 +297,7 @@ function signedIn(access: PublicAccessToken) {
       }, {once: true});
       if (switching && navigator.onLine === false) {
         const stop = AbortSignal.any([signal, currentLifetime]);
-        await new Promise<void>(resolve => {
-          const done = () => {
-            window.removeEventListener('online', done);
-            stop.removeEventListener('abort', done);
-            resolve();
-          };
-          window.addEventListener('online', done, {once: true});
-          stop.addEventListener('abort', done, {once: true});
-          if (stop.aborted || navigator.onLine) done();
-        });
+        await waitForNetwork(window, stop);
         if (stop.aborted) return 'unavailable' as const;
       }
       const state = await pairedSelection(runner, signal, automatic);
