@@ -121,7 +121,11 @@ test('phone navigation preserves IME, independent drafts and scroll, and fits th
     const doc = page.frameLocator('.pane.active iframe:not([hidden])');
     await doc.locator('body').waitFor();
     await doc.locator('#doc-input').fill('document draft');
-    await doc.locator('body').evaluate(() => window.scrollTo(0, 400));
+    // Let Chromium paint the scrolled iframe before hiding it behind the terminal.
+    assert.equal(await doc.locator('body').evaluate(() => new Promise<number>(resolve => {
+      window.scrollTo(0, 400);
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)));
+    })), 400);
     await page.locator('#btn-mobile-panels').click();
     await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-a'}).click();
     assert.equal(await field(page).inputValue(), 'draft 漢');
