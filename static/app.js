@@ -6977,7 +6977,7 @@ function pendingMobileDecisions() {
   const pending = new Set(sessionRequestGate.pendingIds());
   for (const request of Array.isArray(listing.sessionRequests) ? listing.sessionRequests : []) {
     if (request && typeof request.id === "string" && ["pending", "claimed"].includes(request.state) &&
-        ["create", "restart", "switch_account", "settings", "assign_folder"].includes(request.action) &&
+        ["create", "restart", "switch_account", "settings", "assign_folder", "allow_yolo"].includes(request.action) &&
         typeof request.source?.id === "string" && pending.delete(request.id)) {
       rows.push({type: "session", id: request.id, name: request.source.id, label: "mobile.sessionRequest"});
     }
