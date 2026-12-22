@@ -341,6 +341,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   const control = interactive && ready && (config.interactiveV1 || scoped) ?
     startManagedV1Interactive({channel, selected, socketPath: config.socketPath,
       browserFingerprint: interactive.browserFingerprint, signal: interactive.signal,
+      ...(checkOwner ? {checkOwner} : {}),
       onGranted: () => progress?.('control'), confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
       ...(interactive.documentAuthority && config.scopedLocalV1 && config.ownerUploadsV1 ? {uploads: {
         current: async signal => await interactive.documentAuthority!(selected, signal) === config.ownerUploadsV1,
@@ -352,7 +353,10 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
         interactive.documentAuthority)} : {}),
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
-    channel, '{"v":2,"t":"history_end"}', true, signal, onHistorySent, checkOwner); }
+    channel, '{"v":2,"t":"history_end"}', true, signal, () => {
+      onHistorySent?.();
+      control?.historyReady();
+    }, checkOwner); }
   finally { control?.close(); }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {setTimeout as delay} from 'node:timers/promises';
 import {createScopedSessionClient, type ScopedProjectResult} from './scoped-session-client.ts';
 import {readOwnerSessions} from './owner-session-file.ts';
 import {ownerWorkspace} from './owner-workspace.ts';
@@ -98,8 +99,18 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
 export function ownerProjection(local: Parameters<typeof createScopedSessionClient>[1] & {socketPath: string},
   signal?: AbortSignal) {
   return async (session: SessionIdentity) => {
-    const client = createScopedSessionClient(local.socketPath, local);
-    return ownerListed(await client.project(session, signal));
+    // Native cleanup may lag the previous group. Retry only a refused
+    // hello, before any projection has been sent on this socket.
+    for (let attempt = 0; ; attempt++) {
+      const client = createScopedSessionClient(local.socketPath, local);
+      try { return ownerListed(await client.project(session, signal)); }
+      catch (error) {
+        if (!(error instanceof Error) || error.message !== 'scoped_client_hello_limit') throw error;
+        if (attempt >= 3) throw new Error('scoped_client_unavailable');
+        try { await delay(10 << attempt, undefined, {signal}); }
+        catch { throw new Error('scoped_client_aborted'); }
+      }
+    }
   };
 }
 

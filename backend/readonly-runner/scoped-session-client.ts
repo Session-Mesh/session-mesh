@@ -119,6 +119,11 @@ export function createScopedSessionClient(socketPath: string, credential: Creden
               finish(new Error('scoped_client_frame_invalid')); break;
             }
             if (stage === 0) {
+              if (!doc && exact(row, ['v', 'req', 'ok', 'error']) && row.ok === false &&
+                  exact(row.error, ['code', 'message']) && row.error.code === 'limit' &&
+                  typeof row.error.message === 'string') {
+                finish(new Error('scoped_client_hello_limit')); break;
+              }
               if (!exact(row, ['v', 'req', 'ok', 'version', 'paired']) ||
                   row.ok !== true || row.version !== 1 || row.paired !== true) {
                 finish(new Error('scoped_client_unauthorized')); break;

@@ -241,3 +241,32 @@ test('owner projections authenticate independent sockets before any of four repl
     assert.deepEqual(await Promise.all(rows.map(listed)), [true, true, true, true]);
   });
 });
+
+test('owner projections retry only a bounded hello limit between groups, never a project', async () => {
+  let hellos = 0, projects = 0;
+  let mode = 'busy';
+  await withSocket((request, socket) => {
+    if (request.op === 'hello') {
+      hellos++;
+      if (mode === 'busy' && (hellos <= 4 || hellos > 6))
+        send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+      else send(socket, {v: 1, req: 1, ok: false, error: {
+        code: mode === 'denied' ? 'unauthorized' : 'limit', message: 'busy'}});
+      return;
+    }
+    projects++;
+    send(socket, {v: 1, req: 2, ok: true, row: projected});
+  }, async socketPath => {
+    const listed = ownerProjection({socketPath, ...credential});
+    await Promise.all(Array.from({length: 4}, () => listed(session)));
+    assert.equal(await listed(session), true);
+    assert.deepEqual([hellos, projects], [7, 5]);
+    mode = 'denied';
+    await assert.rejects(listed(session), /scoped_client_unauthorized/);
+    assert.equal(hellos, 8);
+    mode = 'full';
+    await assert.rejects(listed(session), /scoped_client_unavailable/);
+    assert.equal(hellos, 12);
+    assert.equal(projects, 5);
+  });
+});
