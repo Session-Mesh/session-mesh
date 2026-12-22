@@ -90,14 +90,32 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.press('Enter');
   }
 
-  test('configured session requests show full details before sending an owner decision', async () => {
-    const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
-    const decisions: unknown[] = [];
+  async function phoneReviewer(tab: Page) {
     let requests: {id: string}[] = [];
     await tab.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
       await route.fulfill({response, json: {...await response.json(), sessionRequests: requests}});
     });
+    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
+    const filter = tab.locator('[data-session-filter="decisions"]');
+    return async (request: {id: string; [key: string]: unknown}): Promise<void> => {
+      if (!requests.length) await tab.locator('#btn-menu').tap();
+      requests = [request];
+      await tab.evaluate(() => refresh());
+      await tab.locator('#btn-menu[data-badge="1"]').waitFor();
+      if (await filter.getAttribute('aria-pressed') !== 'true') await filter.tap();
+      const row = tab.locator(`[data-mobile-decision="session"][data-request-id="${request.id}"]`);
+      await row.waitFor();
+      assert.equal(await dialog.isVisible(), false);
+      await row.tap();
+      await dialog.waitFor();
+    };
+  }
+
+  test('configured session requests show full details before sending an owner decision', async () => {
+    const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
+    const decisions: unknown[] = [];
+    const review = await phoneReviewer(tab);
     const claimNonce = 'review-claim-nonce-example';
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
@@ -117,19 +135,6 @@ describe('pane actions in the real app', {skip}, () => {
       name: 'review-session', title: 'Revue réseau', account: 'work', account_label: 'Work account',
       initial_prompt: prompt, effort: 'high', model: 'gpt-test', options: '--no-alt-screen', options_revision: 'reviewed'};
     const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
-    await tab.locator('#btn-menu').tap();
-    const filter = tab.locator('[data-session-filter="decisions"]');
-    async function review(request: {id: string}): Promise<void> {
-      requests = [request];
-      await tab.evaluate(() => refresh());
-      await tab.locator('#btn-menu[data-badge="1"]').waitFor();
-      if (await filter.getAttribute('aria-pressed') !== 'true') await filter.tap();
-      const row = tab.locator(`[data-mobile-decision="session"][data-request-id="${request.id}"]`);
-      await row.waitFor();
-      assert.equal(await dialog.isVisible(), false);
-      await row.tap();
-      await dialog.waitFor();
-    }
     await review(create);
     assert.deepEqual(decisions, []);
     const details = dialog.locator('dl');
@@ -236,6 +241,7 @@ describe('pane actions in the real app', {skip}, () => {
   test('YOLO launch and unlimited delegation display distinct owner warnings', async () => {
     const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
     const decisions: unknown[] = [];
+    const review = await phoneReviewer(tab);
     const nonce = 'review-claim-nonce-example';
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: nonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
@@ -246,32 +252,32 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.waitForFunction(() => inventoryLoaded);
     const common = {state: 'pending', model: null, source: {id: 'requester'}};
     const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
-    const yolo = tab.evaluate(request => sessionRequestGate.consider([request]),
-      {...common, id: 'yolo', action: 'create', preset: 'codex-yolo', folder: 'Planning', options_revision: 'reviewed'});
-    await dialog.waitFor();
+    await review({...common, id: 'yolo', action: 'create', preset: 'codex-yolo', folder: 'Planning', options_revision: 'reviewed'});
     assert.equal(await dialog.locator('.session-request-description.warn').textContent(),
       ui('paneActions.sessionRequest.createYolo', {agent: 'requester'}));
     assert.deepEqual(await dialog.locator('pre').allTextContents(), ['Planning']);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowYoloOnce')}).click();
-    await yolo;
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/yolo/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowYoloOnce')}).click(),
+    ]);
     assert.deepEqual(decisions[0], {approve: true, claim_nonce: nonce, reviewed_details: true,
       reviewed_yolo: true, reviewed_folder: 'Planning', options_revision: 'reviewed'});
-    const grant = tab.evaluate(request => sessionRequestGate.consider([request]),
-      {...common, id: 'grant', action: 'allow_yolo', preset: 'codex'});
-    await dialog.waitFor();
+    await review({...common, id: 'grant', action: 'allow_yolo', preset: 'codex'});
     assert.equal(await dialog.locator('.session-request-description.warn').textContent(),
       ui('paneActions.sessionRequest.allowFutureYolo', {agent: 'requester'}));
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowAllFutureYolo')}).click();
-    await grant;
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/grant/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowAllFutureYolo')}).click(),
+    ]);
     assert.deepEqual(decisions[1], {approve: true, claim_nonce: nonce, reviewed_details: true, reviewed_yolo: true});
 
     // The same dialog is reused for ordinary launches. Neither the warning nor the consent may carry over.
-    const ordinary = tab.evaluate(request => sessionRequestGate.consider([request]),
-      {...common, id: 'ordinary', action: 'create', preset: 'codex', options_revision: 'standard'});
-    await dialog.waitFor();
+    await review({...common, id: 'ordinary', action: 'create', preset: 'codex', options_revision: 'standard'});
     assert.equal(await dialog.locator('.session-request-description.warn').count(), 0);
-    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow'), exact: true}).click();
-    await ordinary;
+    await Promise.all([
+      tab.waitForResponse(response => response.url().endsWith('/ordinary/decision') && response.ok()),
+      dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow'), exact: true}).click(),
+    ]);
     assert.deepEqual(decisions[2], {approve: true, claim_nonce: nonce, options_revision: 'standard'});
   });
 
