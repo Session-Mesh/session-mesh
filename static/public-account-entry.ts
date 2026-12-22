@@ -466,7 +466,30 @@ if (validConfig && section && signIn && signOut && status) {
       const previous = takeResumeHint(store);
       if (previous) {
         saveResumeHint(store, previous);
-        signIn.click();
+        if (navigator.onLine !== false) signIn.click();
+        else {
+          // A restored tab can load from cache while the issuer is unreachable.
+          // Stay on the page until online, unless a manual attempt took over.
+          show('account.runnerReconnecting');
+          const resumeOnline = () => {
+            if (navigator.onLine === false) return;
+            window.removeEventListener('online', resumeOnline);
+            show('account.authSignedOut');
+            if (window.location.hash || window.location.search ||
+                window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) return;
+            try {
+              const current = takeResumeHint(store);
+              if (!current) return;
+              saveResumeHint(store, current);
+              if (current.scope === previous.scope && current.terminal === previous.terminal &&
+                  current.runner === previous.runner && current.until === previous.until) signIn.click();
+            } catch { /* Leave manual sign-in available if storage is unavailable. */ }
+          };
+          const options = {once: true, signal: lifetime.signal};
+          window.addEventListener('online', resumeOnline, {signal: lifetime.signal});
+          signIn.addEventListener('click', () => window.removeEventListener('online', resumeOnline),
+            {...options, capture: true});
+        }
       }
     } catch { /* An explicit sign-in remains available. */ }
   }
