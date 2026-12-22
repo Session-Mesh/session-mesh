@@ -270,6 +270,7 @@ function signedIn(access: PublicAccessToken) {
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) => {
+      if (delayedRecovery) clearResume();
       delayedRecovery = undefined;
       // A new choice owns navigation even if it is later cancelled. The old
       // recovery may already be waiting for connectivity or computing PKCE.
@@ -315,6 +316,7 @@ function signedIn(access: PublicAccessToken) {
       canResumeSwitch: () => {
         if (redirecting) return 'redirecting' as const;
         if (!switching || currentLifetime.aborted || !interactivePage?.canLeaveAfterLoss?.()) {
+          if (delayedRecovery) clearResume();
           delayedRecovery = undefined;
           return false;
         }
@@ -346,7 +348,11 @@ function signedIn(access: PublicAccessToken) {
           return false;
         }
         if (!pairedSelection.beginSwitch?.(signal)) return false;
-        clearResume();
+        // A discarded tab loses the in-memory cooldown. Keep the existing
+        // navigation hint only while recovering this exact terminal. A new
+        // selection consumes it before requesting a fresh connection.
+        if (recoveryDelay === undefined || !target || !activeTarget ||
+            target.name !== activeTarget[3].name || target.created !== activeTarget[3].created) clearResume();
         connected = null;
         switching = true;
         if (recoveryDelay !== undefined && target && activeTarget) {

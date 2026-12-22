@@ -690,6 +690,9 @@ test('after expiry network recovery and explicit switches restore only the reque
     };
     await checkTerminal(1);
     for (const attempt of [2, 3, 4]) {
+      // Android can discard a suspended tab in the middle of an outage.
+      await page.waitForFunction(() => sessionStorage.getItem('mesh.public-account.resume.v1') !== null);
+      const beforeLoss = await page.evaluate(() => sessionStorage.getItem('mesh.public-account.resume.v1'));
       if (attempt !== 3) await page.context().setOffline(true);
       await page.evaluate(() => { const w = window as any; w.lose(); w.lose(); });
       if (attempt === 3) await page.context().setOffline(true);
@@ -697,6 +700,8 @@ test('after expiry network recovery and explicit switches restore only the reque
       assert.equal(await page.evaluate(() => (window as any).attempts), attempt - 1);
       assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false,
         'waiting for connectivity must not start another sign-in');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account.resume.v1')),
+        beforeLoss, 'keep the exact terminal hint while offline without extending it');
       // Model a tab waking online with no corresponding network event.
       // The fixture uses an in-page transport, so no network request is needed.
       if (attempt === 3) {
@@ -719,6 +724,8 @@ test('after expiry network recovery and explicit switches restore only the reque
     await page.waitForFunction(() => (window as any).attempts === 5, null, {timeout: 5000});
     assert.equal(await rows.nth(1).isEnabled(), true);
     assert.equal(await page.evaluate(() => (window as any).opened.length), 4);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account.resume.v1')), null,
+      'a new selection clears the old terminal hint even when its replacement has the same name');
     await rows.nth(1).click();
     await page.waitForFunction(() => (window as any).opened.length === 5, null, {timeout: 5000});
     assert.deepEqual(await page.evaluate(() => (window as any).opened.at(-1)), {name:'same', created:3});
