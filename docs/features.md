@@ -839,10 +839,11 @@ sandbox, which has no access to the interface's language catalogs.
 
 ## Session tools and artifacts
 
-A live session's **Tools → Artifacts** opens its catalogue of confirmed Notes share references beside the terminal.
-Creating or replacing a note does not publish it: a reference appears only after an explicit,
-successful share operation. Notes must be configured separately, and each session operation needs
-an explicit grant. A pending share target is not presented as an existing document.
+A live session's **Tools → Artifacts** opens its catalogue of confirmed Notes references beside the terminal.
+Creating a note records a link to its authenticated Notes page. An explicit successful share
+operation for that note adds the share link to the same entry. Creating or replacing content never
+publishes it. Notes must be configured separately, and each session operation needs an explicit
+grant. A pending share target is displayed as such.
 
 **Tools → Project attachment** records an exact session reference in a local Mesh project. Its
 Tools menu is then available in **Projects → Old view**, independently of Roster observations.

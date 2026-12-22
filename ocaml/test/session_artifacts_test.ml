@@ -180,6 +180,108 @@ let connector () =
            (`Assoc
               [ ("structuredContent", `Assoc [ ("revoked", `Bool false) ]) ])))
 
+let note_links () =
+  let module N = Mesh_notes_connector in
+  let uri = Uri.of_string "https://example.invalid/prefix/mcp" in
+  let path = "folder/a #?%2e%2f-\195\169.md" in
+  let create_args path = `Assoc [ ("path", `String path); ("content", `String "text") ] in
+  let success = `Assoc [ ("structuredContent", `Assoc [ ("status", `String "ok") ]) ] in
+  let create uri path = N.observation uri "create_note" (create_args path) success in
+  let observed observation = A.get "reference" observation in
+  let note = observed (create uri path) in
+  let check_string = Alcotest.(check string) in
+  check_string "encoded link"
+    "https://example.invalid/prefix/notes/folder/a%20%23%3F%252e%252f-%C3%A9.md"
+    (A.string "url" 8192 note);
+  check_string "equivalent origin retains the Note identity" (A.string "id" 256 note)
+    (create (Uri.of_string "https://example.invalid:443/prefix/mcp/") path
+     |> observed |> A.string "id" 256);
+  List.iter
+    (fun path ->
+      check_string "shadowed owner route has no confirmed link" "unrecordable"
+        (A.string "action" 32 (create uri path)))
+    [ "_new"; "_shares"; "_devices/device/wrapped-key" ];
+  check_string "unsupported endpoint has no confirmed link" "unrecordable"
+    (A.string "action" 32 (create (Uri.of_string "https://example.invalid/rpc") path));
+  check_string "nested utility name is an ordinary Note"
+    "https://example.invalid/prefix/notes/folder/_new"
+    (create uri "folder/_new" |> observed |> A.string "url" 8192);
+  let mint uri path key kind =
+    let args =
+      `Assoc [ ("path", `String path); ("label", `String "share"); ("kind", `String kind) ]
+    in
+    let result =
+      `Assoc [ ("structuredContent", `Assoc [
+        ("id", `String key); ("share_url", `String "https://example.invalid/s/fixture#capability");
+        ("scope_path", `String path); ("scope_kind", `String kind); ("target_present", `Bool false)
+      ]) ]
+    in
+    N.observation uri "mint_share" args result
+  in
+  let share = observed (mint uri path "share-one" "note") in
+  let share2 = observed (mint uri path "share-two" "note") in
+  let foreign = observed (mint (Uri.of_string "https://example.invalid/another/mcp") path "foreign" "note") in
+  let folder = observed (mint uri path "folder" "folder") in
+  let collision = observed (mint uri path (A.string "id" 256 note) "note") in
+  temp (fun root ->
+      let a = id "a" 1 and b = id "b" 2 and after = id "restored" 3 in
+      let rows scope = A.catalogue root scope |> A.get "references" |> A.list in
+      let note_row scope = List.find A.is_note (rows scope) in
+      let shares scope = A.get "shares" (note_row scope) |> A.list in
+      let generation () =
+        match A.get "generation" (A.begin_observation root) with
+        | `Int n -> n
+        | _ -> Alcotest.fail "generation"
+      in
+      let create_only = id "created-only" 4 in
+      ignore (A.observe root create_only note);
+      Alcotest.(check int) "confirmed creation has one Note row" 1 (count root create_only);
+      Alcotest.(check int) "creation does not mint a share" 0 (List.length (shares create_only));
+      let create_generation = generation () in
+      let mint_generation = generation () in
+      ignore (A.observe ~generation:mint_generation root a share);
+      Alcotest.(check int) "mint without a Note is standalone" 1 (count root a);
+      Alcotest.(check bool) "standalone capability is pending" true
+        (A.get "availability" (List.hd (rows a)) = `String "pending-target");
+      ignore (A.observe ~generation:create_generation root a note);
+      Alcotest.(check int) "late create groups earlier mint" 1 (count root a);
+      Alcotest.(check int) "one associated share" 1 (List.length (shares a));
+      ignore (A.observe root a share2);
+      ignore (A.observe root a foreign);
+      ignore (A.observe root a folder);
+      ignore (A.observe root a collision);
+      ignore (A.observe root a note);
+      Alcotest.(check int) "only exact-origin Note shares are grouped" 3 (count root a);
+      Alcotest.(check int) "multiple shares and colliding ID preserved" 3 (List.length (shares a));
+      ignore (A.observe root b share);
+      Alcotest.(check int) "other session's share standalone" 1 (count root b);
+      let delayed = generation () in
+      ignore (A.revoke root b "notes" "share-one");
+      ignore (A.revoke root b "notes" (A.string "id" 256 note));
+      ignore (A.observe ~generation:delayed root a share);
+      check_string "Note link survives revocation" (A.string "url" 8192 note)
+        (A.string "url" 8192 (note_row a));
+      Alcotest.(check int) "only the unaffected share retains its capability" 1
+        (List.length (List.filter (fun r -> A.get "url" r <> `Null) (shares a)));
+      Alcotest.(check bool) "other session's revoked capability cleared" true
+        (A.get "url" (List.hd (rows b)) = `Null);
+      ignore (A.transfer root a after);
+      Alcotest.(check int) "association survives restore" 3 (List.length (shares after));
+      Alcotest.(check int) "source removed on restore" 0 (count root a);
+      let unrecordable =
+        Mesh_artifacts_worker.record root
+          (`Assoc [
+            ("op", `String "notes-record");
+            ("session", after);
+            ("generation", `Int (generation ()));
+            ("attributed", `Bool true);
+            ("outcome", `Assoc [ ("status", `String "success"); ("observation", create uri "_new") ])
+          ])
+      in
+      check_string "confirmed upstream success" "success" (A.string "status" 32 unrecordable);
+      check_string "unrepresentable Note not recorded" "not-recorded"
+        (A.string "catalogue" 32 unrecordable))
+
 let concurrent () =
   temp (fun root ->
       flush_all ();
@@ -523,13 +625,14 @@ let native_routing () =
       output_string channel
         "{\"version\":1,\"sessions\":[{\"name\":\"source\",\"created\":1,\"nonce\":\"fixture\",\"tools\":[\"create_note\",\"mint_share\",\"revoke_share\"]}]}";
       close_out channel;
-      check "create granted without generation" true
-        (A.get "allowed" (prepare "create_note") = `Bool true);
-      check "create admission does not initialize catalogue" false
+      let create = prepare "create_note" in
+      check "create granted with generation" true
+        (A.get "allowed" create = `Bool true && A.get "generation" create = `Int 1);
+      check "create admission initializes catalogue" true
         (Sys.file_exists store);
       let admission = prepare "mint_share" in
       let generation = A.get "generation" admission in
-      check "share admits durable generation" true (generation = `Int 1);
+      check "share admits durable generation" true (generation = `Int 2);
       let record attributed observation =
         W.record root
           (`Assoc
@@ -621,6 +724,7 @@ let () =
       ( "connector",
         [
           Alcotest.test_case "validation" `Quick connector;
+          Alcotest.test_case "Note links and independent shares" `Quick note_links;
           Alcotest.test_case "Outcome variants" `Quick outcomes;
         ] );
     ]

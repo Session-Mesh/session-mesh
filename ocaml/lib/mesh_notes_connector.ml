@@ -266,9 +266,80 @@ let call tool args =
   in
   (uri, result)
 
+(* The public Notes interface is mounted beside the /mcp endpoint, including
+   under a deployment prefix. A domain-successful create can still have an
+   unrepresentable Note link (for example a shadowed owner route). *)
+let note_url uri path =
+  let endpoint = Uri.path uri in
+  let endpoint =
+    if String.ends_with ~suffix:"/" endpoint then
+      String.sub endpoint 0 (String.length endpoint - 1)
+    else endpoint
+  in
+  if not (String.ends_with ~suffix:"/mcp" endpoint) then A.fail ();
+  let prefix = String.sub endpoint 0 (String.length endpoint - 4) in
+  let decode_segment segment =
+    let decoded = Uri.pct_decode segment in
+    if
+      List.mem decoded [ ""; "."; ".." ] || String.contains decoded '/'
+      || String.contains decoded '\\'
+    then A.fail ();
+    ignore (A.text 8192 (`String decoded))
+  in
+  (match String.split_on_char '/' prefix with
+  | "" :: rest -> List.iter decode_segment rest
+  | _ -> A.fail ());
+  let segments = String.split_on_char '/' path in
+  if
+    match segments with
+    | [ name ] ->
+        List.mem name
+          [ "_shares"; "_contacts"; "_devices"; "_new"; "_edit"; "_search"; "_browse" ]
+    | [ "_devices"; _; "wrapped-key" ]
+    | [ "_devices"; _; "sync-ssh-key"; "challenge" ] -> true
+    | _ -> false
+  then A.fail ();
+  let encoded =
+    String.concat "/" (List.map (Uri.pct_encode ~component:`Path) segments)
+  in
+  let url =
+    Uri.with_path uri (prefix ^ "/notes/" ^ encoded)
+    |> Uri.canonicalize |> Uri.to_string
+  in
+  ignore (A.safe_url (A.text 8192 (`String url)));
+  url
+
 let observation uri tool args result =
   let p = payload result in
-  if tool = "mint_share" then (
+  if tool = "create_note" then (
+    (* The operation already returned its validated domain success. Failure to
+       construct a valid reference reports failed recording, not an unknown
+       upstream mutation. *)
+    try
+      let path = A.string "path" 4096 args in
+      let url = note_url uri path in
+      let title =
+        if String.length path <= 512 then path else Filename.basename path
+      in
+      let now = `Float (Unix.gettimeofday ()) in
+      let reference =
+        `Assoc
+          [
+            ("connector", `String "notes");
+            ("id", `String (A.note_id url));
+            ("kind", `String "note");
+            ("link_kind", `String "note");
+            ("title", `String title);
+            ("url", `String url);
+            ("availability", `String "observed-present");
+            ("created_at", now);
+            ("updated_at", now);
+          ]
+      in
+      ignore (A.reference reference);
+      `Assoc [ ("action", `String "observe"); ("reference", reference) ]
+    with _ -> `Assoc [ ("action", `String "unrecordable") ])
+  else if tool = "mint_share" then (
     let id = A.string "id" 256 p and url = A.string "share_url" 8192 p in
     let link = A.safe_url url in
     if
@@ -286,13 +357,21 @@ let observation uri tool args result =
     in
     if kind <> requested_kind || A.get "scope_path" p <> A.get "path" args then
       A.fail ();
+    let association =
+      if kind <> "note" then []
+      else
+        try
+          let url = note_url uri (A.string "path" 4096 args) in
+          [ ("note_id", `String (A.note_id url)) ]
+        with A.Invalid -> []
+    in
     let now = `Float (Unix.gettimeofday ()) in
     `Assoc
       [
         ("action", `String "observe");
         ( "reference",
           `Assoc
-            [
+            ([
               ("connector", `String "notes");
               ("id", `String id);
               ("kind", `String kind);
@@ -303,7 +382,7 @@ let observation uri tool args result =
                   (if present then "observed-present" else "pending-target") );
               ("created_at", now);
               ("updated_at", now);
-            ] );
+            ] @ association) );
       ])
   else if tool = "revoke_share" then (
     if A.get "revoked" p <> `Bool true then A.fail ();

@@ -55,6 +55,12 @@ let safe_url s =
   then fail ();
   uri
 
+let is_note r = get "link_kind" r = `String "note"
+
+let reference_key r = (get "connector" r, get "id" r, is_note r)
+
+let note_id url = "note-" ^ Digestif.SHA256.(to_hex (digest_string url))
+
 let reference v =
   exact
     ([
@@ -67,7 +73,9 @@ let reference v =
        "created_at";
        "updated_at";
      ]
-    @ if List.mem_assoc "generation" (fields v) then [ "generation" ] else [])
+    @ List.filter
+        (fun key -> List.mem_assoc key (fields v))
+        [ "generation"; "link_kind"; "note_id" ])
     v;
   (match get "generation" v with
   | `Null -> ()
@@ -84,6 +92,27 @@ let reference v =
   | "revoked", `Null -> ()
   | ("observed-present" | "pending-target"), `String url ->
       ignore (safe_url (text 8192 (`String url)))
+  | _ -> fail ());
+  let notes =
+    get "connector" v = `String "notes" && get "kind" v = `String "note"
+  in
+  (match get "link_kind" v with
+  | `Null when not (List.mem_assoc "link_kind" (fields v)) -> ()
+  | `String "note" when notes && state = "observed-present" ->
+      let url = string "url" 8192 v in
+      let uri = safe_url url in
+      if
+        get "id" v <> `String (note_id url) || Uri.fragment uri <> None
+        || Uri.query uri <> [] || List.mem_assoc "note_id" (fields v)
+      then fail ()
+  | _ -> fail ());
+  (match get "note_id" v with
+  | `Null when not (List.mem_assoc "note_id" (fields v)) -> ()
+  | `String key
+    when notes && not (is_note v)
+      && String.length key = 69 && String.starts_with ~prefix:"note-" key
+      && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false)
+           (String.sub key 5 64) -> ()
   | _ -> fail ());
   ignore (number (get "created_at" v));
   ignore (number (get "updated_at" v));
@@ -151,7 +180,7 @@ let validate v =
       let rs = refs e in
       if List.length rs > 128 then fail ();
       List.iter (fun r -> ignore (reference r)) rs;
-      let keys = List.map (fun r -> (get "connector" r, get "id" r)) rs in
+      let keys = List.map reference_key rs in
       if List.length keys <> List.length (List.sort_uniq compare keys) then
         fail ())
     entries;
@@ -217,7 +246,9 @@ let validate v =
               if observed > generation then fail ();
               let revoked =
                 let key = (string "connector" 80 r, string "id" 256 r) in
-                match Hashtbl.find_opt fence_by_ref key with
+                match
+                  if is_note r then None else Hashtbl.find_opt fence_by_ref key
+                with
                 | Some barrier -> observed <= barrier
                 | None -> false
               in
@@ -414,6 +445,26 @@ let with_store ?(require_existing = false) root f =
               with _ -> raise Publication_uncertain));
       result)
 
+(* Keep share observations independent for revocation, capacity and generation
+   fences. Project them into their Note entry only when the same incarnation
+   has a recorded Note with that identity. *)
+let grouped_references rs =
+  let public_reference r = `Assoc (List.remove_assoc "note_id" (fields r)) in
+  let notes = List.filter is_note rs in
+  let associated r note =
+    not (is_note r) && get "note_id" r = get "id" note
+    && get "connector" r = get "connector" note
+  in
+  List.filter_map
+    (fun r ->
+      if is_note r then
+        let shares = List.filter (fun share -> associated share r) rs in
+        Some
+          (`Assoc (("shares", `List (List.map public_reference shares)) :: fields r))
+      else if List.exists (associated r) notes then None
+      else Some (public_reference r))
+    rs
+
 let catalogue root id =
   ignore (identity id);
   with_store ~require_existing:true root (fun (entries, _, _, _) ->
@@ -421,7 +472,7 @@ let catalogue root id =
       let rs = match source with None -> [] | Some e -> refs e in
       ( `Assoc
           [
-            ("references", `List rs);
+            ("references", `List (grouped_references rs));
             ("catalogue_present", `Bool true);
             ("source_present", `Bool (Option.is_some source));
           ],
@@ -460,9 +511,7 @@ let observe ?generation root id r =
         | None -> []
         | Some e -> refs e
       in
-      let same_ref x =
-        get "connector" x = get "connector" r && get "id" x = get "id" r
-      in
+      let same_ref x = reference_key x = reference_key r in
       let previous = List.find_opt same_ref rs in
       let previous_generation =
         match previous with
@@ -509,7 +558,7 @@ let revoke root id connector upstream_id =
   ignore (text 256 (`String upstream_id));
   with_store root (fun (entries, barriers, counter, floor) ->
       let same_ref r =
-        get "connector" r = `String connector
+        not (is_note r) && get "connector" r = `String connector
         && get "id" r = `String upstream_id
       in
       let barrier =

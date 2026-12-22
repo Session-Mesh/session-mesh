@@ -219,8 +219,9 @@ install.
     Notes requires a separate default-denied operator grant for exact live name/created/nonce
     and operation. Connector credentials alone never authorize it. Notes tools are injected
     only in the opt-in mesh-notes namespace, not under existing mesh-board wildcard approvals.
-    Notes receives only its separately configured credential; share links are sensitive
-    capabilities, stored privately and shown only to the authenticated operator. No share
+    Notes receives only its separately configured credential. Note links and sensitive share
+    capabilities are stored privately and shown only to the authenticated operator. The Note
+    view requires Notes' own authentication. No share
     is minted implicitly by content creation. Connector mutation timeouts must not be replayed
     automatically; an upstream mutation can succeed even when local recording fails.
   - create, update, list, open and restore the session's demos;

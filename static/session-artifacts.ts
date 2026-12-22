@@ -6,29 +6,47 @@ import type {ProjectHTTP} from "./project-host.ts";
 export interface SessionReference {
   connector: string; id: string; kind: string; title: string;
   url: string | null; availability: "observed-present" | "pending-target" | "revoked";
+  link_kind?: "note";
+  shares?: SessionReference[];
 }
 export function parseSessionReferences(value: unknown): SessionReference[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { references?: unknown }).references)) throw new Error("references");
   const rows = (value as { references: unknown[] }).references;
-  if (rows.length > 128) throw new Error("bounds");
   const seen = new Set<string>();
-  return rows.map((raw) => {
-    if (!raw || typeof raw !== "object") throw new Error("reference");
+  const parse = (raw: unknown, nested = false): SessionReference => {
+    if (seen.size >= 128) throw new Error("bounds");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("reference");
     const r = raw as Record<string, unknown>;
     for (const [key, max] of [["connector",80],["id",256],["kind",80],["title",512]] as const) {
       if (typeof r[key] !== "string" || !r[key] || r[key].length > max || /[\x00-\x1f\x7f]/.test(r[key])) throw new Error("metadata");
     }
-    if (!["observed-present","pending-target","revoked"].includes(String(r.availability))) throw new Error("availability");
+    if (typeof r.availability !== "string" || !["observed-present","pending-target","revoked"].includes(r.availability)) throw new Error("availability");
     if (r.availability === "revoked") { if (r.url !== null) throw new Error("revoked"); }
     else {
       if (typeof r.url !== "string" || r.url.length > 8192 || /[\x00-\x20\\]/.test(r.url)) throw new Error("link");
       const url = new URL(r.url);
       if (url.username || url.password || !(url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1","[::1]"].includes(url.hostname)))) throw new Error("scheme");
     }
-    const key = JSON.stringify([r.connector,r.id]);
+    if (r.link_kind !== undefined && r.link_kind !== "note") throw new Error("link-kind");
+    const key = JSON.stringify([r.connector,r.id,r.link_kind ?? "share"]);
     if (seen.has(key)) throw new Error("duplicate"); seen.add(key);
-    return r as unknown as SessionReference;
-  });
+    const reference = r as unknown as SessionReference;
+    if (r.link_kind === "note") {
+      if (nested || r.connector !== "notes" || r.kind !== "note" || r.availability !== "observed-present" ||
+          typeof r.url !== "string" || !Array.isArray(r.shares)) throw new Error("note");
+      const url = new URL(r.url);
+      if (url.search || url.hash) throw new Error("note-link");
+      const shares = r.shares.map(child => parse(child, true));
+      for (const share of shares) {
+        if (share.connector !== reference.connector || share.kind !== reference.kind ||
+            (share.url && new URL(share.url).origin !== url.origin)) throw new Error("share");
+      }
+      return { ...reference, shares };
+    }
+    if (r.shares !== undefined) throw new Error("shares");
+    return reference;
+  };
+  return rows.map(row => parse(row));
 }
 
 export type SessionArtifactTarget = Readonly<{ name: string; created: number }>;
@@ -68,6 +86,18 @@ export function createSessionArtifactsPanel(ports: {
     status.textContent = t("artifacts.stale");
     return false;
   };
+  const appendLink = (parent: HTMLElement, url: string, label: string) => {
+    const link = doc.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.referrerPolicy = "no-referrer";
+    link.textContent = t(label);
+    link.addEventListener("click", event => {
+      if (!validate()) event.preventDefault();
+    });
+    parent.append(" ", link);
+  };
 
   const reload = async () => {
     cancel();
@@ -91,19 +121,18 @@ export function createSessionArtifactsPanel(ports: {
       for (const reference of rows) {
         const row = doc.createElement("li");
         const text = doc.createElement("span");
-        text.textContent = `${reference.title} — ${reference.connector} / ${reference.kind} — ${t(`artifacts.state.${reference.availability}`)}`;
+        const note = reference.link_kind === "note";
+        const state = note ? "artifacts.state.noteCreated" : `artifacts.state.${reference.availability}`;
+        text.textContent = `${reference.title} — ${reference.connector} / ${reference.kind} — ${t(state)}`;
         row.append(text);
         if (reference.url) {
-          const link = doc.createElement("a");
-          link.href = reference.url;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.referrerPolicy = "no-referrer";
-          link.textContent = t("artifacts.open");
-          link.addEventListener("click", event => {
-            if (!validate()) event.preventDefault();
-          });
-          row.append(" ", link);
+          appendLink(row, reference.url, note ? "artifacts.openNote" : "artifacts.open");
+        }
+        for (const share of reference.shares ?? []) {
+          const item = doc.createElement("div");
+          item.textContent = `${share.title} — ${t(`artifacts.state.${share.availability}`)}`;
+          if (share.url) appendLink(item, share.url, "artifacts.openShare");
+          row.append(item);
         }
         list.append(row);
       }

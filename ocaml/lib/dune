@@ -16,7 +16,7 @@
 (library
  (name mesh_session_artifacts)
  (modules mesh_session_artifacts)
- (libraries mesh_accounts_carry yojson uri mtime mtime.clock.os unix))
+ (libraries mesh_accounts_carry yojson uri digestif mtime mtime.clock.os unix))
 
 (library
  (name mesh_artifact_lifecycle)

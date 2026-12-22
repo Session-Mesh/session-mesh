@@ -8,7 +8,7 @@ let prepare root v =
   let allowed =
     A.notes_authorized root (A.get "session" v) (A.string "nonce" 128 v) tool
   in
-  if allowed && List.mem tool [ "mint_share"; "revoke_share" ] then
+  if allowed && List.mem tool [ "create_note"; "mint_share"; "revoke_share" ] then
     try `Assoc (("allowed", `Bool true) :: A.fields (A.begin_observation root))
     with _ ->
       `Assoc [ ("allowed", `Bool true); ("status", `String "unavailable") ]
@@ -28,6 +28,9 @@ let record root v =
     if (not revoke) && A.get "attributed" v <> `Bool true then A.fail ();
     (match observation with
     | `Null -> ()
+    | _ when A.get "action" observation = `String "unrecordable" ->
+        A.exact [ "action" ] observation;
+        A.fail ()
     | _ when revoke ->
         A.exact [ "action"; "id" ] observation;
         ignore (A.revoke root id "notes" (A.string "id" 256 observation))
