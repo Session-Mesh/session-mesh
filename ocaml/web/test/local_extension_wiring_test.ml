@@ -214,11 +214,15 @@ let timed_out_frame_closes_connection blocked () =
 
 let host_answer_budget_includes_frame_ack_and_cleanup () =
   let run ~send_ack () =
+    Eio_main.run @@ fun env ->
+    let clock = Eio_mock.Clock.make () in
+    let real = Eio.Stdenv.clock env in
+    Eio.Switch.run @@ fun sw ->
     let sent = ref [] in
     let closed = ref false in
-    let clock = ref None in
     let incoming = Eio.Stream.create 4 in
     let block_cleanup, _never_release = Eio.Promise.create () in
+    let cleanup_started, mark_cleanup_started = Eio.Promise.create () in
     let pty : (module Term_session.PTY) =
       (module struct
         type conn = { mutable attached : bool }
@@ -229,12 +233,13 @@ let host_answer_budget_includes_frame_ack_and_cleanup () =
           sent := frame.kind :: !sent;
           (match frame.kind with
           | 'I' ->
-              let clock = Option.get !clock in
-              Eio.Time.sleep clock 0.06;
+              Eio_mock.Clock.set_time clock (Eio.Time.now clock +. 0.06);
               if send_ack then
                 Eio.Stream.add incoming
                   { Mesh_wire.kind = 'C'; payload = {|{"seq":1,"input_ack":true}|} }
-          | 'H' -> Eio.Promise.await block_cleanup
+          | 'H' ->
+              Eio.Promise.resolve mark_cleanup_started ();
+              Eio.Promise.await block_cleanup
           | _ -> ());
           Ok ()
 
@@ -252,22 +257,33 @@ let host_answer_budget_includes_frame_ack_and_cleanup () =
         let close _ = closed := true
       end)
     in
-    Eio_main.run @@ fun env ->
-    clock := Some (Eio.Stdenv.clock env);
-    Eio.Switch.run @@ fun sw ->
-    let now = Eio.Stdenv.clock env in
     let session = Lx_protocol.{ name = "alpha"; created = 1. } in
     let writer =
-      match Local_extension_wiring.write pty ~clock:now ~sw session with
+      match
+        Local_extension_wiring.write pty
+          ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t) ~sw session
+      with
       | Ok writer -> writer
       | Error _ -> Alcotest.fail "writer attachment"
     in
-    let started = Eio.Time.now now in
-    let answer =
-      writer.input ~deadline:(started +. 0.1) ~check:(fun () -> true) "payload"
-    in
-    let elapsed = Eio.Time.now now -. started in
-    Alcotest.(check bool) "one shared host-answer window" true (elapsed < 0.5);
+    let started = Eio.Time.now clock in
+    let answer = ref None in
+    Eio.Time.with_timeout_exn real 5. (fun () ->
+        Eio.Fiber.both
+          (fun () ->
+            answer :=
+              Some
+                (writer.input ~deadline:(started +. 0.1) ~check:(fun () -> true) "payload"))
+          (fun () ->
+            if send_ack then Eio.Promise.await cleanup_started;
+            while !answer = None do
+              ignore (Eio_mock.Clock.try_advance clock);
+              Eio.Fiber.yield ()
+            done));
+    let elapsed = Eio.Time.now clock -. started in
+    let answer = Option.get !answer in
+    Alcotest.(check (float 0.001)) "the shared budget, independent of scheduler timing"
+      0.1 elapsed;
     Alcotest.(check bool) "the expired attachment closed" true !closed;
     Alcotest.(check (list char)) "cleanup cannot exceed the remaining window"
       (if send_ack then [ 'C'; 'I'; 'H' ] else [ 'C'; 'I' ]) (List.rev !sent);

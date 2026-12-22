@@ -65,7 +65,7 @@
  (modules local_extension_wiring_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_local_extension mesh_terminal_session
-   mesh_wire alcotest eio eio_main yojson))
+   mesh_wire alcotest eio eio.mock eio_main yojson))
 
 (test
  (name mail_wake_runtime_test)

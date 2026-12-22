@@ -1436,7 +1436,23 @@ let rec answer_of t w job ~deadline (answer : host_answer) =
   | `Refused "stale_incarnation", _ -> (Error (P.Not_found, msg_no_session), true)
   | `Refused _, _ -> (Error (P.Internal, msg_host_refused), true)
   | `Other_owner, _ -> (Error (P.Busy, msg_size_owned), false)
-  | `Not_applied, _ -> (Error (gone_or P.Busy msg_size_not_applied), true)
+  | `Not_applied, _ ->
+      (* A refusal is already an explicit, safe answer. Liveness may refine
+         it to not_found only while time remains in the original host budget. *)
+      let left = deadline -. Eio.Time.now t.config.clock in
+      let refused = (P.Busy, msg_size_not_applied) in
+      let reason =
+        if left <= 0. then refused
+        else
+          match Eio.Time.with_timeout t.config.clock left (fun () ->
+              Ok
+                (match live_now t w.wsession with
+                | Some false -> (P.Not_found, msg_no_session)
+                | Some true | None -> refused)) with
+          | Ok reason -> reason
+          | Error `Timeout -> refused
+      in
+      (Error reason, true)
   (* The host has already consumed the acknowledgement budget. A listing
      would delay the reply and cannot establish whether the frame ran. *)
   | `Timeout, _ -> (Error (P.Unavailable, msg_no_ack), true)

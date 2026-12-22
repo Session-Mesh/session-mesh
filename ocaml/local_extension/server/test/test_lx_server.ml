@@ -61,6 +61,7 @@ type world = {
   sized : (P.session * int * int) list ref;  (** sizes it applied, latest first *)
   size_owner : [ `Nobody | `Writer | `Other ] ref;  (** who owns the size on the host double *)
   input_answer : S.host_answer ref;  (** what the host answers an input it receives *)
+  resize_answer : S.host_answer ref;  (** what the host answers a size claim *)
   during_attach : (unit -> unit) ref;
   during_write : (unit -> unit) ref;  (** run once a frame is begun, before the host answers *)
   writer_open : [ `Ok | `Denied | `Unavailable | `Unsupported ] ref;  (** what [write] answers *)
@@ -166,12 +167,15 @@ let config w =
                         else if not (check ()) then `Not_begun
                         else begin
                           !(w.during_write) ();
-                          match !(w.size_owner) with
-                          | `Other -> `Other_owner
-                          | `Nobody | `Writer ->
-                              w.size_owner := `Writer;
-                              w.sized := (session, rows, cols) :: !(w.sized);
-                              `Done
+                          match !(w.resize_answer) with
+                          | `Done -> (
+                              match !(w.size_owner) with
+                              | `Other -> `Other_owner
+                              | `Nobody | `Writer ->
+                                  w.size_owner := `Writer;
+                                  w.sized := (session, rows, cols) :: !(w.sized);
+                                  `Done)
+                          | answer -> answer
                         end);
                     close =
                       (fun () ->
@@ -221,6 +225,7 @@ let with_world f =
           sized = ref [];
           size_owner = ref `Nobody;
           input_answer = ref `Done;
+          resize_answer = ref `Done;
           during_attach = ref ignore;
           during_write = ref ignore;
           writer_open = ref `Ok;
@@ -3045,6 +3050,29 @@ let write_lease_held () =
   Alcotest.(check (list string)) "only the accepted input" [ "y" ] (typed w);
   S.stop t
 
+let late_resize_refusal_with_stalled_listing () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  w.resize_answer := `Not_applied;
+  let listing, started = Eio.Promise.create () in
+  w.during_write := (fun () ->
+      advance w (B.host_ack_seconds -. 0.25);
+      w.on_listing <- (fun () -> Eio.Promise.resolve started (); Eio.Time.sleep w.mock 5.));
+  let answer, set_answer = Eio.Promise.create () in
+  Eio.Fiber.fork ~sw (fun () -> Eio.Promise.resolve set_answer (frame c));
+  resize c ~req:2 alpha 24 80;
+  Eio.Time.with_timeout_exn w.real 5. (fun () -> Eio.Promise.await listing);
+  advance w 0.3;
+  let refused = Eio.Time.with_timeout_exn w.real 5. (fun () -> Eio.Promise.await answer) in
+  check_code "a stalled liveness check does not exceed the host deadline" "busy" refused;
+  Alcotest.(check string) "expiry preserves the explicit resize refusal"
+    "the terminal size cannot be claimed now; nothing was applied" (message_of refused);
+  w.on_listing <- (fun () -> ());
+  S.stop t
+
 (* The rates of a connection and of a client, and the count of incarnations
    written to: past them, [limit], and nothing is written or charged. *)
 let write_bounds () =
@@ -3303,6 +3331,8 @@ let () =
           Alcotest.test_case "size claim ends with attachment" `Quick dropped_size_claim;
           Alcotest.test_case "stop with unanswered input" `Quick stop_with_unanswered_input;
           Alcotest.test_case "lease held, refusals" `Quick write_lease_held;
+          Alcotest.test_case "late resize refusal bounds liveness" `Quick
+            late_resize_refusal_with_stalled_listing;
           Alcotest.test_case "rates and counts" `Quick write_bounds;
           Alcotest.test_case "incarnations, idle" `Quick write_incarnations_and_idle;
           Alcotest.test_case "disconnect releases" `Quick write_disconnect_releases;
