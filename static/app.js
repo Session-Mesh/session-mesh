@@ -4994,7 +4994,9 @@ function syncPhoneKeyBar() {
   const wasOpen = keys.classList.contains("keys-requested");
   keys.classList.toggle("keys-requested", open);
   toggle.setAttribute("aria-expanded", String(open));
-  if (wasOpen && !open) keys.scrollLeft = 0;
+  // A display:none strip reports scrollLeft=0 but can retain its previous offset.
+  // Reset after revealing it too, so the interrupt segment never opens under a finger.
+  if (wasOpen !== open) keys.scrollLeft = 0;
 }
 
 function syncMobileSessionTitle() {
@@ -8152,7 +8154,7 @@ function startInventory(context, cacheResume = false) {
   let shortRecoveryDeadline = cacheResume;
   const current = () => localMeshEffectsAllowed() && meshContext === context && epoch === meshPageEpoch;
   let issue = paneInventoryIssue;
-  let phoneKeysOnline = navigator.onLine !== false;
+  let phoneKeysOnline = window.navigator.onLine !== false;
   const report = (ready) => {
     reportDictationInventory(issue, ready);
     sessionInfoInventoryReady = ready;

@@ -20,6 +20,8 @@ function fixture() {
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
     inventoryPoller: null, listBatch: {cancel() {}, request() {}}, pageSignals: null,
+    paneInventoryIssue: 0, phoneKeysInventoryReady: false, phoneKeysMinInventoryIssue: 0,
+    syncPhoneKeyBar() {},
     terminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
     savePhoneLine() {}, touch: false, active: null, line: {},
     setFlow() {},
@@ -28,8 +30,10 @@ function fixture() {
     startInventory: async () => {}});
   const clearRenameReceipts = /\nfunction clearRenameReceipts\(\) \{\n[\s\S]*?\n\}\n/.exec(source);
   assert.ok(clearRenameReceipts, 'clearRenameReceipts() found in static/app.js');
+  const invalidatePhoneKeys = source.slice(source.indexOf('function invalidatePhoneKeysInventory()'), source.indexOf('function syncPhoneKeyBar()'));
+  assert.ok(invalidatePhoneKeys, 'invalidatePhoneKeysInventory() found in static/app.js');
   const credentialCleanup = source.slice(source.indexOf('function closeForgeCredentials()'), source.indexOf('function configTranslate'));
-  vm.runInContext(clearRenameReceipts[0] + credentialCleanup + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
+  vm.runInContext(clearRenameReceipts[0] + invalidatePhoneKeys + credentialCleanup + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
   function pane(id: string, created: number | null) {
     const p = {id, conn: {name: id, created} as any, actionView: 0, actionDisposed: false,
       el: {contains: () => false}, attached: [] as any[],
@@ -80,6 +84,21 @@ test('suspension clears pending rename receipts and their timers', () => {
   f.context.suspendLocalPage();
   assert.equal(f.context.renameReceipts.size, 0);
   assert.deepEqual(f.clearedTimers, [timer]);
+});
+
+test('suspension retires the question observation before an old inventory can answer', () => {
+  const {context} = fixture();
+  context.phoneKeysInventoryReady = true;
+  context.paneInventoryIssue = 7;
+  let updates = 0;
+  context.syncPhoneKeyBar = () => {
+    updates++;
+    assert.equal(context.meshPageSuspended, true);
+    assert.equal(context.phoneKeysInventoryReady, false);
+    assert.equal(context.phoneKeysMinInventoryIssue, 8);
+  };
+  context.suspendLocalPage();
+  assert.equal(updates, 1);
 });
 
 test('a stale resume cannot restart Flow after a second suspension', async () => {

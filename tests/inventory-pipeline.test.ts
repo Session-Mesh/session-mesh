@@ -41,6 +41,7 @@ function page(inventory: (page: Page) => Loader): Page {
     window: Object.assign(events(), {navigator: {onLine: true}}), document: Object.assign(events(), {hidden: false}),
     meshStopped: false, meshPageEpoch: 0, inventoryPoller: null, pageSignals: null,
     active: null, sessionInfoInventoryReady: false,
+    phoneKeysInventoryReady: false, phoneKeysMinInventoryIssue: 0, syncPhoneKeyBar() {},
     dictation: null, inlineDictation: null, inlineDictationView: null,
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
@@ -72,6 +73,7 @@ function page(inventory: (page: Page) => Loader): Page {
   context.find = (id: string) => context.data.mesh.find((session: {id: string}) => session.id === id);
   vm.runInContext(region('async function loadLocalInventory(', '// The sessions this page wants described first'), context);
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
+  vm.runInContext(region('function invalidatePhoneKeysInventory()', 'function syncPhoneKeyBar()'), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
   // The local start's 401 hook (MeshUI.start in app.js): leave for the sign-in page.
@@ -127,14 +129,34 @@ describe('inventory pipeline', () => {
     };
     await context.startInventory(context.meshContext);
     assert.equal(context.sessionInfoInventoryReady, true);
+    assert.equal(context.phoneKeysInventoryReady, true);
     await context.refresh();
     assert.deepEqual(info, ['refresh', 'refresh'], 'an unchanged incarnation also revalidates contributions');
 
     next = {kind: 'failed', status: 503};
     await context.refresh();
     assert.equal(context.sessionInfoInventoryReady, false);
+    assert.equal(context.phoneKeysInventoryReady, false);
     assert.deepEqual(info, ['refresh', 'refresh', 'clear']);
     assert.equal(context.data.portfolio.created, 1, 'a failed inventory retains the observed session');
+  });
+
+  test('network boundaries invalidate question evidence until a new online inventory', async () => {
+    const context = page(() => async () => ({kind: 'loaded', value: snapshot(1)}));
+    await context.startInventory(context.meshContext);
+    assert.equal(context.phoneKeysInventoryReady, true);
+    const previousIssue = context.paneInventoryIssue;
+    context.window.dispatchEvent(new Event('offline'));
+    assert.equal(context.phoneKeysInventoryReady, false);
+    assert.equal(context.phoneKeysMinInventoryIssue, previousIssue + 1);
+    await context.refresh();
+    assert.equal(context.phoneKeysInventoryReady, false, 'a successful response while offline is not current question evidence');
+    const offlineIssue = context.paneInventoryIssue;
+    context.window.dispatchEvent(new Event('online'));
+    assert.equal(context.phoneKeysInventoryReady, false);
+    assert.equal(context.phoneKeysMinInventoryIssue, offlineIssue + 1);
+    await context.refresh();
+    assert.equal(context.phoneKeysInventoryReady, true);
   });
 
   test('an observed listing applies; failures, refusals and invalid listings change nothing', async () => {
