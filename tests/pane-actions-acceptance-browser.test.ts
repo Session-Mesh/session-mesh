@@ -22,6 +22,7 @@ declare const panes: any[];
 declare const paneMenuHolds: Set<unknown>;
 declare const paneInput: any;
 declare const inventoryLoaded: boolean;
+declare const sessionRequestGate: {consider(requests: object[]): Promise<void>};
 declare function refresh(): Promise<void>;
 declare const adlg: HTMLDialogElement;
 declare const capActive: any;
