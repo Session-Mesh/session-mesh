@@ -65,23 +65,30 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     const renew = doc.createElement('button'); renew.type = 'button'; renew.hidden = true;
     renew.textContent = t('account.runnerRenew');
     let expiryNotice: HTMLParagraphElement | undefined;
+    input.addEventListener('input', () => {
+      error.hidden = true;
+      if (expiryNotice) expiryNotice.hidden = !!input.value;
+      if (renew.isConnected && !renew.disabled) renew.hidden = !!input.value;
+    });
     let prepared: TrustedPublicPairing | null = null;
-    if (!input.value) {
+    const renewalEnabled = host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
+      host.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true;
+    if (!input.value || renewalEnabled) {
       const saved = await certificateStore.pairingStatus();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
+      // A scan takes priority. Offer renewal only after the user clears it.
       if (saved === 'expired' || saved === 'certificate-expired') {
         expiryNotice = doc.createElement('p');
         expiryNotice.textContent = saved === 'certificate-expired'
           ? t('account.runnerCertificateExpired') : t('account.runnerApprovalExpired');
+        expiryNotice.hidden = !!input.value;
         help.before(expiryNotice);
-        if (saved === 'expired' && host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
-            host.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true) {
+        if (saved === 'expired' && renewalEnabled) {
           expiryNotice.textContent = t('account.runnerRenewHelp');
           expiryNotice.after(renew);
-          renew.hidden = false;
-          input.addEventListener('input', () => { renew.hidden = !!input.value; });
+          renew.hidden = !!input.value;
         }
-      } else if (saved) {
+      } else if (saved && !input.value) {
         prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
           browserCertificate: saved.browserCertificate, directScopedInventory: true};
         again.hidden = false;
