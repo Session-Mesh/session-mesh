@@ -558,14 +558,20 @@ test('after expiry network recovery and explicit switches restore only the reque
       b.onLoad({filter: /public-account-paired-selection\.ts$/}, () => ({contents: `
         export function createPublicPairedRunnerSelection(fetcher, bridge) {
           window.fixtureBridge = bridge;
-          return async (runner, signal) => {
-            const connection = {verifiedApprovalEnvelope:'approved',session:{name:'same',created:1.75}};
+          return Object.assign(async (runner, signal) => {
+            let session = {name:'same',created:1.75};
+            if (window.inventory) {
+              window.attempts++;
+              session = await bridge.chooseSession(runner, window.inventory, signal);
+              if (!session) return 'refused';
+            }
+            const connection = {verifiedApprovalEnvelope:'approved',session};
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
             window.lose = () => bridge.networkLost(signal);
             window.switchTo = (target, delay) => window.login.selectRegistration.beginSwitch(signal, target, delay);
             return 'pending';
-          };
+          }, {beginSwitch: () => true});
         }`}));
       b.onLoad({filter: /public-interactive-mesh\.ts$/}, () => ({contents: `
         export const startVerifiedPublicMesh = (paired,runner,account,signal,start) => start({});
@@ -580,7 +586,7 @@ test('after expiry network recovery and explicit switches restore only the reque
       <meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
       <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
       <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section>`}));
-    const setup = async () => {
+    const setup = async (withChooser = false) => {
       await page.goto(origin);
       await page.evaluate(() => {
         const w = window as any;
@@ -590,12 +596,36 @@ test('after expiry network recovery and explicit switches restore only the reque
           resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
           start: async () => ({canSwitch: () => !w.draft && !w.dead, dispose() {},
             canLeaveAfterLoss: () => w.suspended && !w.draft,
-            suspendForSwitch() { w.suspended = true; }, replaceForSwitch() {}})};
+            suspendForSwitch() { w.suspended = true; }, async replaceForSwitch() { w.suspended = false; }})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
           resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
             retained ? {retainedApproval: 'approved'} : null};
         window.addEventListener('mesh-login-ready', (event: any) => {w.login = event.detail;});
       });
+      if (withChooser) {
+        const chooser = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
+          format: 'iife', globalName: 'Chooser', write: false});
+        await page.addScriptTag({content: chooser.outputFiles[0]!.text});
+        await page.evaluate(() => {
+          const w = window as any;
+          document.body.classList.add('public-account-auth-enabled');
+          document.body.insertAdjacentHTML('beforeend', '<div id="list"></div>');
+          w.attempts = 0;
+          w.opened = [];
+          w.inventory = [{name:'same', created:2}, {name:'same', created:1.75}];
+          const panel = w.Chooser.mountRemoteRunnerDiscovery(document.querySelector('#account-remote-discovery'),
+            (key: string) => key, async () => Response.json([{registration_id:'reg', runner_id:'run'}]),
+            5000, 5000, {show() {}, finished() {}, open(row: unknown) { w.opened.push(row); return true; }});
+          w.MeshUI.selectRunnerSession = panel.selectRunnerSession;
+          w.MeshUI.resumeRunner = panel.resumeRunner;
+          window.addEventListener('mesh-login-ready', (event: any) => panel.signedIn(event.detail.selectRegistration));
+          window.addEventListener('mesh-login-ended', () => panel.signedOut());
+          window.addEventListener('mesh-runner-follow-state', (event: any) => {
+            const {runner, state, attemptSignal} = event.detail;
+            panel.followState(runner, state, attemptSignal);
+          });
+        });
+      }
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.evaluate(() => (window as any).fixtureLogin());
     };
@@ -645,6 +675,143 @@ test('after expiry network recovery and explicit switches restore only the reque
         [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
       return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
     }), ['reg','approved',{name:'same',created:1.75},false]);
+
+    // Exercise the real chooser and sign-in lifetime together. The first loss
+    // occurs offline, the second during cooldown, and the third offline again.
+    await setup(true);
+    await page.locator('button[data-runner-select]').click();
+    const rows = page.locator('.account-runner-session-menu li button');
+    await rows.nth(1).click();
+    const checkTerminal = async (count: number) => {
+      await page.waitForFunction(n => (window as any).opened.length === n, count, {timeout: 5000});
+      assert.deepEqual(await page.evaluate(() => {
+        const w = window as any;
+        return [w.attempts, w.opened.at(-1), !!w.suspended];
+      }), [count, {name:'same', created:1.75}, false]);
+      assert.equal(page.url(), origin);
+    };
+    await checkTerminal(1);
+    for (const attempt of [2, 3, 4]) {
+      if (attempt !== 3) await page.context().setOffline(true);
+      await page.evaluate(() => { const w = window as any; w.lose(); w.lose(); });
+      if (attempt === 3) await page.context().setOffline(true);
+      await page.clock.fastForward(attempt === 2 ? 15000 : 45000);
+      assert.equal(await page.evaluate(() => (window as any).attempts), attempt - 1);
+      assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false,
+        'waiting for connectivity must not start another sign-in');
+      await page.context().setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await checkTerminal(attempt);
+    }
+    // A replacement with the same name must leave the chooser usable.
+    await page.context().setOffline(true);
+    await page.evaluate(() => { const w = window as any; w.inventory[1] = {name:'same', created:3}; w.lose(); });
+    await page.clock.fastForward(45000);
+    await page.context().setOffline(false);
+    await page.waitForFunction(() => (window as any).attempts === 5, null, {timeout: 5000});
+    assert.equal(await rows.nth(1).isEnabled(), true);
+    assert.equal(await page.evaluate(() => (window as any).opened.length), 4);
+    await rows.nth(1).click();
+    await page.waitForFunction(() => (window as any).opened.length === 5, null, {timeout: 5000});
+    assert.deepEqual(await page.evaluate(() => (window as any).opened.at(-1)), {name:'same', created:3});
+
+    // An explicit choice supersedes the old terminal even if the new choice is cancelled.
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.evaluate(() => (window as any).lose());
+    await page.context().setOffline(true);
+    await page.clock.fastForward(301000);
+    assert.ok(await page.locator('#account-public-sign-in').isDisabled());
+    await page.evaluate(async () => {
+      const cancel = new AbortController();
+      const pending = (window as any).login.selectRegistration(
+        {runnerId:'other', registrationId:'different'}, cancel.signal);
+      cancel.abort();
+      await pending;
+    });
+    assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false);
+    assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
+    assert.equal(await page.locator('#account-public-auth-status').getAttribute('data-i18n'), 'account.authExpired');
+    await page.context().setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account.resume.v1')), null);
+    assert.equal(page.url(), origin);
+
+    // The suspended page cannot switch through the active transport. Pending
+    // work still protects navigation, including a manual sign-in after loss.
+    await page.evaluate(() => { const w = window as any; w.dead = true; w.draft = true; });
+    await page.locator('#account-public-sign-in').click();
+    assert.equal(await page.locator('#account-public-sign-in').isDisabled(), false);
+    await page.evaluate(() => { (window as any).draft = false; });
+    await page.locator('#account-public-sign-in').click();
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+
+    // A replacement may also arrive after the online wait but before the redirect commits.
+    await setup();
+    await page.evaluate(() => sessionStorage.removeItem('mesh.public-account-auth.pending.v1')); // Synthetic login skips the callback.
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.evaluate(() => (window as any).lose());
+    await page.clock.fastForward(295000);
+    await page.evaluate(() => {
+      const w = window as any;
+      const hash = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = async (algorithm, bytes) => {
+        const result = await hash(algorithm, bytes);
+        if (bytes.byteLength === 43) {
+          crypto.subtle.digest = hash;
+          w.inventory = [];
+          w.newChoice = await w.login.selectRegistration(
+            {runnerId:'other', registrationId:'different'}, new AbortController().signal);
+        }
+        return result;
+      };
+      w.login.selectRegistration.canResumeSwitch();
+    });
+    await page.waitForFunction(() => (window as any).newChoice === 'refused', null, {timeout: 5000});
+    assert.equal(await page.locator('#account-public-auth-status').getAttribute('data-i18n'), 'account.authSignedInRemote');
+    assert.equal(page.url(), origin);
+    assert.deepEqual(await page.evaluate(() => [
+      sessionStorage.getItem('mesh.public-account.resume.v1') !== null,
+      sessionStorage.getItem('mesh.public-account-auth.pending.v1') !== null,
+    ]), [false, false]);
+
+    // The device goes offline during the cooldown. The expired access token
+    // must not discard the verified terminal before the network comes back.
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    assert.equal(await page.evaluate(() => { const w = window as any; w.lose(); return w.suspended; }), true);
+    await page.context().setOffline(true);
+    await page.clock.fastForward(301000);
+    assert.equal(page.url(), origin);
+    await page.context().setOffline(false);
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    await setup();
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any, signal = new AbortController().signal;
+      const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
+      return w.fixtureBridge.chooseSession(runner,
+        [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
+    }), {name:'same',created:1.75});
+
+    // The network may return just before expiry, too late to start a selection.
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.evaluate(() => (window as any).lose());
+    await page.context().setOffline(true);
+    await page.clock.fastForward(295000);
+    await page.context().setOffline(false);
+    assert.equal(await page.evaluate(() => (window as any).login.selectRegistration.canResumeSwitch()), 'redirecting');
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    await setup();
+    assert.equal(await page.evaluate(async () => {
+      const w = window as any;
+      const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
+      return runner.registrationId;
+    }), 'reg');
 
     // Switch to another row after the bearer expires, without waiting for a network loss.
     await page.evaluate(() => (window as any).login.selectRegistration(

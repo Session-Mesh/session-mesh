@@ -106,12 +106,18 @@ export function ownerTerminalDeadline(approvalExpirySeconds: number, certificate
   return AbortSignal.timeout(remaining);
 }
 
+type OwnerPolicy = Readonly<{
+  approval: string;
+  sessions: readonly SessionIdentity[];
+  current?: (session: SessionIdentity) => Promise<boolean>;
+}>;
+
 /** A local owner grant is scoped to one signed browser approval and the
  * configured PTY incarnations. Re-read the current approval before opening
  * each writer, even after a successful pairing proof on this connection. */
 export async function ownerControlAllowed(
   provider: Pick<LocalPairingProvider, 'authorize'>, decision: LocalPairingDecision,
-  policy: {approval: string; sessions: readonly SessionIdentity[]},
+  policy: OwnerPolicy,
   request: SessionIdentity & {browserFingerprint: Uint8Array}, signal: AbortSignal,
 ): Promise<boolean> {
   if (signal.aborted || request.browserFingerprint.length !== 32 ||
@@ -122,6 +128,7 @@ export async function ownerControlAllowed(
     if (await approvalDigest(decision.approvalEnvelope) !== policy.approval || signal.aborted) return false;
     const current = await provider.authorize({registration: decision.registration, runner: decision.runner,
       browserFingerprint: Uint8Array.from(decision.browserFingerprint)});
+    if (policy.current && (signal.aborted || !await policy.current(request))) return false;
     return !signal.aborted && current?.mode === 'existing' && current.account === decision.account &&
       current.registration === decision.registration && current.runner === decision.runner &&
       current.approvalEnvelope === decision.approvalEnvelope &&
@@ -133,7 +140,7 @@ export async function ownerControlAllowed(
  * separate from control and mesh-web also checks its own configured binding. */
 export function ownerDocumentAuthority(
   provider: Pick<LocalPairingProvider, 'authorize'>, decision: LocalPairingDecision,
-  policy: {approval: string; sessions: readonly SessionIdentity[]},
+  policy: OwnerPolicy,
   browserFingerprint: Uint8Array, documentApproval: string | undefined,
 ): DocumentAuthority {
   const fingerprint = Uint8Array.from(browserFingerprint);

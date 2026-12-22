@@ -178,3 +178,23 @@ test('persistent observation survives the channel closing before the close event
   assert.equal(attempts, 2);
   assert.equal(resets, 1);
 });
+
+test('replay checks authority after a drain before releasing any more bytes', async () => {
+  const events: string[] = [];
+  let buffered = 0, revoked = false;
+  const wire = {
+    readyState: 'open',
+    get bufferedAmount() { return buffered; },
+    send() {
+      events.push('sent');
+      buffered = 300000;
+      setTimeout(() => { revoked = true; buffered = 0; }, 1);
+    },
+  } as unknown as RTCDataChannel;
+  const reader = {throwIfFailed() {}} as PtyFrameReader;
+  await assert.rejects(sendBounded(wire, Buffer.alloc(32768), reader, async () => {
+    events.push('checked');
+    if (revoked) throw new Error('withdrawn');
+  }), /withdrawn/);
+  assert.deepEqual(events, ['checked', 'sent', 'checked']);
+});

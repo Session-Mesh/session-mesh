@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {createScopedSessionClient} from '../backend/readonly-runner/scoped-session-client.ts';
+import {ownerProjection} from '../backend/readonly-runner/managed-v1-selection.ts';
 
 const session = {name: 'alpha', created: 123.5};
 const credential = {clientId: 'lx-test', secret: 'A'.repeat(43)};
@@ -217,5 +218,26 @@ test('aborting a document read discards buffered data and frees the client for p
     await assert.rejects(client.readDocument(session, link, current, abort.signal), /scoped_client_aborted/);
     assert.deepEqual(offsets, [0, 32768]);
     assert.deepEqual(await client.project(session), {kind: 'row', row: projected});
+  });
+});
+
+test('owner projections authenticate independent sockets before any of four replies arrive', async () => {
+  const waiting = new Map<Socket, typeof session>();
+  await withSocket((request, socket) => {
+    if (request.op === 'hello') {
+      assert.deepEqual(request.credential, {client_id: credential.clientId, secret: credential.secret});
+      send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+      return;
+    }
+    assert.equal(request.op, 'sessions.project');
+    waiting.set(socket, request.session as typeof session);
+    if (waiting.size === 4) {
+      for (const [peer, row] of [...waiting].reverse())
+        send(peer, {v: 1, req: 2, ok: true, row: {...projected, ...row, id: row.name}});
+    }
+  }, async socketPath => {
+    const listed = ownerProjection({socketPath, ...credential});
+    const rows = Array.from({length: 4}, (_, i) => ({...session, name: 'row-' + i}));
+    assert.deepEqual(await Promise.all(rows.map(listed)), [true, true, true, true]);
   });
 });

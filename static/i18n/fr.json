@@ -1581,6 +1581,7 @@
   "upload.item.skipped": "non lancé après annulation",
   "upload.item.stored": "stocké : {path}",
   "upload.item.waiting": "en attente",
+  "upload.savedWithoutPath": "Fichier enregistré. Chemin indisponible, rien à insérer.",
   "upload.noPath": "réponse sans chemin valide",
   "upload.sending": "envoi de {name}…",
   "upload.state.abandoned": "Annulé au mieux : un fichier peut déjà être stocké sur le serveur.",

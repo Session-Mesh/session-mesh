@@ -58,7 +58,7 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
           reject(closed ? new TransportUnavailableError() : new TransportNetworkError());
           return;
         }
-        resolve(path ? Response.json({path}, {headers: {'Cache-Control': 'no-store'}}) : new Response(null, {status}));
+        resolve(status === 200 ? Response.json(path ? {path} : {committed: true}, {headers: {'Cache-Control': 'no-store'}}) : new Response(null, {status}));
       };
       const cancel = () => finish();
       let timer = setTimeout(cancel, 30000);
@@ -81,7 +81,7 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
         } catch { cancel(); } finally { sending = false; }
       };
       active = {id, ready, cancel, finish(status, path) {
-        if (path && (sent !== file.size || sending)) return cancel();
+        if (status === 200 && (sent !== file.size || sending)) return cancel();
         finish(status, path);
       }};
       init.signal?.addEventListener('abort', cancel, {once: true});
@@ -95,6 +95,7 @@ export function createRunnerUpload(channel: Channel, session: Session, lifetime:
     if (row.t === 'upload_ready' && typeof row.offset === 'number') active.ready(row.offset);
     else if (row.t === 'upload_done' && typeof row.path === 'string' && row.path.startsWith('/') &&
              row.path.length <= 4096 && !/[\x00-\x1f\x7f]/.test(row.path)) active.finish(200, row.path);
+    else if (row.t === 'upload_error' && row.committed === true) active.finish(200);
     else active.finish(503);
     return true;
   }

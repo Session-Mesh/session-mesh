@@ -1605,7 +1605,7 @@ export function createSessionRequestGate(ports: Readonly<{
 }
 
 export type UploadItem = Readonly<{
-  name: string; status: "pending" | "uploaded" | "error" | "skipped";
+  name: string; status: "pending" | "uploaded" | "stored" | "error" | "skipped";
   path: string | null; error: string | null;
 }>;
 export interface UploadBatch {
@@ -1613,7 +1613,7 @@ export interface UploadBatch {
   readonly abandoned: boolean;
   readonly complete: boolean;
   readonly next: () => number | null;
-  readonly finish: (index: number, outcome: { path: string } | { error: string }) => boolean;
+  readonly finish: (index: number, outcome: { path: string } | { error: string } | { committed: true }) => boolean;
   readonly abandon: () => boolean;
 }
 export function createUploadBatch(names: readonly string[]): UploadBatch {
@@ -1634,9 +1634,10 @@ export function createUploadBatch(names: readonly string[]): UploadBatch {
       if (inFlight !== index || index < 0 || index >= items.length) return false;
       const path = "path" in outcome ? outcome.path : null;
       const error = "error" in outcome ? outcome.error : null;
-      if ((path === null) === (error === null) || path === "" || error === "") return false;
+      const stored = "committed" in outcome && outcome.committed === true;
+      if (Number(path !== null) + Number(error !== null) + Number(stored) !== 1 || path === "" || error === "") return false;
       items = Object.freeze(items.map((item, at) => at === index ? Object.freeze({
-        name: item.name, status: path === null ? "error" : "uploaded", path, error,
+        name: item.name, status: stored ? "stored" : path === null ? "error" : "uploaded", path, error,
       }) : item));
       inFlight = null;
       return true;

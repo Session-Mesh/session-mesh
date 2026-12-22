@@ -86,7 +86,12 @@ test('owner control needs a pinned approval and a foreground interactive machine
   const grant = {ownerControlV1: 'A'.repeat(43)};
   const machine = {...config, ...grant, bearer: undefined,
     machineIdentityV1: {origin: 'https://example.invalid:9443', certificatePath: '/machine.crt', privateKeyPath: '/machine.key'}};
-  for (const value of [{...config, ...grant}, {...machine, interactiveV1: false},
+  const {allowedSessions: _fixed, ...live} = {...machine, ownerSessionsFileV1: '/owner/sessions.json'};
+  assert.match((await runCli('--managed-v1', live)).stderr, /phase=config code=library_error/);
+  for (const value of [{...machine, ownerSessionsFileV1: live.ownerSessionsFileV1},
+    {...live, ownerControlV1: undefined}, {...live, ownerSessionsFileV1: 'relative'},
+    {...live, ownerSessionsFileV1: '/tmp/../other'}, {...live, ownerSessionsFileV1: true},
+    {...config, ...grant}, {...machine, interactiveV1: false},
     {...machine, ownerWorkspaceV1: 'relative', ownerDocumentsV1: grant.ownerControlV1},
     {...machine, ownerUploadsV1: grant.ownerControlV1},
     {...machine, ownerDocumentsV1: grant.ownerControlV1, ownerUploadsV1: 'B'.repeat(42) + 'A'},

@@ -3,13 +3,14 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createUploadBatch} from '../static/pane-actions.ts';
 import {createDocumentReader} from '../static/runner-document-v3.ts';
 import {transportErrorKind} from '../static/transport-contract.ts';
 import {createRunnerUpload, UPLOAD_WINDOW} from '../static/runner-upload-v3.ts';
 import {createUploadReceiver} from '../backend/readonly-runner/managed-v1-upload.ts';
 
 const session = {name: 'sample', created: 1.25};
-function fixture() {
+function fixture(afterCommit?: "withdraw" | "unavailable") {
   const life = new AbortController();
   const state = {current: true, staged: [] as Buffer[], commits: 0, aborted: 0, windows: 0};
   const sender = createRunnerUpload({send(text) {
@@ -18,7 +19,10 @@ function fixture() {
   const receiver = createUploadReceiver({send(text) {
     queueMicrotask(() => assert.equal(sender.receive(JSON.parse(text)), true));
   }}, session, {
-    async current() { return state.current; },
+    async current() {
+      if (state.commits && afterCommit === 'unavailable') throw new Error('offline');
+      return state.current && !(state.commits && afterCommit === 'withdraw');
+    },
     async begin(name, size) {
       assert.equal(name, 'notes à jour.md');
       return {
@@ -51,6 +55,28 @@ test('selected upload commits a binary file once and returns the stored path', a
   assert.equal(state.commits, 1);
   assert.equal(state.windows, 3);
   assert.deepEqual(Buffer.concat(state.staged), bytes);
+});
+
+test('committed upload acknowledges storage without disclosing a withdrawn path', async () => {
+  for (const reason of ['withdraw', 'unavailable'] as const) {
+    const {request, state} = fixture(reason);
+    const response = await request(new Blob(['saved']));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {committed: true});
+    assert.equal(state.commits, 1);
+    assert.equal(state.aborted, 0);
+  }
+});
+
+test('mixed upload batch keeps only confirmed paths available for insertion', () => {
+  const batch = createUploadBatch(['first', 'second', 'third']);
+  assert.equal(batch.finish(batch.next()!, {path: '/uploads/first'}), true);
+  assert.equal(batch.finish(batch.next()!, {committed: true}), true);
+  assert.equal(batch.finish(batch.next()!, {error: 'interrupted'}), true);
+  assert.equal(batch.complete, true);
+  assert.equal(batch.next(), null);
+  assert.deepEqual(batch.items.map(i => i.status), ['uploaded', 'stored', 'error']);
+  assert.deepEqual(batch.items.map(i => i.path), ['/uploads/first', null, null]);
 });
 
 test('selection loss while a file slice is pending discards the upload', async () => {

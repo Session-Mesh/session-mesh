@@ -15,7 +15,7 @@ export type UploadStore = {
 };
 type Transfer = {
   id: number; size: number; offset: number; pending: Buffer[]; lifetime: AbortController;
-  busy: boolean; sink?: UploadSink; timer?: ReturnType<typeof setTimeout>;
+  busy: boolean; committed?: boolean; sink?: UploadSink; timer?: ReturnType<typeof setTimeout>;
 };
 
 /** One selection owns at most one upload. Grant another window only after
@@ -29,12 +29,12 @@ export function createUploadReceiver(channel: {send(text: string): void}, select
     active = undefined;
     clearTimeout(item.timer);
     item.lifetime.abort();
-    item.sink?.abort();
+    if (!item.committed) item.sink?.abort();
   }
   function fail(item: Transfer) {
     if (active !== item) return;
     stop(item);
-    try { channel.send(JSON.stringify({v: 3, t: 'upload_error', seq: item.id})); } catch { /* closed */ }
+    try { channel.send(JSON.stringify({v: 3, t: 'upload_error', seq: item.id, committed: item.committed})); } catch { /* closed */ }
   }
   async function flush(item: Transfer, name?: string) {
     item.busy = true;
@@ -55,6 +55,8 @@ export function createUploadReceiver(channel: {send(text: string): void}, select
       }
       if (item.offset === item.size) {
         const path = await item.sink!.commit();
+        // Keep the post-commit permission check even though storage is final.
+        item.committed = true;
         if (signal.aborted || !await store.current(signal) || signal.aborted) return fail(item);
         clearTimeout(item.timer);
         active = undefined;

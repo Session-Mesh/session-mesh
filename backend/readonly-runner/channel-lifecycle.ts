@@ -103,9 +103,18 @@ const DATA_CHANNEL_CHUNK_BYTES = 16 * 1024;
 const DATA_CHANNEL_HIGH_WATER_BYTES = 256 * 1024;
 const DATA_CHANNEL_DRAIN_TIMEOUT_MS = 30_000;
 
-export async function sendBounded(channel: RTCDataChannel, data: Buffer, reader: PtyFrameReader): Promise<void> {
+export async function sendBounded(channel: RTCDataChannel, data: Buffer, reader: PtyFrameReader,
+  beforeBurst?: () => Promise<void>): Promise<void> {
+  let check = beforeBurst;
   for (let offset = 0; offset < data.length; offset += DATA_CHANNEL_CHUNK_BYTES) {
     reader.throwIfFailed();
+    // Adjacent chunks are sent synchronously. A drain yields to local
+    // grant changes, so validate again before resuming the snapshot.
+    if (check) {
+      await check();
+      reader.throwIfFailed();
+      check = undefined;
+    }
     const chunk = data.subarray(offset, Math.min(offset + DATA_CHANNEL_CHUNK_BYTES, data.length));
     if (channel.readyState !== 'open') throw new Error('data_channel_unavailable');
     channel.send(chunk);
@@ -115,6 +124,7 @@ export async function sendBounded(channel: RTCDataChannel, data: Buffer, reader:
       if (channel.readyState !== 'open') throw new Error('data_channel_unavailable');
       if (Date.now() >= deadline) throw new Error('data_channel_backpressure_timeout');
       await new Promise(resolveDelay => setTimeout(resolveDelay, 10));
+      check = beforeBurst;
     }
   }
 }
