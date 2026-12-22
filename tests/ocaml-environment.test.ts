@@ -19,27 +19,34 @@ function* sources(dir: string): Generator<string> {
 
 function readsEnvironment(source: string): boolean {
   const modules = new Set(['Sys', 'Unix', 'UnixLabels']);
-  for (const [, alias, target] of source.matchAll(/\bmodule\s+([A-Z][\w']*)\s*=\s*(?:Stdlib\s*\.\s*)?([A-Z][\w']*)\b/g)) {
-    if (modules.has(target!)) modules.add(alias!);
-  }
-  // Track local opens through nested expressions. Ignore parentheses in
-  // strings, character literals and nested OCaml comments.
+  // Match quoted strings before ordinary strings, including inside comments.
+  const tokens = /\{([a-z_]*)\|[\s\S]*?\|\1\}|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\])'|\(\*|\*\)|[\w']+|\S/g;
+  let alias = '';
   const opens: boolean[] = [];
   let active = false;
   let comments = 0;
   let opening = false;
   let previous = '';
   let owner = '';
-  for (const [token] of source.matchAll(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\])'|\(\*|\*\)|[\w']+|\S/g)) {
+  for (const [token] of source.matchAll(tokens)) {
     if (token === '(*') { comments++; continue; }
     if (comments) {
       if (token === '*)') comments--;
       continue;
     }
-    if (token === '(') {
+    // Only code tokens participate in module A = [Stdlib.]B.
+    if (alias && (previous === '=' || (owner === 'Stdlib' && previous === '.'))) {
+      if (modules.has(token)) modules.add(alias);
+      if (token !== 'Stdlib') alias = '';
+    } else if (owner === 'module' && token === '=' && /^[A-Z]/.test(previous)) {
+      alias = previous;
+    } else if (token !== '.' || previous !== 'Stdlib') {
+      alias = '';
+    }
+    if (token === '(' || token === '[' || token === '{') {
       opens.push(active);
       active ||= previous === '.' && modules.has(owner);
-    } else if (token === ')') {
+    } else if (token === ')' || token === ']' || token === '}') {
       active = opens.pop() ?? false;
     } else if (modules.has(token) && opening) {
       active = true;
@@ -77,6 +84,26 @@ test('an injected lookup stays qualified across whitespace', () => {
   assert.equal(readsEnvironment('open Sys\nlet lookup = Context . getenv'), false);
   assert.equal(readsEnvironment('Sys.(let lookup = Context . getenv in lookup)'), false);
   assert.equal(readsEnvironment('let open Sys in let lookup = Context . getenv in getenv "HOME"'), true);
+});
+
+test('module aliases follow code tokens across comments', () => {
+  assert.equal(readsEnvironment('(* module Context = Sys *) let lookup = Context.getenv'), false);
+  assert.equal(readsEnvironment('let text = "module Context = Sys" in Context.getenv'), false);
+  assert.equal(readsEnvironment('module U = (* note *) Sys\nlet home = U.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module U = Stdlib.(* note *)Unix\nlet snapshot = U.environment'), true);
+});
+
+test('quoted strings cannot hide or invent environment readers', () => {
+  assert.equal(readsEnvironment('let text = {|"|}\nlet home = Sys.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('let text = {note|Sys.getenv "HOME" |} (* |note}'), false);
+  assert.equal(readsEnvironment('let text = {|module Context = Sys|} in Context.getenv'), false);
+});
+
+test('bracket local opens end at the matching delimiter', () => {
+  assert.equal(readsEnvironment('Sys.[getenv "HOME"]'), true);
+  assert.equal(readsEnvironment('Sys.[| getenv "X" |]'), true);
+  assert.equal(readsEnvironment('Sys.[[1]; [2]]; getenv "X"'), false);
+  assert.equal(readsEnvironment('Sys.[| (getenv_opt "X") |]; Context.getenv'), true);
 });
 
 test('only the environment registry reads the process environment', () => {
