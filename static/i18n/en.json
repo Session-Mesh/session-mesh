@@ -2829,6 +2829,8 @@
   "localClients.writeRemoved.input": "{label} can no longer type into {session}.",
   "localClients.writeRemoved.resize": "{label} can no longer change the terminal size of {session}.",
   "localClients.grantedWrite": "Access of {label} to {session} saved, write rights included.",
+  "localClients.grantChanged": "This grant changed while you were editing. Reload the current permissions before saving.",
+  "localClients.grantReload": "Reload current permissions",
   "localClients.saveGrant": "Save",
   "localClients.granted": "{label} may read {session}.",
   "localClients.sessionStarted": "{session} (started {time})",

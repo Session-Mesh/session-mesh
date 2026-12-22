@@ -2844,6 +2844,8 @@
   "localClients.writeRemoved.input": "{label} ne peut plus taper dans {session}.",
   "localClients.writeRemoved.resize": "{label} ne peut plus changer la taille du terminal de {session}.",
   "localClients.grantedWrite": "Accès de {label} à {session} enregistré, droits d’écriture compris.",
+  "localClients.grantChanged": "Cette autorisation a changé pendant votre modification. Rechargez les droits actuels avant d’enregistrer.",
+  "localClients.grantReload": "Recharger les droits actuels",
   "localClients.saveGrant": "Enregistrer",
   "localClients.granted": "{label} peut lire {session}.",
   "localClients.sessionStarted": "{session} (lancée à {time})",
