@@ -222,6 +222,19 @@ let update_source ?(getenv = Sys.getenv_opt) name =
   then getenv name
   else None
 
+let trace_plugin = raw_setting "MESH_MCP_TRACE_PLUGIN" Startup
+    "Board MCP tries a nonempty plugin path before considering the built-in journal."
+
+let history_db = raw_setting "MESH_HISTORY_DB" Per_use
+    "History uses a nonempty path or history.sqlite in the cache directory. The command accepts a relative cache override."
+
+(* Adapt the existing path resolvers without exposing unrelated variables. *)
+let directory_source name =
+  if name = home.name then read home
+  else if name = conf_dir.name then read conf_dir
+  else if name = cache_dir.name then read cache_dir
+  else None
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
@@ -229,7 +242,8 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
                 Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
                 Key port; Key notes_url; Key notes_token_file;
-                Key cache_dir; Key update_notice; Key update_check; Key update_debug]
+                Key cache_dir; Key update_notice; Key update_check; Key update_debug;
+                Key trace_plugin; Key history_db]
 
 let documentation () =
   let row (Key k) =
