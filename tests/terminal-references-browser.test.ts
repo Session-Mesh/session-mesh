@@ -211,6 +211,50 @@ describe('tracker references in the terminal', { skip }, () => {
     } finally { await page.context().close(); }
   });
 
+  test('a bare tracker ID opens the task and its mesh URI opens the same-name session', { timeout: 600_000 }, async () => {
+    await mesh.newShell(TASK);
+    await mesh.newShell('T-9f9f');
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh' && find('T-9f9f')?.kind === 'mesh', TASK);
+      const output = `${TASK} mesh://${TASK} T-9f9f`;
+      const y = await printIds(page, String.raw`printf 'T%s7b7b mesh://T%s7b7b T%s9f9f\n' - - -`, output);
+      const links = await linksOn(page, y);
+      assert.deepEqual(links.map(link => [link.kind, link.text]), [['ref', TASK], ['session', `mesh://${TASK}`]]);
+
+      const task = await cellPoint(page, y, 2);
+      await page.mouse.move(task.x, task.y);
+      await page.mouse.click(task.x, task.y);
+      await page.locator('.work-detail-pane .work-detail-heading', { hasText: 'Reference task' }).waitFor({ timeout: 60_000 });
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
+
+      await backToSessions(page);
+      const uri = await cellPoint(page, y, output.indexOf('mesh://') + 3);
+      await page.mouse.move(uri.x, uri.y);
+      await page.mouse.click(uri.x, uri.y);
+      await page.waitForFunction(id => active?.id === id, TASK);
+    } finally { await page.context().close(); }
+  });
+
+  test('at 390 px a tap on an unavailable mesh URI explains the missing session', { timeout: 600_000 }, async () => {
+    await mesh.newShell('qa-mobile-link');
+    const page = await mesh.openPage('qa-mobile-link', { width: 390, height: 844 }, undefined, watch([]), { phone: true });
+    try {
+      await page.waitForFunction(() => !document.body.classList.contains('drawer'));
+      await page.waitForTimeout(400);
+      await typeLine(page, "PS1='demo$ '");
+      const output = 'mesh://qa-missing-link';
+      const y = await printIds(page, String.raw`printf 'mesh://qa-%s\n' missing-link`, output);
+      assert.deepEqual((await linksOn(page, y)).map(link => [link.kind, link.text]), [['session', output]]);
+      const point = await cellPoint(page, y, 3);
+      await page.touchscreen.tap(point.x, point.y);
+      await page.locator('#flash').filter({ hasText: /qa-missing-link.*unavailable or no longer active/ }).waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => active?.id), 'qa-mobile-link');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+      await shot(page, 'session-unavailable-390');
+    } finally { await page.context().close(); }
+  });
+
   test('a link to a session displayed in another column activates that column', { timeout: 600_000 }, async () => {
     const name = 'qa-other-column';
     await mesh.newShell(name);

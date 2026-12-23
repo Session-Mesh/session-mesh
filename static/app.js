@@ -9625,14 +9625,14 @@ function activeTerminalSession(target) {
   const matches = activeTerminalSessions().filter((s) => s.name === target.name);
   return matches.length === 1 && matches[0]?.created === target.created ? matches[0] : null;
 }
-// Start with URLs and paths, then add session links and known tracker references that don't overlap earlier links.
+// Start with URLs and paths, then add known tracker references and session links that don't overlap earlier links.
 function terminalLinksOnRow(buf, y, cols) {
   const { linksOnRow, referencesOnRow, sessionLinksOnRow, cellIn } = MeshTerminalLinks;
   const links = linksOnRow(buf, y, cols);
   const sessions = activeTerminalSessions();
   const additions = [
-    ...sessionLinksOnRow(buf, y, sessions),
     ...(references ? referencesOnRow(buf, y, (id) => knownReference(id) !== null) : []),
+    ...sessionLinksOnRow(buf, y, sessions),
   ];
   for (const link of additions) {
     if (!links.some((existing) => cellIn(link.start, existing.start, existing.end) || cellIn(existing.start, link.start, link.end))) links.push(link);
