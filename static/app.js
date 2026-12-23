@@ -2767,6 +2767,12 @@ class Pane {
       c.fullscreenScrolledUp = true;
       schedule();
     };
+    /**
+     * @param {{ closed: boolean }} c
+     * @param {Element} screen
+     * @param {number} x
+     * @param {number} y
+     */
     const sendAlternateReturn = (c, screen, x, y) => {
       if (this.conn !== c || c.closed || !hasFullscreenWheelView() || !screen.isConnected) {
         cancelAlternateReturn();
