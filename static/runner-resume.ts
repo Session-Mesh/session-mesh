@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {parseSignedEnvelope} from './local-pairing-v1.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
 
@@ -20,9 +21,14 @@ const target = (scope: string, session: ExactRunnerSession) => fingerprint('pty'
 
 export async function makeResumeHint(runner: RemoteRegistration, account: string, envelope: string,
   session: ExactRunnerSession): Promise<Hint> {
+  // A later reload must not restart the lifetime of an older approval.
+  // This only shortens navigation. The bridge still verifies the proof on return.
+  const signed = parseSignedEnvelope(envelope);
+  if (signed.kind !== 'pairing_approval_v1') throw new Error('invalid_resume_approval');
+  const until = Math.min(Date.now() + navigationLifetime, signed.approval.expiry * 1000);
   const id = await registration(runner);
   const scope = await fingerprint('approval', id, account, envelope);
-  return {runner: id, scope, terminal: await target(scope, session), until: Date.now() + navigationLifetime};
+  return {runner: id, scope, terminal: await target(scope, session), until};
 }
 export function saveResumeHint(store: Store, hint: Hint) {
   store.setItem(key, JSON.stringify(hint));
