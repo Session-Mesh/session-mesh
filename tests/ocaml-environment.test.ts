@@ -111,6 +111,22 @@ test('value bindings shadow open readers only within their lexical scope', () =>
   ]) assert.equal(readsEnvironment('open Sys\n' + body), true, body);
 });
 
+test('opening Stdlib restores Sys only in the opened scope', () => {
+  const local = 'module Sys = struct let getenv _ = "" end\nmodule S = Stdlib\n';
+  for (const body of [
+    'open! Stdlib let home = Sys.getenv "HOME"',
+    'open S let lookup = Sys.getenv_opt',
+    'let lookup = let open S in Sys.getenv',
+    'let lookup = Stdlib.(Sys.getenv)',
+    'let lookup = let open! Stdlib in let module U = Sys in U.getenv',
+  ]) assert.equal(readsEnvironment(local + body), true, body);
+  for (const body of [
+    'let value = S.(1) let lookup = Sys.getenv',
+    'module M = struct open Stdlib end let lookup = Sys.getenv',
+    'open Stdlib module Sys = Context let lookup = Sys.getenv',
+  ]) assert.equal(readsEnvironment(local + body), false, body);
+});
+
 test('nested module scopes restore aliases and opens', () => {
   assert.equal(readsEnvironment('module M = struct open Sys end let getenv _ = None'), false);
   assert.equal(readsEnvironment('module M = struct module A = Sys end let f = A.getenv'), false);

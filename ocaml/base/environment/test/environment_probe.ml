@@ -34,7 +34,11 @@ let reads_environment tree =
   let bind name m =
     Option.iter (fun id -> modules := (id, direct m) :: !modules) name
   in
-  let expose m = visible := readers (direct m) @ !visible in
+  let expose m =
+    match direct m with
+    | "Stdlib" -> modules := ("Sys", "Sys") :: !modules
+    | name -> visible := readers name @ !visible
+  in
   let base = Ast_iterator.default_iterator in
   let shadow pattern =
     let collect = { base with pat = (fun self p ->
