@@ -325,34 +325,37 @@ test('detaching another column showing the same session does not cancel the held
   assert.equal(cancelled, 1); assert.equal(detached, 1);
 });
 
-test('encoder constructor/open failures remove the private DOM host and dispose acquired terminals', () => {
-  for (const phase of ['constructor', 'open']) {
-    let removed = 0, disposed = 0;
-    const context = vm.createContext({outputOnlyTerminal: () => false, document: {body: {append() {}},
-      createElement: () => ({setAttribute() {}, remove() {removed++;}})}, Terminal: class {
-        constructor() {if (phase === 'constructor') throw Error('construction failed');}
-        open() {throw Error('open failed');} dispose() {disposed++;}
-      }});
-    vm.runInContext(source.slice(source.indexOf('function createDictationEncoder('), source.indexOf('function dictationCaptureEligible(')), context);
-    assert.throws(() => context.createDictationEncoder(), /failed/);
-    assert.equal(removed, 1); assert.equal(disposed, phase === 'open' ? 1 : 0);
+for (const variant of ['stable', 'preview']) {
+  for (const phase of ['append', 'constructor', 'open', 'dispose']) {
+    test(`${variant} encoder removes its host exactly once on ${phase} failure`, () => {
+      let removed = 0, disposed = 0;
+      class FakeTerminal {
+        constructor() {if (phase === 'constructor') throw Error('constructor failed');}
+        open() {if (phase === 'open') throw Error('open failed');}
+        dispose() {disposed++; if (phase === 'dispose') throw Error('dispose failed');}
+      }
+      const context = vm.createContext({
+        terminalPreview: variant === 'preview' ? {Terminal: FakeTerminal} : null,
+        Terminal: variant === 'stable' ? FakeTerminal : class {constructor() {throw Error('unexpected stable fallback');}},
+        document: {
+          body: {append() {if (phase === 'append') throw Error('append failed');}},
+          createElement: () => ({setAttribute() {}, remove() {removed++;}}),
+        },
+      });
+      vm.runInContext(source.slice(source.indexOf('function createDictationEncoder('),
+        source.indexOf('function dictationCaptureEligible(')), context);
+      if (phase === 'dispose') {
+        const encoder = context.createDictationEncoder();
+        assert.throws(() => encoder.dispose(), /dispose failed/);
+        assert.doesNotThrow(() => encoder.dispose(), 'disposal is idempotent even when the first call throws');
+      } else {
+        assert.throws(() => context.createDictationEncoder(), {message: phase + ' failed'});
+      }
+      assert.equal(removed, 1);
+      assert.equal(disposed, phase === 'open' || phase === 'dispose' ? 1 : 0);
+    });
   }
-});
-
-for (const phase of ['append', 'dispose']) test(`encoder ${phase} failure still removes its host exactly once`, () => {
-  let removed = 0, disposed = 0;
-  const context = vm.createContext({outputOnlyTerminal: () => false, document: {body: {append() {if (phase === 'append') throw Error('append failed');}},
-    createElement: () => ({setAttribute() {}, remove() {removed++;}})}, Terminal: class {
-      open() {} dispose() {disposed++; throw Error('dispose failed');}
-    }});
-  vm.runInContext(source.slice(source.indexOf('function createDictationEncoder('), source.indexOf('function dictationCaptureEligible(')), context);
-  if (phase === 'append') assert.throws(() => context.createDictationEncoder(), /append failed/);
-  else {
-    const encoder = context.createDictationEncoder(); assert.throws(() => encoder.dispose(), /dispose failed/);
-    assert.doesNotThrow(() => encoder.dispose(), 'disposal is idempotent even when the first call throws');
-  }
-  assert.equal(removed, 1); assert.equal(disposed, phase === 'dispose' ? 1 : 0);
-});
+}
 
 function channelSetupFixture(touch: boolean, failure: string) {
   const counts = {target: 0, terminal: 0, lease: 0};
