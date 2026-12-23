@@ -275,6 +275,8 @@ function signedIn(access: PublicAccessToken) {
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) => {
+      if (currentLifetime.aborted || (switching && (!token || token.expiresAt <= Date.now()) && !recoveryRedirect))
+        return 'unavailable' as const;
       if (delayedRecovery) clearResume();
       delayedRecovery = undefined;
       // A new choice owns navigation even if it is later cancelled. The old
@@ -404,7 +406,11 @@ function signedIn(access: PublicAccessToken) {
       void reauthenticate(target, 0);
       return;
     }
-    if (!connected || connected.aborted || !interactivePage || switching) {
+    // The coordinator lease can expire while offline, even if it covered
+    // the whole cooldown. Cancel selection without disposing the only copy
+    // of the unsent line. Explicit sign-out still owns document teardown.
+    const holdingDraft = switching && activeTarget && interactivePage?.canResumeDraft?.(activeTarget[3]);
+    if (!holdingDraft && (!connected || connected.aborted || !interactivePage || switching)) {
       signedOut('account.authExpired');
       return;
     }
@@ -414,7 +420,12 @@ function signedIn(access: PublicAccessToken) {
     expiry = null;
     const discovery = document.querySelector<HTMLElement>('#account-remote-discovery');
     if (discovery) discovery.hidden = true;
-    show('account.authTerminalOnly');
+    if (holdingDraft) {
+      delayedRecovery = undefined;
+      clearResume();
+      lifetime.abort();
+    }
+    show(holdingDraft ? 'account.authExpired' : 'account.authTerminalOnly');
     if (signIn) signIn.hidden = false;
   };
   document.addEventListener('visibilitychange', () => {
@@ -461,7 +472,7 @@ if (validConfig && section && signIn && signOut && status) {
   }
   window.addEventListener('mesh-runner-ui-unavailable', () => {
     if (interactiveClaimed && token) showInteractiveRecovery();
-    else if (interactivePage && !token) signedOut('account.authExpired');
+    else if (interactivePage && !token && !lifetime.signal.aborted) signedOut('account.authExpired');
   });
   const canLeaveForSignIn = () => (!token && interactivePage?.canLeaveAfterLoss?.()) ||
     interactivePage?.canSwitch?.() !== false;

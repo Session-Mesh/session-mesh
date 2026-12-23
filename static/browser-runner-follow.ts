@@ -72,24 +72,32 @@ export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionSta
   view: Pick<Window, 'addEventListener'> & {document: Pick<Document, 'hidden' | 'addEventListener'>}
     | undefined = globalThis.window): AbortSignal {
   const loss = new AbortController();
+  const grace = 8_000;
+  let offlineSince: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const reset = () => { clearTimeout(timer); timer = undefined; };
-  lifetime.addEventListener('abort', reset, {once: true});
+  const stop = () => { offlineSince = undefined; reset(); };
+  lifetime.addEventListener('abort', stop, {once: true});
+  loss.signal.addEventListener('abort', stop, {once: true});
   // ICE may recover or fail before the aggregate state changes. Read both
   // again when the timer runs, even if a suspended tab missed the event.
   const update = (elapsed: boolean) => {
     if (lifetime.aborted || loss.signal.aborted) return;
     const state = peer.connectionState;
     const ice = peer.iceConnectionState;
-    if (state === 'closed' || ice === 'closed') return reset();
+    if (state === 'closed' || ice === 'closed') return stop();
     if (state === 'failed' || ice === 'failed') {
-      reset();
       loss.abort();
     } else if (ice === 'disconnected' ||
         (state === 'disconnected' && ice !== 'connected' && ice !== 'completed')) {
       if (elapsed) loss.abort();
-      else timer ??= setTimeout(() => { timer = undefined; update(true); }, 8_000);
+      else schedule();
     } else reset();
+  };
+  const schedule = () => {
+    const remaining = offlineSince === undefined ? grace : grace - (performance.now() - offlineSince);
+    if (remaining <= 0) update(true);
+    else timer ??= setTimeout(() => { timer = undefined; update(true); }, Math.ceil(remaining));
   };
   const changed = () => update(false);
   peer.addEventListener('connectionstatechange', changed, {signal: lifetime});
@@ -105,9 +113,12 @@ export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionSta
     // ICE may take several seconds to report it. An offline event alone
     // never retires a peer. Recheck both states before notifying the owner.
     view.addEventListener('offline', () => {
-      timer ??= setTimeout(() => { timer = undefined; update(true); }, 8_000);
+      // A healthy recheck can clear the timer before ICE reports the outage.
+      // Keep the first observation until connectivity returns or ownership ends.
+      offlineSince ??= performance.now();
+      schedule();
     }, {signal});
-    view.addEventListener('online', changed, {signal});
+    view.addEventListener('online', () => { offlineSince = undefined; changed(); }, {signal});
     view.document.addEventListener('visibilitychange', () => {
       if (!view.document.hidden) changed();
     }, {signal});
