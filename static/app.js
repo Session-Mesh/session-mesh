@@ -2799,12 +2799,18 @@ class Pane {
       schedule();
       this.commitFollowAtBottom();
       const c = this.conn;
+      if (scrollbarGesture && term.buffer.active.type === "normal") {
+        // Recording the drag drops the old anchor. Save the new row afterwards,
+        // including when a track press emits only one synchronous scroll.
+        this.noteUserScroll(true);
+        this.preserveReaderViewport(c);
+        return;
+      }
       if (c?.readerScrollIntentUntil >= performance.now()
           && this.term.buffer.active.viewportY !== c.readerScrollStartY) {
         c.readerScrollIntentUntil = 0;
         this.preserveReaderViewport(c);
       }
-      if (scrollbarGesture) this.noteUserScroll(true);
       if (!c?.bottomSync || term.buffer.active.viewportY === term.buffer.active.baseY) return;
       // Let the virtual viewport finish dispatching before correcting stale motion.
       queueMicrotask(() => {
@@ -2848,7 +2854,7 @@ class Pane {
       if (event.pointerType === "touch" && narrow() && event.target === scrollbar
           && navigationEdge(event.clientX)) event.stopImmediatePropagation();
     }, { capture: true });
-    scrollbar?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
+    scrollbar?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true, capture: true });
     scrollbar?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
     scrollbar?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
     this.termEl.addEventListener("keydown", (e) => {
