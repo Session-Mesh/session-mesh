@@ -424,6 +424,8 @@ function signedIn(access: PublicAccessToken) {
       delayedRecovery = undefined;
       clearResume();
       lifetime.abort();
+      window.dispatchEvent(new Event('mesh-account-expired'));
+      if (activeTarget) interactivePage?.offerExpiredDraft?.(activeTarget[3]);
     }
     show(holdingDraft ? 'account.authExpired' : 'account.authTerminalOnly');
     if (signIn) signIn.hidden = false;

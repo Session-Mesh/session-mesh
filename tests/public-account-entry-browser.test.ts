@@ -604,6 +604,7 @@ test('after expiry network recovery and explicit switches restore only the reque
         w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
           resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
           start: async () => ({canSwitch: (recover = false) => (!w.draft || (recover && w.draft === 'phone')) && !w.dead, dispose() {},
+            offerExpiredDraft: (target: any) => { w.offered = target; },
             canResumeDraft: (target: any) => w.suspended && w.draft === 'phone' &&
               target.name === 'same' && target.created === 1.75,
             canLeaveAfterLoss: () => w.suspended && !w.draft,
@@ -893,11 +894,11 @@ test('after expiry network recovery and explicit switches restore only the reque
       const w = window as any;
       window.dispatchEvent(new Event('mesh-runner-ui-unavailable'));
       const signal = new AbortController().signal;
-      return [w.draft, w.suspended, w.login.selectRegistration.canResumeSwitch(),
+      return [w.draft, w.offered, w.suspended, w.login.selectRegistration.canResumeSwitch(),
         await w.login.selectRegistration({runnerId:'run',registrationId:'reg'}, signal),
         await w.login.readDiscovery(signal).catch((error: Error) => error.message),
         document.getElementById('account-public-auth-status')?.dataset.i18n];
-    }), ['phone', true, false, 'unavailable', 'public_account_token_expired', 'account.authExpired']);
+    }), ['phone', {name:'same',created:1.75}, true, false, 'unavailable', 'public_account_token_expired', 'account.authExpired']);
     assert.equal(await hasHint(), false);
     await Promise.all([page.waitForEvent('load'),
       page.evaluate(() => document.getElementById('account-public-sign-out')!.click())]);

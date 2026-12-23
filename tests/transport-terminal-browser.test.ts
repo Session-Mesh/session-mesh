@@ -313,6 +313,28 @@ describe('a terminal through a transport adapter', {skip}, () => {
               assert.equal(await draft.inputValue(), 'unsent note');
               assert.equal(await page.evaluate(() =>
                 testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string')), false);
+              await page.evaluate(async () => {
+                const runtime = await started as any;
+                runtime.suspendForSwitch();
+                Object.defineProperty(navigator, 'clipboard', {value: {writeText: async (s: string) => {
+                  (window as any).localCopy = s;
+                }}});
+                window.dispatchEvent(new Event('mesh-account-expired'));
+                runtime.offerExpiredDraft({name: 'zqtermsess', created: 1235});
+                if (document.querySelector('#expired-phone-draft')) throw Error('wrong incarnation');
+                runtime.offerExpiredDraft({name: 'zqtermsess', created: 1234});
+              });
+              const recovery = page.locator('#expired-phone-draft');
+              assert.equal(await recovery.locator('textarea').inputValue(), 'unsent note');
+              await recovery.locator('button:not(.primary):not(.ghost)').click();
+              assert.equal(await recovery.isVisible(), false);
+              await page.locator('#reopen-phone-draft').click({timeout: 3000});
+              await recovery.locator('.primary').click();
+              assert.equal(await page.evaluate(() => (window as any).localCopy), 'unsent note');
+              await recovery.locator('.ghost').click();
+              assert.equal(await page.evaluate(async () => (await started as any).canLeaveAfterLoss()), true);
+              assert.equal(await page.evaluate(() =>
+                testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string')), false);
             }
             break;
           }
