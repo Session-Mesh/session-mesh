@@ -8,8 +8,14 @@ declare const active: any, line: HTMLTextAreaElement;
 declare const paneTargets: any, paneInput: any;
 const phone = {hasTouch: true, isMobile: true, viewport: {width: 390, height: 800}};
 
-test('limited touch input offers immediate terminal keys without submitting the saved phone draft', async () => {
+for (const preview of [false, true]) test(`limited touch input offers immediate terminal keys without submitting the saved phone draft (preview=${preview})`, async () => {
   await harness(async page => {
+    if (preview) {
+      await page.evaluate(() => localStorage.setItem('mesh.xtermPreview', 'true'));
+      await page.reload();
+      await page.waitForFunction(() => active?.conn?.terminal?.isOpen());
+    }
+    assert.equal(await page.evaluate(() => active.term.constructor !== (window as any).Terminal), preview);
     await page.locator('#line-text').fill('saved phone draft');
     await page.routeWebSocket('**/ws/A**', socket => {
       socket.onMessage(() => {}); socket.send(JSON.stringify({t: 'limited'})); socket.send(Buffer.alloc(0));
