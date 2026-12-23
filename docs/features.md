@@ -1130,7 +1130,8 @@ requests that concern it with the same choices ("Refuse", "Read this time", "Alw
 session"), and its permanent permissions, each with a "Revoke" button. A badge on the button counts
 the pending approval requests for that session. The panel loads when you open it and again when
 those requests change, never on a timer. Messages from another agent are marked as such and shown
-as plain text: nothing in them is run and links are not clickable. Characters that have no visible
+as text: nothing in them is run. Exact active Mesh session references can be opened from the text.
+Characters that have no visible
 glyph of their own appear as `<U+XXXX>` (the hexadecimal code point, four digits or more) instead
 of passing unseen: the C0 and C1 control characters except newline and tab, the line and paragraph
 separators (U+2028, U+2029), every Unicode format character (category Cf, which includes the

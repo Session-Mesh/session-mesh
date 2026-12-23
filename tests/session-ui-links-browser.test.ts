@@ -22,12 +22,17 @@ const markdown = `# A reference\n\nOpen ${NAME} or [the session](mesh://${NAME})
 const projectsEvents = [
   {ts:'2026-11-07T09:00:00Z', task:TASK, type:'created', title:`Layout task ${NAME}`,project:'gateway',category:'platform',priority:'P1',status:'todo'},
   {ts:'2026-11-07T09:01:00Z', task:TASK, type:'set', field:'project', to:'P-5e6f'},
+  {ts:'2026-11-07T09:02:00Z', task:TASK, type:'session_linked',agent:'codex',session:NAME,host:'fictional-host',repo:null,branch:null},
   {ts:'2026-11-08T09:00:00Z', task:TASK, type:'question', id:QUESTION, text:prose,agent:'claude',session:'asking-session'},
 ];
 let scratch = '', mesh: TerminalMesh;
 const pages: Page[] = [];
 const errors: string[] = [];
 declare const active: {id:string} | null;
+declare const panes: {id:string; el:HTMLElement}[];
+declare function addPane(id:string): unknown;
+declare function setActive(pane:unknown): void;
+declare function setTab(tab:string): void;
 declare function find(id:string): {created:number;kind:string} | undefined;
 declare function refresh(): Promise<unknown>;
 declare function openWeb(target:string): Promise<void>;
@@ -46,6 +51,7 @@ before(async () => {
   await mesh.start();
   await mesh.newShell(SOURCE);
   await mesh.newShell(NAME);
+  await mesh.newShell('relay');
   fs.writeFileSync(path.join(mesh.home,'session-notes.md'),markdown);
 });
 afterEach(async () => { for(const page of pages.splice(0)) await page.context().close(); });
@@ -54,8 +60,8 @@ after(async () => {
   if(scratch) fs.rmSync(scratch,{recursive:true,force:true});
   assert.deepEqual(errors,[]);
 });
-async function open(width=1440) {
-  const page = await mesh.openPage(SOURCE,{width,height:900},undefined,page=>page.on('pageerror', error=>errors.push(String(error))),{phone:width===390});
+async function open(width=1440, init?:()=>void) {
+  const page = await mesh.openPage(SOURCE,{width,height:900},init,page=>page.on('pageerror', error=>errors.push(String(error))),{phone:width===390});
   pages.push(page);
   return page;
 }
@@ -92,7 +98,12 @@ describe('session references in the Mesh interface',{skip},()=>{
   test('a task card keeps its normal action and exposes a separate session link',{timeout:120_000},async()=>{
     const page=await open();
     await projects(page);
-    await page.locator('.work-overview-product[data-product="relay"]').click();
+    // The rail's ARIA treeitem remains a project navigation control even
+    // when an active session has the same identifier as the product.
+    const tree = page.locator('#work-rail [role=treeitem] .work-tree-name').filter({hasText:/^relay$/});
+    await tree.waitFor();
+    assert.equal(await tree.locator('xpath=ancestor::*[@role="treeitem"][1]').locator('.mesh-session-link').count(),0);
+    await tree.click();
     await page.locator('.work-entry-project',{hasText:'Delivery rollout'}).click();
     await page.getByRole('tab',{name:'Board',exact:true}).click();
     const card=page.locator(`#work-panel-board .work-card[data-task="${TASK}"]`);
@@ -101,6 +112,10 @@ describe('session references in the Mesh interface',{skip},()=>{
     assert.equal(await card.locator('button').count(),0);
     await card.click();
     await page.locator('.work-detail-pane .work-detail-heading',{hasText:NAME}).waitFor();
+    const historical=page.locator('.work-task-session').filter({hasText:NAME});
+    await historical.waitFor();
+    assert.equal(await historical.locator('.mesh-session-link').count(),0,'a recorded participant does not follow a reused name');
+    assert.equal(await page.locator('.work-event-identity,.work-event-who').locator('.mesh-session-link').count(),0);
     // The title of the sheet also offers the reference, with no overlapping action.
     await page.locator('.work-detail-heading').getByRole('button',{name:NAME,exact:true}).click();
     await page.waitForFunction(name=>active?.id===name,NAME);
@@ -140,17 +155,126 @@ describe('session references in the Mesh interface',{skip},()=>{
     const page=await open();
     const id='01900000-0000-0000-0000-000000000456';
     await page.route(`**/api/history/codex/${id}`,route=>route.fulfill({json:{
-      agent:'codex',id,name:'Past conversation',cwd:'/tmp',n_user:2,n_assistant:1,updated:100,started:90,
+      agent:'codex',id,name:NAME,cwd:'/tmp',n_user:2,n_assistant:1,updated:100,started:90,
       tin:0,tout:0,tcr:0,tcw:0,recap:NAME,last_user:`open mesh://${NAME}`,last_assistant:MISSING,summary:`notes for ${NAME}`,
     }}));
     await page.evaluate(id=>openSession(`h:codex:${id}`),id);
     const card=page.locator('.card.hist');
     const recap=card.locator('.recap .mesh-session-link');
     await recap.waitFor();
+    assert.equal(await card.locator('h2 .mesh-session-link').count(),0,'the historical title identifies another conversation');
     assert.equal(await recap.innerText(),NAME);
     assert.deepEqual(await card.locator('.msg .mesh-session-link').allTextContents(),[`mesh://${NAME}`]);
     assert.deepEqual(await card.locator('details pre .mesh-session-link').allTextContents(),[NAME]);
     await recap.click();
+    await page.waitForFunction(name=>active?.id===name,NAME);
+  });
+
+
+  test('a recently closed session name does not bind to a live replacement',{timeout:120_000},async()=>{
+    const page=await open();
+    const id='01900000-0000-0000-0000-000000000789';
+    const current=await page.evaluate(name=>find(name)!.created,NAME);
+    const binding={name:NAME,label:NAME,aliases:[NAME],agent:'codex',sid:id,created:current-60,seen:101,closed_at:101};
+    await page.route('**/api/history*',route=>route.fulfill({json:{gen:1,full:true,sessions:[],gone:[],indexing:false,
+      mesh_names:[binding],names_gen:'fixture-reused-name',names_unchanged:false}}));
+    await page.evaluate(()=>setTab('hist'));
+    const row=page.locator('#hlist .hitem').filter({hasText:NAME});
+    await row.waitFor();
+    assert.equal(await row.locator('.mesh-session-link').count(),0);
+    assert.equal(await row.locator('xpath=following-sibling::*[1]').locator('.mesh-session-link').count(),0);
+  });
+
+  test('changing columns while a History link is being checked cancels the navigation',{timeout:120_000},async()=>{
+    const page=await open();
+    const id='01900000-0000-0000-0000-000000000654';
+    await page.route(`**/api/history/codex/${id}`,route=>route.fulfill({json:{
+      agent:'codex',id,name:'Past conversation',cwd:'/tmp',n_user:2,n_assistant:1,updated:100,started:90,
+      tin:0,tout:0,tcr:0,tcw:0,recap:NAME,
+    }}));
+    await page.evaluate(({id,source})=>{openSession(`h:codex:${id}`);addPane(source);},{id,source:SOURCE});
+    const recap=page.locator('.card.hist .recap .mesh-session-link');
+    await recap.waitFor();
+    await page.evaluate(id=>setActive(panes.find(pane=>pane.id===`h:codex:${id}`)),id);
+    let release!:()=>void, observed!:()=>void, held=false;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    const captured=new Promise<void>(resolve=>{observed=resolve;});
+    await page.route('**/api/sessions*',async route=>{
+      if(held) return route.continue();
+      held=true;
+      const response=await route.fetch(); observed(); await gate; await route.fulfill({response});
+    });
+    try {
+      await recap.click();
+      await captured;
+      await page.evaluate(source=>setActive(panes.find(pane=>pane.id===source)),SOURCE);
+      release();
+      await page.evaluate(()=>refresh());
+      assert.equal(await page.evaluate(()=>active?.id),SOURCE);
+      assert.equal(await page.evaluate(name=>panes.some(pane=>pane.id===name),NAME),false);
+    } finally {release();await page.unrouteAll({behavior:'wait'});}
+  });
+
+  test('Markdown session links require the matching frame, current load and a real gesture',{timeout:120_000},async()=>{
+    const page=await open(1440,()=>{
+      window.addEventListener('message',event=>{
+        if(event.source===window.parent&&event.data?.smesh==='session-links-accepted')
+          (window as any).__sessionOffers=event.data;
+        if(event.data?.smesh==='session-links-offer')
+          (window as any).__sessionCandidateWords=event.data.values;
+        if(event.data?.smesh==='session-link-open') {
+          (window as any).__sessionOpenGesture=navigator.userActivation.isActive;
+          (window as any).__sessionOpenFocused=document.activeElement instanceof HTMLIFrameElement && document.activeElement.contentWindow===event.source;
+        }
+      });
+    });
+    await page.evaluate(target=>openWeb(target),path.join(mesh.home,'session-notes.md'));
+    const frameBox=page.locator('iframe.web:visible');
+    const target=page.frameLocator('iframe.web:visible').getByRole('button',{name:'the session',exact:true});
+    await target.waitFor();
+    const frame=await frameBox.elementHandle().then(handle=>handle!.contentFrame());
+    assert.ok(frame);
+    const offer=await frame.evaluate(()=> (window as any).__sessionOffers as {token:string;load:string;accepted:{index:number;id:string}[]});
+    assert.ok(offer?.accepted.length>0);
+    // The first offered explicit URI is the live session. Capture the opaque
+    // parent-issued id without allowing the child to invent an incarnation.
+    const index=await page.evaluate(text=>((window as any).__sessionCandidateWords as string[]).indexOf(text),`mesh://${NAME}`);
+    const accepted=offer.accepted.find(item=>item.index===index);
+    assert.ok(accepted,'the tested capability belongs to the active session');
+    const payload={smesh:'session-link-open',token:offer.token,load:offer.load,id:accepted.id};
+    const before=await page.evaluate(()=>active?.id);
+    // Playwright's evaluate itself can carry a DevTools user gesture. Post
+    // from a delayed document callback after that transient activation expires.
+    await frame.evaluate(message=>setTimeout(()=>{
+      document.querySelector<HTMLElement>('.mesh-session-link')!.focus();
+      window.parent.postMessage(message,'*');
+    },7000),payload);
+    await page.waitForTimeout(7300);
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenGesture),false,'the parent actually received an activation-free request');
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenFocused),true,'the requesting frame has focus');
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.evaluate(()=>active?.id),before,'an otherwise valid request without a gesture is inert');
+    await page.evaluate(()=>{const other=document.createElement('iframe');other.id='wrong-session-frame';Object.assign(other.style,{position:'fixed',top:'20px',left:'20px',zIndex:'9999'});document.body.append(other);});
+    const other=await page.locator('#wrong-session-frame').elementHandle().then(handle=>handle!.contentFrame());
+    assert.ok(other);
+    await page.locator('#wrong-session-frame').click({position:{x:10,y:10}});
+    await other.evaluate(message=>window.parent.postMessage(message,'*'),payload);
+    await page.waitForTimeout(300);
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.evaluate(()=>active?.id),before,'an unrelated frame cannot use a valid offer');
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenGesture),true);
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenFocused),true);
+    await page.locator('#wrong-session-frame').evaluate(node=>node.remove());
+    await page.frameLocator('iframe.web:visible').locator('h1').click();
+    for(const message of [{...payload,token:'stale-token'},{...payload,load:'00000000-0000-0000-0000-000000000000'},{...payload,extra:true}]) {
+      await frame.evaluate(payload=>window.parent.postMessage(payload,'*'),message);
+    }
+    await page.waitForTimeout(300);
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.evaluate(()=>active?.id),before,'stale tokens and non-exact message shapes are refused');
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenGesture),true);
+    assert.equal(await page.evaluate(()=>(window as any).__sessionOpenFocused),true);
+    await target.click();
     await page.waitForFunction(name=>active?.id===name,NAME);
   });
 

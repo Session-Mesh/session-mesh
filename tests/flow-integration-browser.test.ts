@@ -55,6 +55,13 @@ test('the real Mesh page displays an accepted deposit without implying consent o
     assert.doesNotMatch(await page.locator('#flow').innerText(), /private test message/);
     await page.getByRole('button', {name: 'Connections', exact: true}).click();
     assert.equal(await page.locator('.flow-graph-node').count(), 2);
+    // Historical events remain tied to their recorded participants even if
+    // the same name is currently active on the Mesh.
+    await page.route('**/api/flow/events', route=>route.fulfill({json:{truncated:false,events:[{id:'historical',kind:'message',time:Date.now()/1000,
+      source:{id:'alpha',created:lab.agents.alpha!.created-60,agent:'claude'},target:{id:'beta',created:lab.agents.beta!.created-60,agent:'claude'}}]}}));
+    await page.getByRole('button',{name:'Refresh',exact:true}).click();
+    await page.locator('.flow-event-row[data-flow-id="historical"]').waitFor();
+    assert.equal(await page.locator('#flow .mesh-session-link').count(),0);
   } finally {
     await browser?.close();
     await lab.stop();

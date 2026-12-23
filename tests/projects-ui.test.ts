@@ -294,7 +294,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       minify:true,write:false,target:['es2022'],outfile:path.join(ROOT,'static/projects.js')});
     const {page,input,sockets}=await sessionPage(width===390,undefined,false,built.outputFiles[0].text);
     const bodies:string[]=[];let advertised=false,capBoot='a'.repeat(64),listBoot=capBoot,refused=false,failMembership=false;
-    const project={id:'p',title:'Capability project',folders_total:0,sources_total:0,sessions_total:0,participations_total:0};
+    const project={id:'p',title:'Capability project',folders_total:0,sources_total:0,sessions_total:1,participations_total:0};
     await page.route('**/api/projects/v1',async route=>{
       const body=route.request().postDataJSON();bodies.push(route.request().postData()!);
       const base={kind:'mesh-project-reply',version:1,op:body.op,boot:listBoot,status:'ok',machine_id:'local',revision:'cfg1_'+'b'.repeat(64)};
@@ -304,7 +304,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       assert.equal(body.op,'project_read','no owner write or lifecycle operation');
       if(body.memberships===true&&failMembership)return route.fulfill({status:400,body:'invalid request'});
       await route.fulfill({json:{...base,project,...(body.settings?{observation_settings:{kind:'project',plan:null,repository:null,source_summaries:[]}}:{}),
-        ...(body.memberships===true?{membership:{sessions:[],participations:[],complete:true,omitted_fields:[]}}:{})}});
+        ...(body.memberships===true?{membership:{sessions:[{name:'session-one',created:1,machine_id:'foreign'}],participations:[],complete:true,omitted_fields:[]}}:{})}});
     });
     const open=async()=>{
       const delivered=page.waitForResponse(response=>response.url().endsWith('/api/projects/v1')&&
@@ -317,6 +317,10 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       await open();assert.deepEqual(detailBodies(),['{"op":"project_read","version":1,"project_id":"p"}']);
       await page.locator('#projects-return').click();await continuity(page,sockets,input,false);
       advertised=true;await open();assert.equal(JSON.parse(detailBodies().at(-1)!).memberships,true,'synthetic exact capability enables flag');
+      await page.locator('[data-cockpit-tab="sessions"]').click();
+      const recorded=page.locator('.project-membership-row').filter({hasText:'session-one'});
+      await recorded.locator('summary').click();
+      assert.equal(await recorded.locator('.mesh-session-link').count(),0,'a foreign recorded incarnation is not a live session reference');
       await page.locator('#projects-return').click();
       listBoot='c'.repeat(64);await open();assert.equal(detailBodies().at(-1),'{"op":"project_read","version":1,"project_id":"p"}','stale-boot capability cannot authorize flag');
       await page.locator('#projects-return').click();

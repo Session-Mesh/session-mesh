@@ -66,9 +66,11 @@ function eventSummary(event: TimelineEvent): string {
 
 function eventItem(ctx: ViewContext, event: TimelineEvent): HTMLElement {
   const item = el('li', `work-event${event.prov === 'inferred' ? ' work-event-inferred' : ''}`);
+  // A linked-session event records a past participant, rather than a live reference.
+  const identity = event.type === 'session_linked' || event.type === 'session_unlinked';
   item.append(el('span', 'work-event-when', formatDateTime(event.at, ctx.locale)),
     el('span', 'work-event-type', KNOWN_EVENTS.has(event.type) ? ctx.t(`work.event.${event.type}`) : event.type),
-    el('span', 'work-event-text', linkText(ctx.t, eventSummary(event))));
+    el('span', identity ? 'work-event-text work-event-identity' : 'work-event-text', linkText(ctx.t, eventSummary(event))));
   if (event.prov) item.append(el('span', `work-prov work-prov-${event.prov}`, ctx.t(`work.prov.${event.prov}`)));
   const who = [event.agent, event.session].filter((part): part is string => !!part).join(' · ');
   if (who) item.append(el('span', 'work-mute work-event-who', who));

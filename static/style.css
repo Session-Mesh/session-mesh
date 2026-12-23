@@ -1823,3 +1823,4 @@ body.accounting #btn-new { display: none !important; }
 .mesh-session-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
 .mesh-session-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mesh-session-card-links { display: flex; flex-wrap: wrap; gap: .75em; padding-inline: .75em; }
+.mesh-session-link-error { display: block; color: var(--danger); padding-block: .25em; overflow-wrap: anywhere; }

@@ -4211,10 +4211,11 @@ async function followSessionLink(text, pane, target) {
  * @param {{name: string, created: number} | null} target
  * @param {() => boolean} currentView
  * @param {(id: string) => void} [show]
+ * @param {(message: string) => void} [notify]
  */
-async function activateSessionReference(text, target, currentView, show = id => openSession(id, {sessionLink: true})) {
+async function activateSessionReference(text, target, currentView, show = id => openSession(id, {sessionLink: true}), notify = flash) {
   if (!currentView()) return;
-  const unavailable = () => flash(t("terminal.sessionUnavailable", { session: target?.name ?? text }));
+  const unavailable = () => notify(t("terminal.sessionUnavailable", { session: target?.name ?? text }));
   if (!target || !activeTerminalSession(target)) return unavailable();
   if (localActionUnavailable()) return;
   const epoch = meshPageEpoch;
@@ -4956,7 +4957,7 @@ function handleFrameMessage(e) {
     if (!localMeshEffectsAllowed()) return;
     if (p && w?.kind === "web" && w.opensLinks && /^(?:\.md|\.markdown)$/i.test(w.ext ?? "") &&
         frame instanceof HTMLIFrameElement && frame.dataset.token) {
-      const token = frame.dataset.token, view = p.actionView;
+      const token = frame.dataset.token, view = p.actionView, activation = activeSeq;
       const current = () => p.actionView === view && p.id === w.id && frame.dataset.token === token &&
         frame.isConnected;
       if (!inventoryObserved && historyEvent === "session-links-offer") {
@@ -4964,13 +4965,13 @@ function handleFrameMessage(e) {
         return;
       }
       MeshSessionUILinks.receiveFrameSessionLinks(e, frame, token, activeTerminalSessions(), current,
-        (link, stillCurrent) => void activateSessionReference(link.text, link.target, () => stillCurrent() && !projecting && !frame.hidden,
+        (link, stillCurrent) => void activateSessionReference(link.text, link.target, () => stillCurrent() && !projecting && !frame.hidden && activeSeq === activation,
           id => openBesideDocument(p, id, id, true)));
     } else {
       const projectFrame = document.querySelector("#work-root iframe.work-doc-frame[data-mesh-session-token]");
       if (!(projectFrame instanceof HTMLIFrameElement) || !projectFrame.dataset.meshSessionToken || projectFrame.contentWindow !== e.source) return;
       const token = projectFrame.dataset.meshSessionToken;
-      const generation = workGeneration;
+      const generation = workGeneration, activation = activeSeq;
       const current = () => projecting && workGeneration === generation && projectFrame.isConnected &&
         projectFrame.dataset.meshSessionToken === token && projectFrame.getClientRects().length > 0;
       if (!inventoryObserved && historyEvent === "session-links-offer") {
@@ -4978,7 +4979,7 @@ function handleFrameMessage(e) {
         return;
       }
       MeshSessionUILinks.receiveFrameSessionLinks(e, projectFrame, token, activeTerminalSessions(), current,
-        (link, stillCurrent) => void activateSessionReference(link.text, link.target, stillCurrent));
+        (link, stillCurrent) => void activateSessionReference(link.text, link.target, () => stillCurrent() && activeSeq === activation));
     }
     return;
   }
@@ -9703,19 +9704,35 @@ function terminalLinksOnRow(buf, y, cols) {
 // App-owned read-only data, including both Projects renderers, history cards,
 // mail and request descriptions. Terminal output and sandboxed frames use
 // their own link providers.
-const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#flow,#ex-rows,#hlist,.card.hist,.detail .card,#mailbox-body,.session-artifacts";
+const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows,#hlist,.card.hist,.detail .card,#mailbox-body,.session-artifacts";
 let sessionTextInventory = "";
 const scanSessionTextLinks = MeshSessionUILinks.observeSessionText(document, sessionTextScope, () => inventoryObserved ? activeTerminalSessions() : null, (link, source) => {
   const view = source.closest(sessionTextScope);
   const dialog = source.closest("dialog");
+  const sourcePane = panes.find(pane => pane.el.contains(source));
+  const paneView = sourcePane?.actionView, paneId = sourcePane?.id;
+  const activation = activeSeq, selection = active;
   const generation = projecting ? legacyProjects() ? projectsGeneration : workGeneration : null;
-  const current = () => source.isConnected && view?.isConnected === true && source.getClientRects().length > 0 && !source.closest("details:not([open])") &&
+  const current = () => source.isConnected && view?.isConnected === true && source.getClientRects().length > 0 &&
+    !source.closest("details:not([open])") && activeSeq === activation && active === selection &&
+    (!sourcePane || (!sourcePane.actionDisposed && sourcePane.actionView === paneView && sourcePane.id === paneId)) &&
     (!dialog || dialog.open) && (generation === null || (projecting &&
       generation === (legacyProjects() ? projectsGeneration : workGeneration)));
+  const notify = dialog?.id === "dlg-mailbox" ? (/** @type {string} */ message) => {
+    // A modal dialog is above the page toast. Keep the error beside the
+    // activated reference and announce it without closing the mailbox.
+    dialog.querySelector(".mesh-session-link-error")?.remove();
+    const status = document.createElement("span");
+    status.className = "mesh-session-link-error";
+    status.setAttribute("role", "alert");
+    status.textContent = message;
+    source.after(status);
+  } : flash;
   void activateSessionReference(link.text, link.target, current, id => {
     if (dialog?.id === "dlg-mailbox") dialog.close();
+    if (sourcePane && active !== sourcePane) setActive(sourcePane);
     openSession(id, {sessionLink: true});
-  });
+  }, notify);
 });
 function refreshSessionTextLinks() {
   // Offers emitted by early restored documents wait for the first observed

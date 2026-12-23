@@ -12,7 +12,16 @@ type TextCandidate = { source: Text | HTMLElement; references: SessionReference[
 type Activation = (link: Offered, button: HTMLElement) => void;
 
 const MARKER = '[data-mesh-session-reference]';
-const EXCLUDED = 'a,button,input,textarea,select,option,summary,label,[contenteditable], [role="button"],[data-i18n],script,style,svg,.sr-only,.cmd,.project-artifact-source,.project-artifact-pages,.contextual-diff,[data-markdown-state="loading"],[data-markdown-state="source"],.projects-participations,.projects-channels,.work-project-sessions,.work-session-tools,.project-session-tools,.projects-recorded-sessions,.mailbox-request,.mailbox-policy,.mailbox-meta,iframe';
+const EXCLUDED = [
+  'a,button,input,textarea,select,option,summary,label,[contenteditable],[role="button"],[role="treeitem"]',
+  '[data-i18n],script,style,svg,.sr-only,.cmd,iframe',
+  '.project-artifact-source,.project-artifact-pages,.contextual-diff,[data-markdown-state="loading"],[data-markdown-state="source"]',
+  // Recorded identities, provenance and approval controls carry their own
+  // semantics; interpreting their names as bare live references loses them.
+  '.projects-participations,.projects-channels,.project-membership,.projects-recorded-sessions,#flow',
+  '.work-project-sessions,.work-task-session,.work-event-who,.work-answer-meta,.work-qproduct-title,.work-event-identity,.work-session-tools,.project-session-tools',
+  '.mailbox-request,.mailbox-policy,.mailbox-meta,.mesh-session-link-error,.hist h2,.hist .sub,.hist dl',
+].join(',');
 const sourceBlock = 'pre:not(.work-notes):not(.mailbox-text):not(.hist pre)';
 const inlineTags = 'span,b,i,strong,em,code,small,mark,s,u,del,ins,sub,sup,kbd,abbr';
 
@@ -161,9 +170,14 @@ function scanCard(card: HTMLElement, rows: readonly SessionRow[], activate: Acti
     state = { text, strip, offered: new Set() };
     cardLinks.set(card, state);
   }
-  const walker = card.ownerDocument.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  // A History card's title and metadata identify a past conversation. Only
+  // its recap/last-message prose can offer ordinary session references.
+  const scopes = card.matches('.hitem') ? Array.from(card.querySelectorAll('.last')) : [card];
   const refs = [];
-  while (walker.nextNode()) refs.push(...sessionReferences(walker.currentNode.textContent ?? ""));
+  for (const scope of scopes) {
+    const walker = card.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) refs.push(...sessionReferences(walker.currentNode.textContent ?? ""));
+  }
   for (const ref of refs) {
     if (state.offered.has(ref.text)) continue;
     const target = resolveSessionReference(ref.name, rows);

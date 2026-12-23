@@ -518,16 +518,33 @@ describe('the pane mailbox', {skip}, () => {
   });
   test('a message can open an exact active Mesh session without interpreting its markup', async () => {
     const {page, errors} = await signedIn('en-US');
-    const text = 'See gamma or mesh://gamma. Unknown qa-mail-missing. <b>literal</b>';
+    const text = 'See gamma or mesh://gamma. Unknown qa-mail-missing mesh://qa-mail-missing. <b>literal</b>';
     const id = await lab.send(lab.agents.gamma!, beta, text);
     const request = (await lab.consent()).requests.find(item => item.message_id === id);
     if (request) assert.equal((await lab.decide(request.id,'yes')).status,200);
     await page.evaluate(() => refresh());
     await envelope(page).click();
-    const message = dialog(page).locator('.mailbox-text',{hasText:text});
+    const message = dialog(page).locator('.mailbox-text',{hasText:'See gamma or mesh://gamma.'});
     await message.waitFor();
-    assert.deepEqual(await message.locator('.mesh-session-link').allTextContents(),['gamma','mesh://gamma']);
+    assert.deepEqual(await message.locator('.mesh-session-link').allTextContents(),['gamma','mesh://gamma','mesh://qa-mail-missing']);
     assert.equal(await message.locator('b').count(),0);
+    await message.getByRole('button',{name:'mesh://qa-mail-missing',exact:true}).click();
+    const status=dialog(page).locator('.mesh-session-link-error[role=alert]');
+    await status.waitFor();
+    assert.match(await status.innerText(),/unavailable or no longer active/);
+    assert.equal(await dialog(page).isVisible(),true);
+    // The existing control retains its incarnation after an observed replacement.
+    await page.route('**/api/sessions*',async route=>{
+      const response=await route.fetch(); const body=await response.json();
+      body.mesh=body.mesh.map((row:{id:string;created:number})=>row.id==='gamma'?{...row,created:row.created+60}:row);
+      await route.fulfill({response,json:body});
+    });
+    await page.evaluate(()=>refresh());
+    await message.getByRole('button',{name:'mesh://gamma',exact:true}).click();
+    assert.match(await status.innerText(),/Mesh session gamma is unavailable/);
+    assert.equal(await dialog(page).isVisible(),true);
+    await page.unroute('**/api/sessions*');
+    await page.evaluate(()=>refresh());
     await message.getByRole('button',{name:'mesh://gamma',exact:true}).click();
     await page.waitForFunction(() => active?.id === 'gamma');
     assert.equal(await dialog(page).isVisible(),false);
