@@ -8,8 +8,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{title}}</title>
-<link rel="stylesheet" href="/viewlib/hljs-github-dark.min.css" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/viewlib/hljs-github.min.css" media="(prefers-color-scheme: light)">
 <style>
   :root { color-scheme: light dark; --bg: #ffffff; --fg: #1f2328; --mute: #59636e; --line: #d1d9e0; --code: #f6f8fa; --link: #0969da; --quote: #59636e; }
   @media (prefers-color-scheme: dark) {
@@ -48,23 +46,26 @@
 <main id="doc"></main>
 <script type="application/json" id="src">{{src}}</script>
 <script nonce="{{nonce}}" src="/viewlib/marked.min.js"></script>
-<script nonce="{{nonce}}" src="/viewlib/highlight.min.js"></script>
-<script nonce="{{nonce}}" src="/viewlib/mermaid.min.js"></script>
 <script nonce="{{nonce}}" src="/viewlib/purify.min.js"></script>
 <script nonce="{{nonce}}">
   const md = JSON.parse(document.getElementById("src").textContent);
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const nonce = document.currentScript.nonce;
   const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // the document's own HTML never runs: no script (the CSP allows only this
   // page's nonce), and no forms, frames, refresh, base, styles or overlays
   const PURIFY = { FORBID_TAGS: ["style", "form", "iframe", "frame", "object", "embed", "meta", "link", "base"], FORBID_ATTR: ["style"] };
   const renderer = new marked.Renderer();
-  const diagrams = [];   // mermaid sources, put back as text after rendering
+  const blocks = [];
+  // Only the code renderer creates enhancement targets. A document's own raw
+  // HTML cannot name a target: the prefix is fresh for this parse.
+  const marker = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join("-");
   renderer.code = ({ text, lang }) => {
     lang = (lang || "").trim().split(/\s+/)[0];
-    if (lang === "mermaid") { diagrams.push(text); return `<pre class="mermaid" data-i="${diagrams.length - 1}"></pre>`; }
-    const html = lang && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang }).value : hljs.highlightAuto(text).value;
-    return `<pre><code class="hljs language-${escape(lang)}">${html}</code></pre>`;
+    const id = `${marker}-${blocks.length}`;
+    blocks.push({ id, lang, text });
+    if (lang === "mermaid") return `<pre class="mermaid" data-mesh-block="${id}">${escape(text)}</pre>`;
+    return `<pre><code class="language-${escape(lang)}" data-mesh-block="${id}">${escape(text)}</code></pre>`;
   };
   // drop a YAML front matter block instead of rendering it as a paragraph
   const body = md.replace(/^---\n[\s\S]*?\n---\n/, "");
@@ -114,7 +115,7 @@
   // The mesh's panel reloads this page when the file changes (mesh-open --watch): report
   // the scroll position, and take back the one the mesh remembers. Numbers only, and the
   // mesh is the only sender listened to.
-  let wanted = null, diagramsDone = false;
+  let wanted = null, enhancementsDone = false;
   const restore = () => { if (wanted !== null) scrollTo(0, wanted); };
   if (window.parent !== window) {
     let queued = false;
@@ -127,24 +128,77 @@
       if (e.source !== window.parent || e.data?.smesh !== "scrollto" || !Number.isFinite(e.data.y)) return;
       wanted = e.data.y;
       restore();
-      if (diagramsDone) wanted = null;
+      if (enhancementsDone) wanted = null;
+    });
+    // A user who starts scrolling while an enhancement is downloading has
+    // chosen a new position. Do not jump back when the enhancement completes.
+    for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      addEventListener(event, () => { wanted = null; }, { passive: true });
+    }
+  }
+  const target = block => document.querySelector(`[data-mesh-block="${block.id}"]`);
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.nonce = nonce;
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
     });
   }
-  // render each diagram from its source (mermaid.run would re-read the escaped HTML)
-  mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
-  (async () => {
-    for (const el of document.querySelectorAll("pre.mermaid")) {
+  function loadHighlightStyles() {
+    for (const [name, mode] of [["hljs-github-dark.min.css", "dark"], ["hljs-github.min.css", "light"]]) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = `/viewlib/${name}`;
+      link.media = `(prefers-color-scheme: ${mode})`;
+      document.head.append(link);
+    }
+  }
+  async function highlightBlocks(code) {
+    if (code.length === 0) return;
+    loadHighlightStyles();
+    try { await loadScript("/viewlib/highlight.min.js"); } catch { return; }
+    for (const block of code) {
+      const el = target(block);
+      if (!el) continue;
       try {
-        const { svg } = await mermaid.render(`mmd-${el.dataset.i}`, diagrams[el.dataset.i]);
+        const { lang, text } = block;
+        const html = lang && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang }).value : hljs.highlightAuto(text).value;
+        el.innerHTML = DOMPurify.sanitize(html, PURIFY);
+        el.classList.add("hljs");
+      } catch { /* Leave the escaped source readable when highlighting fails. */ }
+    }
+  }
+  async function diagramBlocks(diagrams) {
+    if (diagrams.length === 0) return;
+    try {
+      await loadScript("/viewlib/mermaid.min.js");
+      mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
+    } catch { return; }
+    // Render each diagram from its source (mermaid.run would re-read the escaped HTML).
+    for (const block of diagrams) {
+      const el = target(block);
+      if (!el) continue;
+      try {
+        const { svg } = await mermaid.render(`mmd-${block.id}`, block.text);
         el.innerHTML = svg;
       } catch (e) {
-        el.innerHTML = `<span class="err">mermaid: ${escape(e.message || String(e))}</span>\n${escape(diagrams[el.dataset.i])}`;
+        el.innerHTML = `<span class="err">mermaid: ${escape(e.message || String(e))}</span>\n${escape(block.text)}`;
       }
     }
-    diagramsDone = true;   // the diagrams change the page's height: restore again once they are in
+  }
+  // Basic content and link/scroll handlers are ready before optional resources
+  // are requested. The two enhancements can complete independently.
+  Promise.all([
+    highlightBlocks(blocks.filter(block => block.lang !== "mermaid")),
+    diagramBlocks(blocks.filter(block => block.lang === "mermaid")),
+  ]).finally(() => {
+    enhancementsDone = true;   // the diagrams change the page's height: restore again once they are in
     restore();
     wanted = null;
-  })();
+  });
 </script>
 </body>
 </html>

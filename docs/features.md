@@ -802,6 +802,10 @@ page: a link printed in a terminal opens in a browser tab, and `mesh-open` refus
   SVG or Markdown document opened this way is served alone, without the stylesheets and images
   next to it.
 
+Markdown text and tables are displayed as soon as the document has been parsed and sanitized.
+Code highlighting and Mermaid diagrams load on demand, while their source remains readable if the
+corresponding library is slow or unavailable.
+
 Source files (for example `src/app.py`, `lib/a.ml:42`, `x.ts:10-20`) open read-only in the Monaco
 code viewer, with syntax highlighting, search (`Ctrl+F`), folding, and a jump to the highlighted
 line or range. Files over 4 MiB are served as plain text.
