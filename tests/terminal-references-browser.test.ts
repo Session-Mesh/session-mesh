@@ -319,9 +319,17 @@ describe('tracker references in the terminal', { skip }, () => {
       assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
       await page.locator('#flash').filter({ hasText: `Mesh session ${name} is unavailable or no longer active.` }).waitFor({ state: 'visible' });
       // A fresh lookup can now refer to the current incarnation, using a distinct creation time.
-      const [current] = await linksOn(page, y);
-      assert.equal(current?.session?.name, name);
-      assert.notEqual(current?.session?.created, original);
+      // Allow the listing and the buffer's row positions to settle independently.
+      await page.waitForFunction(async ({ name, original }) => {
+        await refresh();
+        const { buffer, cols } = active!.term;
+        for (let row = buffer.active.length - 1; row >= 0; row--) {
+          if (buffer.active.getLine(row)?.translateToString(true) !== `open mesh://${name}`) continue;
+          return terminalLinksOnRow(buffer.active, row, cols).some(link =>
+            link.text === `mesh://${name}` && link.session?.name === name && link.session.created !== original);
+        }
+        return false;
+      }, { name, original }, { polling: 250, timeout: 30_000 });
       await typeLine(page, String.raw`printf '\033[?1000l'`);
       await page.waitForFunction(() => active!.term.modes.mouseTrackingMode === 'none');
     } finally { await page.context().close(); }
