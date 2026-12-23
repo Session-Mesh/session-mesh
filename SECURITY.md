@@ -348,8 +348,9 @@ install.
 - **Messages between agents** are stored as untrusted data and their text is never typed into a
   terminal; an agent has to ask to read its inbox. You can read the retained messages of a
   session in that pane's mailbox, with your browser's sign-in only: no agent credential reaches
-  that route, the text is shown as plain text (no markup, no link), and reading it grants the
-  agent nothing. Depositing a message or reply asks for your approval in the page, unless you
+  that route, the message is rendered as text with only session references offered as navigation, and
+  reading it grants the agent nothing. A reference can open only its captured active session
+  incarnation. Depositing a message or reply asks for your approval in the page, unless you
   already allowed that exact sender-to-recipient direction. Only approved messages can trigger
   a wake. What the mesh does type, into Claude Code, OpenCode, Gemini CLI and Mistral Vibe only,
   is a fixed notice that messages are waiting, followed by `Enter`. An `Enter` that reached an
