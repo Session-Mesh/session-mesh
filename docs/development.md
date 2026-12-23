@@ -286,10 +286,10 @@ therefore check the actual artifacts in jobs without an OCaml build tree. Regist
 once; the inventory uses the listed History and Profile variable names.
 
 The browser jobs receive the same probe artifact and export its paths with `env` before testing.
-The `ocaml` job and the macOS job build their own
-programs and do not receive the artifact either: each builds the probes its Node tests run (today
-`MESH_LAUNCH_HELPERS_PROBE`) from a copy of the list reduced to those entries, with the same `build`
-and `env` commands, in its step "Build the launch helpers probe".
+The Linux `ocaml` job builds `MESH_LAUNCH_HELPERS_PROBE` locally. The macOS core shard builds
+both `MESH_LAUNCH_HELPERS_PROBE` and `MESH_ENVIRONMENT_PROBE` before the native test suite,
+so its Node tests can still run if Dune times out. Both jobs use the same `build` and `env`
+commands with a filtered copy of the list.
 
 **In a test.** Resolve the program with `nativeProbe('MESH_X_CMD')` from `tests/native-probe.ts`.
 When the variable is set, it must be the absolute path of an executable file, with no arguments.
