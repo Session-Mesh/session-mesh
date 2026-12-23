@@ -20,6 +20,8 @@ export type ReferenceMatch = Readonly<{
 
 // An uppercase prefix, then two to thirty-two hex digits (the form work-read accepts); nothing else in the word.
 const REFERENCE = /^([TPN])-([0-9a-fA-F]{2,32})$/;
+/** Whether a whole bare token is reserved for a tracker reference. */
+export const isTrackerReference = (text: string): boolean => REFERENCE.test(text);
 // Brackets, quotes and emphasis around a word, and sentence punctuation after it. Nothing else is taken off, so an id
 // glued to a path, a URL, a file name, an assignment or a hashtag is not one.
 const BEFORE = new Set(['(', '[', '{', '<', '"', "'", '`', '*']);

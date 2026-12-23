@@ -109,7 +109,8 @@ Print `mesh://<session-id>` as a separate word, replacing `<session-id>` with th
 session name, for example `mesh://mesh-pr-watch-572`. Preserve the case and use the session
 name even if the sidebar shows a custom label. A bare name such as `mesh-pr-watch-572` also
 becomes a link when it matches exactly one active Mesh session. Inactive, unknown or ambiguous
-bare names stay plain text.
+bare names stay plain text. Bare tracker-shaped IDs such as `T-7b7b`, `P-7a7a` and `N-0000d001`
+are reserved for Projects references. Use the `mesh://` URI to refer to a session with such a name.
 
 Mesh records the session name and creation time when it resolves a link. If the session stops
 and another starts with the same name, clicking the old link cannot open the replacement.
