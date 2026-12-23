@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {waitForTermFit} from './terminal-fit.ts';
 import {openMobileActions} from '../browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -185,26 +186,8 @@ export class ProjectsUiFixture {
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }
-  /** Wait until xterm has applied the dimensions measured from its current layout. */
   async waitForTermFit(page:Page) {
-    await page.evaluate('window.termFitStable = null');
-    await page.waitForFunction(`(() => {
-      const size = active.fitSize();
-      if (!size || active.term.rows !== size.rows || active.term.cols !== size.cols) {
-        window.termFitStable = null;
-        return false;
-      }
-      const element = active.term._core._viewport._scrollableElement.getScrollPosition();
-      const lineHeight = active.termEl.querySelector('.xterm-screen').clientHeight / active.term.rows;
-      const viewport = active.term.buffer.active.viewportY;
-      if (!Number.isFinite(lineHeight) || lineHeight <= 0 || Math.abs(element.scrollTop / lineHeight - viewport) >= 1) {
-        window.termFitStable = null;
-        return false;
-      }
-      const previous = window.termFitStable;
-      window.termFitStable = {rows: size.rows, cols: size.cols, viewport};
-      return previous?.rows === size.rows && previous?.cols === size.cols && previous?.viewport === viewport;
-    })()`);
+    await waitForTermFit(page);
   }
   async readableText(page:Page, selector:string) {
     const geometries=await page.locator(selector).evaluateAll(elements=>elements.map(element=>{
