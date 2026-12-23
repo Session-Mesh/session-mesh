@@ -65,6 +65,7 @@ declare var Terminal: new (options: Record<string, unknown>) => {
     coreService?: unknown;
     _inputHandler?: unknown;
     viewport?: { syncScrollArea(): void };
+    _viewport?: { scrollLines?(lines: number): void };
   };
   registerMarker(offset?: number): (TerminalSubscription & { line: number; isDisposed: boolean }) | undefined;
   registerLinkProvider(provider: {
@@ -83,10 +84,12 @@ declare var Terminal: new (options: Record<string, unknown>) => {
   open(parent: HTMLElement): void;
   clearSelection(): void;
   getSelection(): string;
+  getSelectionPosition(): { start: { x: number; y: number }; end: { x: number; y: number } } | undefined;
   focus(): void;
   dispose(): void;
   reset(): void;
   resize(cols: number, rows: number): void;
+  scrollLines(lines: number): void;
   scrollToBottom(): void;
   scrollToLine(line: number): void;
   write(data: string | Uint8Array, callback?: () => void): void;
