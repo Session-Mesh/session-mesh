@@ -9371,7 +9371,7 @@ function histCardHtml(d, live) {
       <span>${esc(short(d.cwd))}</span><span>· ${esc(ago(d.updated))}</span>${d.name && d.title ? `<span>· ${esc(d.title)}</span>` : ""}</div>
     ${live ? `<div class="warn">${esc(live.kind === "mesh" ? t("history.card.runningInMesh") : t("history.card.runningIn", { host: live.host }))}</div>` : ""}
     ${pinnedSessions().some(p => pinGuessed(p) && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
-    ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div>${esc(d.recap)}</div>` : ""}
+    ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div><span class="recap-text">${esc(d.recap)}</span></div>` : ""}
     <div class="cols">
       <div><div class="lbl">${esc(t("history.card.session"))}</div><dl>
         <dt>${esc(t("history.card.id"))}</dt><dd>${esc(d.id)}</dd>
@@ -9393,8 +9393,8 @@ function histCardHtml(d, live) {
       </dl></div>
     </div>
     ${d.last_user || d.last_assistant ? `<div class="lbl">${esc(t("history.card.lastExchanges"))}</div>
-      ${d.last_user ? `<div class="msg"><b>${esc(t("history.card.you"))}</b> · ${esc(d.last_user)}</div>` : ""}
-      ${d.last_assistant ? `<div class="msg"><b>${esc(d.agent)}</b> · ${esc(d.last_assistant)}</div>` : ""}` : ""}
+      ${d.last_user ? `<div class="msg"><b>${esc(t("history.card.you"))}</b> · <span class="msg-text">${esc(d.last_user)}</span></div>` : ""}
+      ${d.last_assistant ? `<div class="msg"><b>${esc(d.agent)}</b> · <span class="msg-text">${esc(d.last_assistant)}</span></div>` : ""}` : ""}
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
       ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
@@ -9713,7 +9713,7 @@ function terminalLinksOnRow(buf, y, cols) {
 // App-owned read-only data, including both Projects renderers, history cards,
 // mail and request descriptions. Terminal output and sandboxed frames use
 // their own link providers.
-const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows .ex-sub,#hlist,.card.hist .recap,.card.hist .msg,.card.hist details pre,.detail .card .quote,#mailbox-body,.session-artifacts";
+const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows .ex-sub,#hlist,.card.hist .recap-text,.card.hist .msg-text,.card.hist details pre,.detail .card .quote,#mailbox-body,.session-artifacts";
 let sessionTextInventory = "";
 const scanSessionTextLinks = MeshSessionUILinks.observeSessionText(document, sessionTextScope, () => inventoryObserved ? activeTerminalSessions() : null, (link, source) => {
   const view = source.closest(sessionTextScope);

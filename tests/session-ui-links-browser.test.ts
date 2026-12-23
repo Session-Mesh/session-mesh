@@ -53,6 +53,9 @@ before(async () => {
   await mesh.newShell(SOURCE);
   await mesh.newShell(NAME);
   await mesh.newShell('relay');
+  await mesh.newShell('codex');
+  await mesh.newShell('You');
+  await mesh.newShell('Recap');
   fs.writeFileSync(path.join(mesh.home,'session-notes.md'),markdown);
 });
 afterEach(async () => { for(const page of pages.splice(0)) await page.context().close(); });
@@ -167,6 +170,7 @@ describe('session references in the Mesh interface',{skip},()=>{
     const recap=card.locator('.recap .mesh-session-link');
     await recap.waitFor();
     assert.equal(await card.locator('h2 .mesh-session-link').count(),0,'the historical title identifies another conversation');
+    assert.equal(await card.locator('.msg > b .mesh-session-link,.recap .lbl .mesh-session-link').count(),0,'speaker and section labels are not references');
     assert.equal(await recap.innerText(),NAME);
     assert.deepEqual(await card.locator('.msg .mesh-session-link').allTextContents(),[`mesh://${NAME}`]);
     assert.deepEqual(await card.locator('details pre .mesh-session-link').allTextContents(),[NAME]);
