@@ -46,7 +46,7 @@ module type ENV = sig
   val managed_reference : preset:string -> json -> bool
   (** [str(uuid.uuid4())]. *)
 
-  val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
+  val new_session : extra:G7b_session.extra -> include_created:bool -> G7b_launch.start -> (string * json option) G7b_error.r
   val record_recent_folder : string -> unit
   (** [_record_recent_folder]: logged, never fails the start. *)
 end

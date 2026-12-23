@@ -65,7 +65,7 @@ let project_optional_field key value =
       | _ -> assert false)
   | _ -> value
 
-let detail store operation config revision project =
+let detail ?(include_sessions = true) store operation config revision project =
   let reply (fields, omitted) =
     envelope store operation "ok"
       (identity config revision
@@ -94,14 +94,15 @@ let detail store operation config revision project =
   reply
     (List.fold_left add_optional
        (detail_identity project, [])
-       [ "description"; "folders"; "repository"; "sources"; "sessions" ])
+       ([ "description"; "folders"; "repository"; "sources" ]
+       @ if include_sessions then [ "sessions" ] else []))
 
 let capability store operation =
   envelope store operation "ok"
     [
       ("mode", s "normal");
       ("store", s "unchecked");
-      ("features", `List [ s "project-registry/1"; s "project-session-tools/1" ]);
+      ("features", `List [ s "project-registry/1"; s "project-session-tools/1"; s "project-memberships/1" ]);
       ("operations", `List (List.map s C.operations));
       ( "limits",
         assoc
@@ -154,14 +155,38 @@ let list_projects store operation snapshot =
             ("complete", `Bool true);
           ])
 
+let include_membership reply project =
+  let with_membership fields omitted =
+    assoc
+      (("membership", assoc (fields @ [
+           ("complete", `Bool (omitted = []));
+           ("omitted_fields", `List (List.map s omitted));
+         ])) :: C.obj reply)
+  in
+  let add (fields, omitted) key =
+    let rows = Option.value ~default:(`List []) (List.assoc_opt key (C.obj project)) in
+    let candidate = fields @ [ (key, rows) ] in
+    if String.length (C.encode (with_membership candidate omitted)) > C.reply_bytes - 32
+    then (fields, omitted @ [ key ])
+    else (candidate, omitted)
+  in
+  let fields, omitted = List.fold_left add ([], []) [ "sessions"; "participations" ] in
+  with_membership fields omitted
+
 let read_project store operation fields snapshot =
   let project_id = C.id (C.get fields "project_id") in
   match (find_project snapshot project_id, snapshot.config) with
   | Some project, Some config -> (
-      let reply = detail store operation config snapshot.revision project in
-      match List.assoc_opt "settings" fields with
-      | None -> reply
-      | Some target ->
+      (* The opt-in membership projection already carries the sessions. Keep
+         the separate, bounded legacy session-tools reply otherwise. *)
+      let include_sessions =
+        List.assoc_opt "memberships" fields <> Some (`Bool true)
+      in
+      let reply = detail ~include_sessions store operation config snapshot.revision project in
+      (match (List.assoc_opt "settings" fields, List.assoc_opt "memberships" fields) with
+      | None, None -> reply
+      | None, Some (`Bool true) -> include_membership reply project
+      | Some target, None ->
           let target = C.obj target and p = C.obj project in
           let sources =
             match List.assoc_opt "sources" p with
@@ -243,12 +268,10 @@ let read_project store operation fields snapshot =
                   ]
             | _ -> outcome "refused" "invalid-request"
           in
-          let candidate =
-            assoc (("observation_settings", settings) :: C.obj reply)
-          in
-          if String.length (C.encode candidate) > C.reply_bytes then
-            outcome "refused" "result-capacity";
-          candidate)
+          let candidate = assoc (("observation_settings", settings) :: C.obj reply) in
+          if String.length (C.encode candidate) > C.reply_bytes then outcome "refused" "result-capacity";
+          candidate
+      | _ -> outcome "refused" "invalid-request"))
   | _ -> outcome "refused" "unknown-project"
 
 let retained_kind project request_id =
@@ -361,11 +384,11 @@ let mutation_config store snapshot =
           ("projects", `List []);
         ]
 
-let changed_project operation mutation =
+let changed_project operation config mutation =
   let project =
     if operation = "project_create" then
       assoc (("id", s mutation.project_id) :: C.obj mutation.payload)
-    else C.patch (Option.get mutation.previous) mutation.payload
+    else C.patch ~machine:(machine config) (Option.get mutation.previous) mutation.payload
   in
   let receipt =
     assoc
@@ -379,7 +402,7 @@ let publish_mutation store operation snapshot mutation config deadline =
   let projects = project_rows snapshot in
   if operation = "project_create" && List.length projects >= 100 then
     outcome "refused" "capacity";
-  let project = changed_project operation mutation in
+  let project = changed_project operation config mutation in
   let projects =
     if operation = "project_create" then projects @ [ project ]
     else
@@ -428,7 +451,7 @@ let request_op fields =
 
 let request_keys = function
   | "project_capabilities" | "project_list" -> [ "op"; "version" ]
-  | "project_read" -> [ "op"; "version"; "project_id"; "settings" ]
+  | "project_read" -> [ "op"; "version"; "project_id"; "settings"; "memberships" ]
   | "project_status" -> [ "op"; "version"; "project_id"; "request_id" ]
   | "project_create" ->
       [ "op"; "version"; "boot"; "expected_revision"; "request_id"; "project" ]

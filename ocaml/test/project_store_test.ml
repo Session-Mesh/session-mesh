@@ -56,13 +56,13 @@ let create store ?(revision = "cfg1_missing") ?(title = "First") n =
       ("project", `Assoc [ ("title", str title) ]);
     ]
 
-let settings store revision n patch =
+let settings ?(project = uid 1) store revision n patch =
   call store "project_settings"
     [
       ("boot", str "boot1");
       ("expected_revision", str revision);
       ("request_id", str (uid n));
-      ("project_id", str (uid 1));
+      ("project_id", str project);
       ("patch", `Assoc patch);
     ]
 
@@ -1100,14 +1100,14 @@ let session_tools () =
              (U.member "projects" (Yojson.Basic.from_string (bytes root))))
       in
       ignore
-        (C.patch original
+        (C.patch ~machine original
            (`Assoc
               [
                 ( "session_changes",
                   `List [ change "attach" (reference (`Int 123)) ] );
               ]));
       let distinct =
-        C.patch original
+        C.patch ~machine original
           (`Assoc
              [
                ( "session_changes",
@@ -1315,6 +1315,134 @@ let legacy_session_tools () =
       in
       check "legacy first attachment succeeds" "ok" (value attached "status"))
 
+let session_membership () =
+  with_store (fun root store ->
+      let first = create store 1 in
+      let second = create store ~revision:(value first "revision") ~title:"Second" 2 in
+      let target created = `Assoc [ ("name", str "shared"); ("created", created) ] in
+      let shared = target (`Float 42.25) and replacement = target (`Int 43) in
+      let change session linked = `Assoc [ ("session", session); ("linked", `Bool linked) ] in
+      let patch changes = [ ("session_changes", `List changes) ] in
+      let revision = value second "revision" in
+      let first_link = settings store revision 3 (patch [ change shared true; change replacement true ]) in
+      check "batch links" "updated" (value first_link "result");
+      let stale = settings ~project:(uid 2) store revision 4 (patch [ change shared true ]) in
+      check "stale registry revision" "revision-conflict" (value stale "code");
+      let second_link = settings ~project:(uid 2) store (value first_link "revision") 4
+          (patch [ change shared true ]) in
+      check "linked to second project" "updated" (value second_link "result");
+      let after_link = bytes root in
+      let replay = settings ~project:(uid 2) store revision 4 (patch [ change shared true ]) in
+      check "link retries replay" "replayed" (value replay "result");
+      check "replay preserves bytes" after_link (bytes root);
+      let duplicate = settings store (value second_link "revision") 5
+          (patch [ change shared false; change shared true ]) in
+      check "contradictory duplicate rejected" "refused" (value duplicate "status");
+      check "duplicate preserves bytes" after_link (bytes root);
+      let unlinked = settings store (value second_link "revision") 5 (patch [ change shared false ]) in
+      check "unlinked from first project" "updated" (value unlinked "result");
+      let restarted = S.make ~root ~boot:"boot2" ~machine:(fun () -> failwith "machine persists") () in
+      let detail project flags =
+        call restarted "project_read" (("project_id", str project) :: flags)
+      in
+      let sessions project =
+        let reply = detail project [ ("memberships", `Bool true) ] in
+        let membership = U.member "membership" reply in
+        Alcotest.(check bool) "membership is complete" true (U.member "complete" membership = `Bool true);
+        U.member "sessions" membership |> U.to_list |> List.map (fun row -> U.member "created" row)
+      in
+      Alcotest.(check bool) "first project retains newer incarnation" true (sessions (uid 1) = [ `Int 43 ]);
+      Alcotest.(check bool) "second project retains shared session" true (sessions (uid 2) = [ `Float 42.25 ]);
+      Alcotest.(check bool) "ordinary reads keep the legacy reply" true
+        (U.member "membership" (detail (uid 1) []) = `Null))
+
+let session_contract_interop () =
+  with_store (fun root store ->
+      let first = create store 1 in
+      let machine = U.member "machine_id" first in
+      let session created = `Assoc [ ("name", str "shared"); ("created", created) ] in
+      let direct target operation =
+        `Assoc [ ("type", str operation); ("session", `Assoc (("machine_id", machine) :: U.to_assoc target)) ]
+      in
+      let member target linked = `Assoc [ ("linked", `Bool linked); ("session", target) ] in
+      let patch changes = [ ("session_changes", `List changes) ] in
+      let old = session (`Int 9007199254740992) and replacement = session (`Int 9007199254740993) in
+      let linked = settings store (value first "revision") 2 (patch [ member old true; member replacement true ]) in
+      check "membership keeps exact integer identities" "ok" (value linked "status");
+      let read () = call store "project_read" [ ("project_id", str (uid 1)) ] in
+      let sessions () = U.member "sessions" (U.member "project" (read ())) |> U.to_list in
+      Alcotest.(check int) "both exact links are visible to session tools" 2 (List.length (sessions ()));
+      let attached = settings store (value linked "revision") 3 (patch [ direct old "attach" ]) in
+      check "direct attachment of membership is idempotent" "ok" (value attached "status");
+      Alcotest.(check int) "no duplicate link" 2 (List.length (sessions ()));
+      let after_attach = bytes root in
+      let mixed = settings store (value attached "revision") 4 (patch [ direct old "detach"; member replacement false ]) in
+      check "mixed contracts refused" "refused" (value mixed "status");
+      check "refusal writes nothing" after_attach (bytes root);
+      let detached = settings store (value attached "revision") 4 (patch [ direct old "detach" ]) in
+      check "direct detach of workspace link" "ok" (value detached "status");
+      let remaining = call store "project_read" [ ("project_id", str (uid 1)); ("memberships", `Bool true) ] in
+      Alcotest.(check bool) "workspace sees only the replacement" true
+        (U.to_list (U.member "sessions" (U.member "membership" remaining))
+         |> List.map (fun row -> U.member "created" row) = [ `Int 9007199254740993 ]))
+
+let unlink_local_participation () =
+  with_store (fun root store ->
+      let session ?machine created =
+        [ ("name", str "shared"); ("created", created) ]
+        @ Option.fold ~none:[] ~some:(fun id -> [ ("machine_id", str id) ]) machine
+      in
+      let participation id relation target fields =
+        `Assoc ([ ("id", str id); ("recorded_relation", str relation);
+                  ("target", `Assoc target) ] @ fields)
+      in
+      let mesh id fields =
+        participation id "active" (("kind", str "mesh") :: fields) []
+      in
+      let history =
+        participation "history" "historical"
+          [ ("kind", str "history"); ("agent", str "codex");
+            ("conversation_id", str "shared") ]
+          [ ("role_label", str "Reviewer");
+            ( "work_refs",
+              `List [ `Assoc [ ("source_id", str "roster"); ("kind", str "task");
+                               ("native_id", str "N4") ] ] ) ]
+      in
+      let timestamp = `Float 42.25 in
+      let retained =
+        [ mesh "foreign" (session ~machine:"other-runner" timestamp);
+          mesh "newer" (session (`Int 43)); history ]
+      in
+      let project =
+        `Assoc [ ("id", str (uid 1)); ("title", str "Imported");
+                 ("sources", `List [ `Assoc [ ("id", str "roster");
+                                             ("kind", str "roster");
+                                             ("label", str "Board") ] ]);
+                 ("participations", `List (mesh "local" (session timestamp) :: retained)) ]
+      in
+      let config =
+        `Assoc [ ("kind", str "mesh-project-config"); ("schema_version", `Int 2);
+                 ("features", `List [ str "project-metadata/1" ]);
+                 ("machine_id", str "this-runner"); ("projects", `List [ project ]) ]
+      in
+      write root (C.encode config);
+      let listed = call store "project_list" [] in
+      let reply = settings store (value listed "revision") 2
+          [ ("session_changes", `List [ `Assoc [
+              ("session", `Assoc (session ~machine:"this-runner" timestamp));
+              ("linked", `Bool false) ] ]) ]
+      in
+      check "unlink accepted" "updated" (value reply "result");
+      let read = call store "project_read"
+          [ ("project_id", str (uid 1)); ("memberships", `Bool true) ] in
+      let membership = U.member "membership" read in
+      let actual = U.member "participations" membership in
+      Alcotest.(check bool) "membership is complete" true
+        (U.member "complete" membership = `Bool true);
+      Alcotest.(check string) "only the local incarnation is removed"
+        (C.encode (C.canonical (`List retained)))
+        (C.encode (C.canonical actual)))
+
 let () =
   Alcotest.run "native project store"
     [
@@ -1322,11 +1450,13 @@ let () =
         [
           Alcotest.test_case "exact session Tools attachment" `Quick
             session_tools;
+          Alcotest.test_case "session tools and workspace links interoperate" `Quick session_contract_interop;
           Alcotest.test_case "legacy first session Tools attachment" `Quick
             legacy_session_tools;
           Alcotest.test_case "typed observation settings" `Quick typed_settings;
-          Alcotest.test_case "pipeline source selectors" `Quick
-            pipeline_selector_settings;
+          Alcotest.test_case "multiple project session links, replay and exact incarnations" `Quick session_membership;
+          Alcotest.test_case "unlink preserves foreign, newer and historical participations" `Quick unlink_local_participation;
+          Alcotest.test_case "pipeline source selectors" `Quick pipeline_selector_settings;
           Alcotest.test_case "lifecycle CAS replay restart" `Quick lifecycle;
           Alcotest.test_case "real file fault boundaries" `Quick
             fault_boundaries;

@@ -19,11 +19,13 @@ type linked = {
   projects : string list;
 }
 
-let session_of_event (ev : W.Event.t) = W.Event.get_string ev "session"
-
 let last_activity (t : W.Model.task) (l : W.Model.session_link) =
   List.fold_left
-    (fun acc (ev : W.Event.t) -> if session_of_event ev = Some l.session then max acc ev.ts else acc)
+    (fun acc (ev : W.Event.t) ->
+      if W.Event.get_string ev "session" = Some l.session
+         && W.Event.get_string ev "agent" = Some l.agent
+      then max acc ev.ts
+      else acc)
     l.linked_at t.timeline
 
 let add_unique x l = if List.mem x l then l else l @ [ x ]

@@ -11,6 +11,10 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
   const mesh = new TerminalMesh();
   let release = () => {};
   try {
+    const machine = crypto.randomUUID();
+    const configFile = path.join(mesh.home, '.config/session-mesh/projects.json');
+    fs.mkdirSync(path.dirname(configFile), {recursive: true, mode: 0o700});
+    fs.writeFileSync(configFile, JSON.stringify({kind: 'mesh-project-config', schema_version: 1, machine_id: machine, projects: []}), {mode: 0o600, flag: 'wx'});
     await mesh.start(); await mesh.newShell('project-tools');
     const headers = {Authorization: 'Bearer ' + mesh.token(), 'Content-Type': 'application/json'};
     const call = async (body: object) => {
@@ -18,6 +22,8 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
       assert.equal(response.status, 200); return response.json();
     };
     const capability = await call({op: 'project_capabilities'}), initial = await call({op: 'project_list'});
+    assert.equal(initial.machine_id, machine, 'native project writes target this fixture registry');
+    assert.deepEqual(initial.projects, []);
     const first = crypto.randomUUID(), second = crypto.randomUUID();
     const created = await call({op: 'project_create', boot: capability.boot, expected_revision: initial.revision, request_id: first, project: {title: 'First local project'}});
     assert.equal(created.status, 'ok', JSON.stringify(created));
@@ -218,13 +224,18 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
 test('legacy project first attachment and receipt-bound project-view detach refresh', {skip, timeout: 60000}, async () => {
   const mesh = new TerminalMesh();
   try {
-    await mesh.start(); await mesh.newShell('legacy-tools');
+    const machine = crypto.randomUUID();
     const configFile = path.join(mesh.home, '.config/session-mesh/projects.json');
-    fs.writeFileSync(configFile, JSON.stringify({kind: 'mesh-project-config', schema_version: 1, machine_id: 'legacy-machine', projects: [{id: 'legacy', title: 'Legacy project'}]}), {mode: 0o600});
+    fs.mkdirSync(path.dirname(configFile), {recursive: true, mode: 0o700});
+    fs.writeFileSync(configFile, JSON.stringify({kind: 'mesh-project-config', schema_version: 1, machine_id: machine, projects: [{id: 'legacy', title: 'Legacy project'}]}), {mode: 0o600, flag: 'wx'});
+    await mesh.start(); await mesh.newShell('legacy-tools');
     const headers = {Authorization: 'Bearer ' + mesh.token(), 'Content-Type': 'application/json'};
     const read = async () => {
       const reply = await fetch(mesh.base + '/api/projects/v1', {method: 'POST', headers, body: JSON.stringify({op: 'project_read', version: 1, project_id: 'legacy'})});
-      assert.equal(reply.status, 200); return reply.json();
+      assert.equal(reply.status, 200);
+      const body = await reply.json();
+      assert.equal(body.machine_id, machine, 'native project writes target this fixture registry');
+      return body;
     };
     assert.deepEqual((await read()).project.sessions, []);
     assert.equal('sessions' in JSON.parse(fs.readFileSync(configFile, 'utf8')).projects[0], false, 'native projection does not rewrite legacy metadata');

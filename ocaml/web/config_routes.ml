@@ -653,6 +653,24 @@ let post_pins t proof ctx =
   | Ok fields -> respond ctx (Front_config.with_write_lock t.hub (fun () ->
       in_thread (fun () -> Shared_pins.handle ~registry:Mesh_clients.registry ~dir:t.conf_dir (Some fields))))
 
+let get_workspaces t (_ : Auth.browser_owner Auth.request) ctx =
+  respond ctx (in_thread (fun () -> Shared_workspaces.handle ~dir:t.conf_dir None))
+
+let post_workspaces t (proof : Auth.browser_owner Auth.request) (ctx : Route_handler.context) =
+  let cap = Shared_workspaces.limit in
+  if has_query (Auth.view proof) then respond ctx (G5_http.exn 400)
+  else if G5_http.content_type (first_header ctx.request "content-type") <> "application/json"
+  then respond ctx (G5_http.exn 415)
+  else match Json_api.read_body ~cap ctx.body with
+    | Error `Unreadable -> Json_api.unreadable
+    | Ok body when Json_api.over ~cap body -> respond ctx (G5_http.exn 413)
+    | Ok body ->
+        match in_thread (fun () -> Shared_workspaces.decode body.bytes) with
+        | None -> respond ctx (G5_http.exn 400)
+        | Some _ as command ->
+            respond ctx (Front_config.with_write_lock t.hub (fun () ->
+              in_thread (fun () -> Shared_workspaces.handle ~dir:t.conf_dir command)))
+
 (* api_dirs_recent *)
 let dirs_recent t (proof : Auth.browser_owner Auth.request)
     (ctx : Route_handler.context) =
@@ -762,6 +780,8 @@ let routes t =
         Native (Route_registry.get_api_dirs, dirs t);
         Native (Route_registry.get_api_pins, get_pins t);
         Native (Route_registry.post_api_pins, post_pins t);
+        Native (Route_registry.get_api_workspaces, get_workspaces t);
+        Native (Route_registry.post_api_workspaces, post_workspaces t);
         Native (Route_registry.post_api_dirs_recent, dirs_recent t);
       ]
 

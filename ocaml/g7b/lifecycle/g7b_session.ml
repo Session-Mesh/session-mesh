@@ -137,7 +137,7 @@ module Make (E : ENV) = struct
   (* [_send_new]: the host's refusal stays final, an outcome after the send is uncertain. *)
   let send_new request =
     match E.host request with
-    | Ok _ -> Ok ()
+    | Ok reply -> Ok reply
     | Error (Http { cls = Host_not_reached; _ } as e) -> Error e
     | Error (Http { status = Service_unavailable; _ } as e) ->
         Error (http ~cls:Creation_uncertain ?text:(http_text e) Service_unavailable)
@@ -146,6 +146,20 @@ module Make (E : ENV) = struct
     | Error _ ->
         E.log "new: ptyhost reply not understood";
         Error (http ~cls:Creation_uncertain ~text:reply_not_understood Service_unavailable)
+
+  (* An older host may acknowledge the launch without an incarnation. Only the
+     opt-in receipt, for this name, supplies an identity the browser can link. *)
+  let created_receipt name = function
+    | `Assoc fields -> (
+        match List.sort (fun (a, _) (b, _) -> String.compare a b) fields with
+        | [ ("created", created); ("name", `String acknowledged); ("ok", `Bool true) ]
+          when String.equal name acknowledged -> (
+            match created with
+            | `Int n when n >= 0 && float_of_int n <= 9007199254740991. -> Some created
+            | `Float f when f >= 0. && f <= 9007199254740991. -> Some created
+            | _ -> None)
+        | _ -> None)
+    | _ -> None
 
   let forget_launch session =
     match E.forget_identity session with
@@ -188,7 +202,7 @@ module Make (E : ENV) = struct
             Error (conflict "This conversation is claimed by another session: nothing was started")
         | Ok Active -> (
             match send_claimed { Claimed.session } request with
-            | Ok () -> Ok ()
+            | Ok reply -> Ok reply
             | Error (Http { cls = Creation_uncertain; _ } as e) -> Error e
             | Error Cancelled -> Error Cancelled
             | Error e ->
@@ -279,7 +293,7 @@ module Make (E : ENV) = struct
          context; account; account_env; command;
          ready; consumed = Atomic.make false }
 
-  let new_session ?(extra = no_extra) ?prepared (s : G7b_launch.start) =
+  let new_session_internal ?(extra = no_extra) ?prepared ~include_created (s : G7b_launch.start) =
     guard @@ fun () ->
     let { managed_profile } = extra in
     let* () = match prepared with
@@ -418,17 +432,23 @@ module Make (E : ENV) = struct
     in
     let request =
       `Assoc
-        [
+        ([
           ("op", `String "new"); ("name", `String name); ("cwd", `String s.cwd); ("command", opt command);
           ("env", env); ("meta", `Assoc meta);
-        ]
+        ] @ if include_created then [ ("include_created", `Bool true) ] else [])
     in
     match send_launch request s.conversation with
-    | Ok () -> Ok name
+    | Ok reply -> Ok (name, if include_created then created_receipt name reply else None)
     | Error (Http { cls = Host_not_reached; _ } as e) ->
         Option.iter (fun p -> G7b_launch.Phase.set_effect_started p false) s.standby_phase;
         Error e
     | Error e -> Error e
+
+  let new_session ?extra ?prepared start =
+    Result.map fst (new_session_internal ?extra ?prepared ~include_created:false start)
+
+  let new_session_with_identity ?extra ~include_created start =
+    new_session_internal ?extra ~include_created start
 end
 
 module type KILL_ENV = sig

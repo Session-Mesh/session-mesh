@@ -26,4 +26,4 @@ val canonical : Yojson.Basic.t -> Yojson.Basic.t
 val digest : string -> string
 val encode : Yojson.Basic.t -> string
 val normalized_create : Yojson.Basic.t -> Yojson.Basic.t
-val patch : Yojson.Basic.t -> Yojson.Basic.t -> Yojson.Basic.t
+val patch : machine:Yojson.Basic.t -> Yojson.Basic.t -> Yojson.Basic.t -> Yojson.Basic.t

@@ -48,6 +48,8 @@ val post_api_event : Auth.agent Auth.request Route.t
 val get_api_dirs : Auth.owner Auth.request Route.t
 val get_api_pins : Auth.browser_owner Auth.request Route.t
 val post_api_pins : Auth.browser_owner Auth.request Route.t
+val get_api_workspaces : Auth.browser_owner Auth.request Route.t
+val post_api_workspaces : Auth.browser_owner Auth.request Route.t
 val post_api_dirs_recent : Auth.browser_owner Auth.request Route.t
 val post_api_projects_v1 : Auth.owner Auth.request Route.t
 val post_api_work_v1 : Auth.owner Auth.request Route.t
@@ -219,7 +221,8 @@ val post_api_forge_watch_projects_account : Auth.browser_owner Auth.request Rout
 
 val native_only : Route.packed list
 (** Browser-only routes served by [mesh-web] that the old server did not
-    expose: operator restart, forge watch decisions and the local session extension. They are
+    expose, including operator restart, forge watch decisions, workspace profiles
+    and the local session extension. They are
     included in {!all} for admission. *)
 
 val get_ws_name : Auth.owner Auth.request Route.t

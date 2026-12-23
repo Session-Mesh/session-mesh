@@ -403,7 +403,10 @@ class ProjectWorkspace {
       const boot = this.boot, machine = this.machine, revision = this.revision;
       const current = () => this.visible && this.ready && this.detail === project && this.selected === project.id
         && this.boot === boot && this.machine === machine && this.revision === revision;
-      this.content.append(projectSessionTools({document: this.doc, project, machine, request: this.options.request,
+      // The opt-in membership projection carries sessions without duplicating them
+      // in the bounded project detail. Older runners still return project.sessions.
+      const toolsProject = this.membership?.sessions ? {...project, sessions: this.membership.sessions} : project;
+      this.content.append(projectSessionTools({document: this.doc, project: toolsProject, machine, request: this.options.request,
         translate: this.t, current, ...(this.options.liveSession ? {live: this.options.liveSession} : {}),
         ...(this.options.openSessionTools ? {open: this.options.openSessionTools} : {}),
         confirmed: receipt => {

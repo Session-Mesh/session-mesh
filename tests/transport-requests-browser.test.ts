@@ -297,6 +297,40 @@ describe('transport adapter requests', {skip}, () => {
     }
   };
 
+  for (const readOnly of [false, true]) {
+    test(`workspace definitions use the ${readOnly ? 'output-only' : 'interactive'} adapter and its selection namespace`, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(LAYOUTS[0], `
+sessionStorage.setItem('mesh.selectedWorkspace','local-profile');
+routes['/api/workspaces'] = () => json({revision:1,profiles:[{
+  id:'adapter-profile', title:'Adapter profile', account:'', logo:'', theme:'light', sizeTakeover:'manual',
+  work:{kind:'product',id:'product-a'}, overrides:[{session:{name:'alpha',created:1234}, linked:true}]
+}]});
+return {routes, documents:'unsupported', terminalMode:'${readOnly ? 'output-only' : 'interactive'}'};`);
+      try {
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        const brand = page.locator('#workspace-menu-button');
+        await brand.click();
+        await page.getByRole('menuitemradio', {name:'Adapter profile'}).click();
+        await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+        assert.deepEqual(await page.evaluate(() => [sessionStorage.getItem('mesh.selectedWorkspace'),
+          sessionStorage.getItem('adapter.selectedWorkspace')]), ['local-profile','adapter-profile']);
+        await page.reload();
+        await page.waitForFunction(() => document.querySelector('.brand')?.textContent?.trim() === 'Adapter profile');
+        assert.ok((await requests(page)).some(r => r.path === '/api/workspaces' && r.method === 'GET'));
+        if (readOnly) {
+          await brand.click();
+          assert.equal(await page.locator('.workspace-switch-create').count(),0);
+          assert.equal((await requests(page)).some(r => r.path === '/api/projects/v1' ||
+            (r.path === '/api/work/v1' && JSON.parse(new TextDecoder().decode(new Uint8Array(r.body!))).op === 'sessions-of') ||
+            (r.path === '/api/workspaces' && r.method !== 'GET')),false);
+        }
+        assert.deepEqual(errors, []);
+        assertNoBypass(from);
+      } finally { await page.context().close(); }
+    });
+  }
+
   for (const layout of LAYOUTS) {
     test(`${layout.name}: pin declarations qualify new offers without discarding stored pins`, {timeout: 30_000}, async () => {
       const from = reached.length;

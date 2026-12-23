@@ -48,7 +48,9 @@ export function openSessionProjectAttachment(ports: {
   const bound = (reply: HostReply) => reply.status === 'ok' && reply.boot === boot && reply.machine_id === machine;
   const notify = (reply: HostReply, value: ProjectRequest) => {
     if (!bound(reply) || reply.project_id !== value.project_id || reply.request_id !== value.request_id || !reply.project_id || !reply.request_id || !reply.revision || !reply.machine_id) return;
-    ports.confirmed?.({project_id: reply.project_id, request_id: reply.request_id, revision: reply.revision, machine_id: reply.machine_id, boot: reply.boot});
+    const receipt = {project_id: reply.project_id, request_id: reply.request_id, revision: reply.revision, machine_id: reply.machine_id, boot: reply.boot};
+    ports.confirmed?.(receipt);
+    doc.defaultView?.dispatchEvent(new CustomEvent('mesh-project-membership-changed', {detail: receipt}));
   };
   const confirmed = async (reply: HostReply, value: ProjectRequest) => {
     status.textContent = t('artifacts.projectSaved');

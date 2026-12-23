@@ -115,4 +115,8 @@ let () =
              print_endline "switch: the lease was not ended when the replacement raised")));
   Printf.printf "g7b vectors: %d cases, %d differ; %d carry the holder across a stop; %d obsolete preparation cases retired\n"
     !total !failures !carried (List.length retired);
+  List.iter (fun label ->
+      incr failures;
+      Printf.printf "session creation receipt: %s failed\n" label)
+    (Session_vectors.check_created_receipts ());
   if !failures > 0 then exit 1

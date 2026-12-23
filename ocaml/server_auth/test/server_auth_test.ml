@@ -738,6 +738,8 @@ let native_only_routes =
     "POST /api/forge-watch/accounts/default";
     "POST /api/forge-watch/accounts/policy";
     "POST /api/forge-watch/projects/account";
+    "GET /api/workspaces";
+    "POST /api/workspaces";
   ]
 
 let test_native_only_exception () =

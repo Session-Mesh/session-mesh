@@ -88,6 +88,12 @@ let get_api_pins =
 let post_api_pins =
   make Http_method.Post ~head:false (Parts [ Literal "/api/pins" ]) Auth.Owner_browser
 
+let get_api_workspaces =
+  make Http_method.Get ~head:true (Parts [ Literal "/api/workspaces" ]) Auth.Owner_browser
+
+let post_api_workspaces =
+  make Http_method.Post ~head:false (Parts [ Literal "/api/workspaces" ]) Auth.Owner_browser
+
 let post_api_dirs_recent =
   make Http_method.Post ~head:false (Parts [ Literal "/api/dirs/recent" ])
     Auth.Owner_browser
@@ -704,6 +710,8 @@ let native_only =
     Route.Route post_api_forge_watch_accounts_default;
     Route.Route post_api_forge_watch_accounts_policy;
     Route.Route post_api_forge_watch_projects_account;
+    Route.Route get_api_workspaces;
+    Route.Route post_api_workspaces;
   ]
 
 let get_ws_name =

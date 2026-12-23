@@ -298,6 +298,7 @@ export type Runtime = {
   colours(): Colours;
   terminal(): TerminalTheme;
   use(id: ThemeId): boolean;
+  override(id: ThemeId | null): void;
   setPalette(palette: Colours): boolean;
   onChange(listener: Listener): void;
   reload(key?: string | null): void;
@@ -307,18 +308,27 @@ export function createRuntime(target: ApplyTarget, storage: StorageLike | null):
   const listeners: Listener[] = [];
   let id = readThemeId(storage);
   let palette = readPalette(storage);
+  let override: ThemeId | null = null;
+  const activeTheme = () => override ?? id;
+  const activePalette = () => override === null ? palette : {};
+  const colours = () => resolveColours(activeTheme(), activePalette());
   const apply = (): void => {
-    const colours = resolveColours(id, palette);
-    applyColours(target, id, colours, Object.keys(palette).length > 0);
-    for (const listener of listeners) listener(colours);
+    const resolved = colours();
+    applyColours(target, activeTheme(), resolved, Object.keys(activePalette()).length > 0);
+    for (const listener of listeners) listener(resolved);
   };
   apply();
   return Object.freeze({
     themes: THEMES,
-    current: () => id,
-    palette: () => palette,
-    colours: () => resolveColours(id, palette),
-    terminal: () => terminalTheme(resolveColours(id, palette)),
+    current: activeTheme,
+    palette: activePalette,
+    colours,
+    terminal: () => terminalTheme(colours()),
+    override(next: ThemeId | null): void {
+      if (next === override || (next !== null && !findTheme(next))) return;
+      override = next;
+      apply();
+    },
     use(next: ThemeId): boolean {
       if (!findTheme(next)) return false;
       id = next;

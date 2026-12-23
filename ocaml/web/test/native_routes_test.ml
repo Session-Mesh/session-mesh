@@ -160,6 +160,8 @@ let forwarded_g3_g5 =
     "GET /api/dirs";
     "GET /api/pins";
     "POST /api/pins";
+    "GET /api/workspaces";
+    "POST /api/workspaces";
     "POST /api/dirs/recent";
     "GET /api/config";
     "POST /api/config/elevate";

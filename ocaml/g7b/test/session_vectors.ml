@@ -207,3 +207,39 @@ let run c : json =
     | other -> `String ("unknown fn " ^ other)
   in
   result
+
+let check_created_receipts () =
+  let name = "receipt-session" in
+  let start = G7b_launch.start ~base:name ~cwd:"/w" in
+  let receipt acknowledged created =
+    [ ("ok", `Bool true); ("name", `String acknowledged); ("created", created) ]
+  in
+  let cases =
+    [
+      ("exact opt-in receipt", true, `Assoc (receipt name (`Float 42.25)), Some (`Float 42.25));
+      ("legacy opts out", false, `Assoc (receipt name (`Int 42)), None);
+      ("legacy non-object receipt", false, `List [], None);
+      ("opt-in old host", true, `Assoc [ ("ok", `Bool true); ("name", `String name) ], None);
+      ("opt-in non-object receipt", true, `Int 5, None);
+      ("wrong name", true, `Assoc (receipt "replacement" (`Int 42)), None);
+      ("duplicate timestamp", true, `Assoc (("created", `Int 43) :: receipt name (`Int 42)), None);
+      ("negative timestamp", true, `Assoc (receipt name (`Int (-1))), None);
+      ("imprecise timestamp", true, `Assoc (receipt name (`Float 9007199254740992.)), None);
+    ]
+  in
+  List.filter_map
+    (fun (label, include_created, reply, expected) ->
+      reset (`Assoc [
+        ("host", `List [ `Assoc [ ("reply", `List []) ]; `Assoc [ ("reply", reply) ] ]);
+      ]);
+      let actual = S.new_session_with_identity ~include_created start in
+      let flag =
+        List.find_map
+          (function
+            | `List [ `String "host"; request ] when field request "op" = `String "new" ->
+                Some (field request "include_created")
+            | _ -> None) !trace
+      in
+      let expected_flag = Some (if include_created then `Bool true else `Null) in
+      if actual = Ok (name, expected) && flag = expected_flag then None else Some label)
+    cases

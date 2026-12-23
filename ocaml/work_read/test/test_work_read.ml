@@ -178,6 +178,25 @@ let test_sessions_of () =
   in
   Alcotest.check slist "projects touched" [ "P-5e6f" ] (str_list (U.member "projects" old_one))
 
+let test_sessions_of_agent_identity () =
+  let repo = enriched () in
+  append_events repo
+    [
+      {|{"ts":"2026-11-09T10:05:00Z","task":"T-3c4d","type":"session_linked","agent":"claude","session":"shared-name"}|};
+      {|{"ts":"2026-11-09T10:06:00Z","task":"T-3c4d","type":"note","text":"Claude activity","agent":"claude","session":"shared-name"}|};
+      {|{"ts":"2026-11-09T10:07:00Z","task":"T-3c4d","type":"session_linked","agent":"codex","session":"shared-name"}|};
+      {|{"ts":"2026-11-09T10:08:00Z","task":"T-3c4d","type":"note","text":"Codex activity","agent":"codex","session":"shared-name"}|};
+    ];
+  let sessions = U.to_list (U.member "sessions" (ok repo [ "sessions-of"; "--task"; "T-3c4d" ])) in
+  let last agent =
+    sessions
+    |> List.find (fun s -> U.to_string (U.member "name" s) = "shared-name"
+                          && U.to_string (U.member "agent" s) = agent)
+    |> U.member "last_activity" |> U.to_string
+  in
+  Alcotest.(check string) "Claude last activity" "2026-11-09T10:06:00Z" (last "claude");
+  Alcotest.(check string) "Codex last activity" "2026-11-09T10:08:00Z" (last "codex")
+
 let bad_arguments =
   [
     [];
@@ -318,6 +337,7 @@ let () =
           Alcotest.test_case "task timeline" `Quick test_task_timeline;
           Alcotest.test_case "resume" `Quick test_resume;
           Alcotest.test_case "sessions-of" `Quick test_sessions_of;
+          Alcotest.test_case "sessions-of agent identity" `Quick test_sessions_of_agent_identity;
         ] );
       ( "safety",
         [

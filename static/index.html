@@ -24,10 +24,14 @@
 <div id="app">
   <aside id="side">
     <header class="side-head">
-      <div class="brand"><svg class="brand-logo" viewBox="0 0 240 130" fill="none" aria-hidden="true" focusable="false"><defs><mask id="smui-mask-left"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="100" y1="59" x2="145" y2="104" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask><mask id="smui-mask-right"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="95" y1="26" x2="140" y2="71" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask></defs><polygon points="24,42 40,26 95,26 134,65 95,104 40,104 24,88" stroke="#1CE838" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-left)"/><polygon points="145,26 200,26 216,42 216,88 200,104 145,104 106,65" stroke="currentColor" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-right)"/><polyline points="52,48 69,65 52,82" stroke="#1CE838" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><polyline points="169,48 186,65 169,82" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg> session mesh</div>
+      <button id="workspace-menu-button" type="button" class="brand" aria-haspopup="menu" aria-expanded="false" data-i18n-title="workspaces.switchMenu" title="Switch workspace" disabled><svg class="brand-logo" viewBox="0 0 240 130" fill="none" aria-hidden="true" focusable="false"><defs><mask id="smui-mask-left"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="100" y1="59" x2="145" y2="104" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask><mask id="smui-mask-right"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="95" y1="26" x2="140" y2="71" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask></defs><polygon points="24,42 40,26 95,26 134,65 95,104 40,104 24,88" stroke="#1CE838" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-left)"/><polygon points="145,26 200,26 216,42 216,88 200,104 145,104 106,65" stroke="currentColor" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-right)"/><polyline points="52,48 69,65 52,82" stroke="#1CE838" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><polyline points="169,48 186,65 169,82" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg> session mesh</button>
       <button id="btn-new" class="btn primary" title="New session (n)" data-i18n-title="side.newTitle" data-i18n="side.new">+ New</button>
       <div class="mobile-drawer-controls"><button id="btn-close-sessions" class="btn ghost" type="button" data-i18n="common.close" data-i18n-aria-label="mobile.closeSessions" aria-label="Close Sessions">Close</button></div>
     </header>
+    <button id="btn-pending-session-requests" class="btn ghost" type="button" aria-haspopup="dialog" aria-controls="dlg-pending-session-requests" hidden>
+      <span data-i18n="paneActions.sessionRequest.pending.title">Pending requests</span>
+      <span id="pending-session-requests-count" class="n" aria-hidden="true"></span>
+    </button>
     <nav class="main-modes" aria-label="Main workspace" data-i18n-aria-label="projectWorkspace.modes">
       <button id="btn-sessions" aria-label="Sessions mode" data-i18n-aria-label="projectWorkspace.sessionsMode" type="button" class="btn on" aria-pressed="true" data-i18n="bar.sessions">Sessions</button>
       <button id="btn-projects" aria-label="Projects mode" data-i18n-aria-label="projectWorkspace.projectsMode" type="button" class="btn" aria-pressed="false" title="Projects" data-i18n-title="projects.title"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
@@ -340,6 +344,14 @@
     <button type="button" class="btn ghost" data-switch-cancel data-i18n="common.cancel">Cancel</button>
     <button type="button" class="btn primary" data-switch-confirm data-i18n="accountSwitch.confirm">Change account</button>
   </div>
+</dialog>
+<dialog id="dlg-pending-session-requests" aria-labelledby="pending-session-requests-title">
+  <form method="dialog" class="mailbox-head">
+    <h2 id="pending-session-requests-title" data-i18n="paneActions.sessionRequest.pending.title">Pending requests</h2>
+    <button type="submit" class="btn ghost" value="close" data-i18n="common.close">Close</button>
+  </form>
+  <ul id="pending-session-requests-list"></ul>
+  <p id="pending-session-requests-status" role="status"></p>
 </dialog>
 <dialog id="dlg-session-request" aria-labelledby="session-request-title" aria-describedby="session-request-description">
   <form method="dialog">
