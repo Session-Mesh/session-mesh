@@ -15,6 +15,7 @@ let stamped =
     "pane-actions.js";
     "workspace-spec.js";
     "terminal-links.js";
+    "session-ui-links.js";
     "shortcuts.js";
     "app.js";
     "local-entry.js";

@@ -261,7 +261,11 @@ install.
   the login cookie, drive the terminals or call the mesh's API. Its script cannot use `fetch`, XHR,
   WebSocket or beacons, cannot submit forms, open windows or dialogs, and cannot load remote images,
   styles, fonts or scripts. This does not stop every way out: see
-  [Documents that send data out](#documents-that-send-data-out).
+  [Documents that send data out](#documents-that-send-data-out). The trusted rendered Markdown
+  viewer can offer session references to the parent. The parent matches the exact frame and load
+  token, answers with opaque references (no active inventory), and opens a session only on a user
+  gesture with the frame focused and the captured incarnation still valid. HTML and source viewers
+  do not receive this capability.
 - **Well-known credential files.** The document panel and the file tree never show, sign a link for
   or serve the mesh's own configuration directory (`~/.config/session-mesh`, or `MESH_CONF_DIR`),
   nor these files and directories, whether reached by their name, through a symbolic link or

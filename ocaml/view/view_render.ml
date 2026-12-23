@@ -211,6 +211,6 @@ let viewlib_vendored =
     "hljs-github.min.css" ]
 
 let viewlib name =
-  if name = "diff-view.js" then Some (Own name)
+  if List.mem name [ "diff-view.js"; "session-ui-links.js" ] then Some (Own name)
   else if List.mem name viewlib_vendored then Some (Vendored name)
   else None

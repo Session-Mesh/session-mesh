@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import { pageOriginRefused } from './page-persistence.ts';
+import { inertMarkdownSessionAnchor, MARKDOWN_URI } from './session-ui-links.ts';
 
 // Reuse the same local Markdown parser and sanitizer as the document viewer.
 // README input is an observed repository blob, never trusted application HTML.
@@ -50,12 +51,14 @@ export async function renderProjectMarkdown(node: HTMLElement, text: string, opt
     node.innerHTML = win.DOMPurify!.sanitize(win.marked!.parse(source, { gfm: true, async: false }), {
       USE_PROFILES: { html: true },
       ALLOW_DATA_ATTR: false,
+      ALLOWED_URI_REGEXP: MARKDOWN_URI,
       // An inline README has less authority than the sandboxed document viewer:
       // no resource requests, controls, style overrides or application IDs.
       FORBID_TAGS: ['style', 'form', 'iframe', 'frame', 'object', 'embed', 'meta', 'link', 'base', 'img', 'picture', 'source', 'video', 'audio', 'input', 'button', 'textarea', 'select'],
       FORBID_ATTR: ['style', 'id', 'name', 'class', 'src', 'srcset', 'background', 'ping', 'autofocus', 'contenteditable'],
     });
     for (const anchor of node.querySelectorAll('a')) {
+      if (inertMarkdownSessionAnchor(anchor)) continue;
       const href = anchor.getAttribute('href');
       // Relative repository paths must not become requests against the Mesh UI.
       // Explicit external links remain useful without creating implicit reads.

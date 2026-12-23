@@ -516,4 +516,22 @@ describe('the pane mailbox', {skip}, () => {
     assert.ok((await lab.inbox(beta)).includes(messageId), 'the late refusal dropped nothing');
     assert.deepEqual(errors, []);
   });
+  test('a message can open an exact active Mesh session without interpreting its markup', async () => {
+    const {page, errors} = await signedIn('en-US');
+    const text = 'See gamma or mesh://gamma. Unknown qa-mail-missing. <b>literal</b>';
+    const id = await lab.send(lab.agents.gamma!, beta, text);
+    const request = (await lab.consent()).requests.find(item => item.message_id === id);
+    if (request) assert.equal((await lab.decide(request.id,'yes')).status,200);
+    await page.evaluate(() => refresh());
+    await envelope(page).click();
+    const message = dialog(page).locator('.mailbox-text',{hasText:text});
+    await message.waitFor();
+    assert.deepEqual(await message.locator('.mesh-session-link').allTextContents(),['gamma','mesh://gamma']);
+    assert.equal(await message.locator('b').count(),0);
+    await message.getByRole('button',{name:'mesh://gamma',exact:true}).click();
+    await page.waitForFunction(() => active?.id === 'gamma');
+    assert.equal(await dialog(page).isVisible(),false);
+    assert.deepEqual(errors,[]);
+  });
+
 });

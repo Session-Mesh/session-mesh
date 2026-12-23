@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import { isTrackerReference, referenceMatches } from "./terminal-references.ts";
+import { referenceMatches } from "./terminal-references.ts";
+import { sessionReferences, resolveSessionReference } from "./session-reference.ts";
 
 // Public xterm buffer shape used by this matcher; no private renderer/parser APIs.
 type CellPosition = [row: number, col: number];
@@ -332,24 +333,11 @@ export function sessionLinksOnRow(
   // Match a whole token (including a URI's scheme), with the same surrounding
   // punctuation as tracker references. The session name grammar is the one
   // used by the session API: 1 to 48 ASCII letters, digits, underscores or dashes.
-  for (const word of logical.matchAll(/\S+/g)) {
-    const value = word[0];
-    if ((clippedBefore && word.index === 0) || (clippedAfter && word.index + value.length === logical.length)) continue;
-    const lead = value.match(/^[([{<"'`*]+/)?.[0].length ?? 0;
-    const tail = value.match(/[)\]}>"'`*.,;:!?]+$/)?.[0].length ?? 0;
-    const text = value.slice(lead, value.length - tail);
-    const explicit = text.startsWith("mesh://");
-    const name = explicit ? text.slice("mesh://".length) : text;
-    if (!/^[A-Za-z0-9_-]{1,48}$/.test(name)) continue;
-    // Reserve bare tracker IDs even before the tracker cache has loaded. An
-    // explicit URI can still name a session which uses this identifier.
-    if (!explicit && isTrackerReference(name)) continue;
-    const matches = activeSessions.filter((session) => session.name === name);
-    const match = matches.length === 1 ? matches[0] : undefined;
-    const session = match && typeof match.created === "number" && Number.isFinite(match.created) && match.created > 0
-      ? { name: match.name, created: match.created } : undefined;
-    if (!explicit && !session) continue;
-    const index = word.index + lead;
+  for (const ref of sessionReferences(logical)) {
+    if ((clippedBefore && ref.wordIndex === 0) || (clippedAfter && ref.wordIndex + ref.wordLength === logical.length)) continue;
+    const { text, index } = ref;
+    const session = resolveSessionReference(ref.name, activeSessions);
+    if (!ref.explicit && !session) continue;
     const start = cells[index], end = cells[index + text.length - 1];
     if (!start || !end || y < start[0] || y > end[0] || end[0] - start[0] >= MAX_ROWS) continue;
     found.push({ text, start, end, kind: "session", ...(session ? { session } : {}) });
