@@ -18,7 +18,7 @@ const EXCLUDED = [
   '.project-artifact-source,.project-artifact-pages,.contextual-diff,[data-markdown-state="loading"],[data-markdown-state="source"]',
   // Recorded identities, provenance and approval controls carry their own
   // semantics; interpreting their names as bare live references loses them.
-  '.projects-participations,.projects-channels,.project-membership,.projects-recorded-sessions,#flow',
+  '.projects-participations,.projects-channels,.project-membership,.cockpit-session-summary,.projects-recorded-sessions,#flow',
   '.work-project-sessions,.work-task-session,.work-event-who,.work-answer-meta,.work-qcard-meta,.work-qproduct-title,.work-qrow-context,.work-event-identity,.work-event-type,.work-event-when,.work-prov,.work-card-meta,.work-status,.work-prio,.work-session-tools,.project-session-tools',
   '.mailbox-request,.mailbox-policy,.mailbox-meta,.mesh-session-link-error,.hist h2,.hist .sub,.hist dl',
 ].join(',');

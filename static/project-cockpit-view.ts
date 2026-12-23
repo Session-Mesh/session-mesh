@@ -148,6 +148,7 @@ export class ProjectCockpitView {
   }
   private sessionsCard() {
     const card = this.card('sessions', 'sessions');
+    card.classList.add('cockpit-session-summary');
     if(this.membership!==undefined){card.append(this.el('p',this.t('projectMembership.available')));return card;}
     const participants = this.project?.participations ?? [];
     if (!participants.length) this.empty(card, 'noSessions');
