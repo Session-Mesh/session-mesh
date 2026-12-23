@@ -1302,3 +1302,7 @@ fractional scrolling, scrollbar, alternate screen, resize and disposal. Before u
 pin, run the browser suite in a disposable checkout with all three files in `static/vendor/`.
 Only the probe reads the candidate variable. Include the phone gestures, return-to-bottom,
 replay and focus scenarios. Verify the vendor hashes and license files on every update.
+
+## Opt-in native request profiling
+
+For instrumented builds and on-demand web request spans, see the [OCaml profiling guide](../ocaml/profile/README.md). Ordinary builds leave those annotations inactive.

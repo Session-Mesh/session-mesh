@@ -1,0 +1,4 @@
+(test
+ (name test_profile)
+ (libraries mesh_profile alcotest threads unix)
+ (instrumentation (backend mesh_profile)))

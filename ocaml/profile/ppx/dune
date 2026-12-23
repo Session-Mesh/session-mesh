@@ -1,0 +1,6 @@
+(library
+ (name mesh_profile_ppx)
+ (kind ppx_rewriter)
+ (libraries ppxlib)
+ (preprocess (pps ppxlib.metaquot))
+ (ppx_runtime_libraries mesh_profile))

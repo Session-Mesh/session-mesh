@@ -1,0 +1,5 @@
+(library
+ (name mesh_profile)
+ (libraries mtime mtime.clock.os)
+ (foreign_stubs (language c) (names mesh_profile_clock))
+ (instrumentation.backend (ppx mesh_profile_ppx)))
