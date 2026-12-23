@@ -17,6 +17,8 @@ declare function refresh(): Promise<void>;
 declare const phoneDrafts: Map<string, {text: string; start: number; end: number}>;
 declare const lastListing: {transport_session_listing?: unknown};
 declare function restorePhoneLine(): void;
+declare function addPane(id: null): void;
+declare function closePane(pane: unknown): void;
 
 test('a scoped omission keeps a phone draft editable until exact revocation', {skip}, async () => {
   const mesh = new TerminalMesh();
@@ -126,10 +128,22 @@ test('phone navigation preserves IME, independent drafts and scroll, and fits th
       window.scrollTo(0, 400);
       requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)));
     })), 400);
+    const frame = await doc.owner().elementHandle();
+    assert.ok(frame);
     await page.locator('#btn-mobile-panels').click();
     await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-a'}).click();
     assert.equal(await field(page).inputValue(), 'draft 漢');
     assert.equal(await page.evaluate(() => active.term.buffer.active.viewportY), oldScroll);
+    // Chromium can discard the scroll offset when a hidden frame loses its layout box.
+    const checkBackground = async () => assert.deepEqual(await frame.evaluate(el => {
+      const current = document.activeElement;
+      el.focus({preventScroll: true});
+      const box = el.getBoundingClientRect();
+      return [box.height > 0 && box.width > 0, getComputedStyle(el).visibility,
+        document.activeElement === current,
+        document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) !== el];
+    }), [true, 'hidden', true, true]);
+    await checkBackground();
     await page.locator('#btn-mobile-panels').click();
     await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-document.html'}).click();
     assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
@@ -144,6 +158,13 @@ test('phone navigation preserves IME, independent drafts and scroll, and fits th
     await page.locator('#btn-mobile-panels').click();
     await page.locator('#mobile-panels-list .mobile-panel-row > button:last-child').last().click();
     await page.keyboard.press('Escape');
+    assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
+    assert.equal(await doc.locator('#doc-input').inputValue(), 'document draft');
+    // A separate workspace group hides the frame's ancestors as well as the pane.
+    await page.evaluate(() => { addPane(null); });
+    assert.equal(await page.locator('.workspace-group').count(), 2);
+    await checkBackground();
+    await page.evaluate(() => closePane(active));
     assert.equal(await doc.locator('body').evaluate(() => window.scrollY), 400);
     assert.equal(await doc.locator('#doc-input').inputValue(), 'document draft');
     // The short landscape drawer retains secondary account/device controls.
