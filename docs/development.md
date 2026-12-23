@@ -1274,3 +1274,7 @@ rate-limited without touching anything else.
 The server side is OCaml: the web server `mesh-web`, the native PTY host, the command-line programs
 and the MCP servers. The browser code, the dictation worker and the tests are TypeScript. The project
 has no Python ([CONTRIBUTING.md](../CONTRIBUTING.md#no-python)).
+
+## Opt-in native request profiling
+
+For instrumented builds and on-demand web request spans, see the [OCaml profiling guide](../ocaml/profile/README.md). Ordinary builds leave those annotations inactive.

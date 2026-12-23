@@ -621,14 +621,15 @@ let entry_identities t deny found =
   remember deny
 
 let deny_identities t =
-  let found = ref Identities.empty in
+  let _trace = (None [@mesh.profile.trace]) in
+  (let found = ref Identities.empty in
   let rec each = function
     | [] -> Ok !found
     | deny :: rest ->
         let* () = entry_identities t deny found in
         each rest
   in
-  each t.deny
+  each t.deny) [@mesh.profile (_trace, "view.deny_identities")]
 
 let denied t ?identities path =
   let text = P.to_string path in
