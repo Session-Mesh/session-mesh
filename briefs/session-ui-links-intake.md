@@ -8,6 +8,8 @@
 
 Extend the terminal session links introduced for #591 to the rest of the Mesh interface, especially Projects. The reader can activate a `mesh://<session-id>` reference wherever Mesh presents ordinary readable content and navigate to the corresponding live session. Apply the same exact, case-sensitive bare-name recognition and name-plus-creation-time binding as the terminal. An unresolvable explicit URI displays the existing unavailable feedback when activated, and inactive, unknown or ambiguous bare names stay plain text.
 
+Reserve bare tracker-shaped identifiers for tracker references throughout the interface. An explicit `mesh://` URI can refer to an active session whose name happens to match a tracker identifier.
+
 Make the behavior available in both Projects presentations, including task and question text, notes, answers, logs, blockers, links, README and issue/artifact Markdown, and in the Sessions/History interface, including past-conversation recaps, last exchanges, summaries and other app-rendered free text such as agent mail. Structurally recorded session identities (including Flow and saved participation records) and approval controls remain governed by their own exact identity and approval semantics. Cover rendered Markdown in document panes, including the Projects document panel. Each activation must validate the exact observed incarnation against a fresh listing and use the guarded session opening behavior from #591. Existing web/document links, card actions, keyboard access, mobile navigation, focus and Projects return state remain usable.
 
 ## Scope Boundary

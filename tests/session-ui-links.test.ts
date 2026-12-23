@@ -27,3 +27,16 @@ test('a session reference requires a unique name and a valid creation timestamp'
   assert.equal(resolveSessionReference('qa-test', [first, { name: 'qa-test', created: null }]), null);
   for (const created of [0, -1, NaN, Infinity, null]) assert.equal(resolveSessionReference('qa-test', [{name:'qa-test', created}]), null);
 });
+
+test('tracker-shaped bare identifiers are reserved, including when a session has that name', () => {
+  for (const name of ['T-8e8e', 'P-7A7A', 'N-0000d001', 'T-ab']) {
+    const target = { name, created: 123 };
+    assert.equal(sessionName(name), null);
+    assert.deepEqual(sessionName(`mesh://${name}`), { name, explicit: true });
+    assert.deepEqual([...sessionReferences(`(${name}), mesh://${name}.`)].map(ref => ref.text), [`mesh://${name}`]);
+    assert.deepEqual(resolveSessionReference(name, [target]), target);
+  }
+  for (const name of ['t-8e8e', 'T-a', 'T-xyz', 'other']) {
+    assert.deepEqual(sessionName(name), { name, explicit: false });
+  }
+});
