@@ -97,6 +97,7 @@ export function createSessionArtifactsPanel(ports: {
       if (!validate()) event.preventDefault();
     });
     parent.append(" ", link);
+    return link;
   };
 
   const reload = async () => {
@@ -128,10 +129,19 @@ export function createSessionArtifactsPanel(ports: {
         if (reference.url) {
           appendLink(row, reference.url, note ? "artifacts.openNote" : "artifacts.open");
         }
-        for (const share of reference.shares ?? []) {
+        const shares = reference.shares ?? [];
+        const multipleLinks = shares.filter(share => share.url).length > 1;
+        let position = 0;
+        for (const share of shares) {
           const item = doc.createElement("div");
           item.textContent = `${share.title} — ${t(`artifacts.state.${share.availability}`)}`;
-          if (share.url) appendLink(item, share.url, "artifacts.openShare");
+          if (share.url) {
+            const link = appendLink(item, share.url, "artifacts.openShare");
+            if (multipleLinks) {
+              const title = share.title.includes("//") ? "" : share.title.trim();
+              link.setAttribute("aria-label", `${link.textContent} ${++position}${title ? " — " + title : ""}`);
+            }
+          }
           row.append(item);
         }
         list.append(row);
