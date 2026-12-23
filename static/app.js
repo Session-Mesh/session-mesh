@@ -2611,8 +2611,8 @@ class Pane {
     // Newer xterm builds also recognize gestures at document level. Mesh owns
     // screen taps and swipes so a second recognizer must not cancel the click.
     if (term._core?._viewport?.handleTouchScroll) {
-      this.termEl.addEventListener("touchstart", e => {
-        if (e.target.closest?.(".xterm-screen")) e.stopPropagation();
+      this.termEl.addEventListener("touchstart", /** @param {TouchEvent} e */ e => {
+        if (e.target instanceof Element && e.target.closest(".xterm-screen")) e.stopPropagation();
       }, { passive: true });
     }
     this.termEl.addEventListener("touchstart", (e) => {

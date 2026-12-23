@@ -65,7 +65,7 @@ declare var Terminal: new (options: Record<string, unknown>) => {
     coreService?: unknown;
     _inputHandler?: unknown;
     viewport?: { syncScrollArea(): void };
-    _viewport?: { scrollLines?(lines: number): void };
+    _viewport?: { handleTouchScroll?: unknown; scrollLines?(lines: number): void };
   };
   registerMarker(offset?: number): (TerminalSubscription & { line: number; isDisposed: boolean }) | undefined;
   registerLinkProvider(provider: {
