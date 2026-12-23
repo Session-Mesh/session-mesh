@@ -16,8 +16,8 @@ const skip = noBrowser || (!process.env.MESH_PTYHOST_CMD && !process.env.MESH_RE
   || (!fs.existsSync(reader) && !process.env.MESH_REQUIRE_WORK_READ ? 'built work-read required' : false);
 const NAME = 'qa-prose-link', SOURCE = 'qa-prose-source', MISSING = 'qa-prose-missing';
 const TASK = 'T-8e8e', QUESTION = 'N-0000d0c1';
-const prose = `Read ${NAME}, mesh://${NAME}, ${MISSING}, mesh://${MISSING}, ${NAME.toUpperCase()}, https://example.test/${NAME} and ~/session-notes.md.`;
-const markdown = `# A reference\n\nOpen ${NAME} or [the session](mesh://${NAME}).\n\n${MISSING} mesh://${MISSING}\n\n\x60\x60\x60\nmesh://${NAME}\n\x60\x60\x60\n\n<span data-mesh-session-reference="mesh://${NAME}">untrusted markup</span>\n\n` +
+const prose = `Read ${NAME}, mesh://${NAME}, ${MISSING}, mesh://${MISSING}, ${NAME.toUpperCase()}, https://example.test/${NAME} and ~/session-notes.md. The task ${TASK} and session mesh://${TASK}.`;
+const markdown = `# A reference\n\nOpen ${NAME} or [the session](mesh://${NAME}).\n\n${MISSING} mesh://${MISSING}\n\nTask ${TASK}; [tracker-named session](mesh://${TASK}).\n\n\x60\x60\x60\nmesh://${NAME}\n\x60\x60\x60\n\n<span data-mesh-session-reference="mesh://${NAME}">untrusted markup</span>\n\n` +
   Array.from({length:4200},(_,i)=>`word${i}`).join(" ") + `\n\n[late reference](mesh://${NAME})\n`;
 const projectsEvents = [
   {ts:'2026-11-07T09:00:00Z', task:TASK, type:'created', title:`Layout task ${NAME}`,project:'gateway',category:'platform',priority:'P1',status:'todo'},
@@ -52,6 +52,7 @@ before(async () => {
   await mesh.start();
   await mesh.newShell(SOURCE);
   await mesh.newShell(NAME);
+  await mesh.newShell(TASK);
   await mesh.newShell('relay');
   await mesh.newShell('codex');
   await mesh.newShell('You');
@@ -86,7 +87,7 @@ describe('session references in the Mesh interface',{skip},()=>{
   for(const width of [1440,390]) test(`Projects resolves exact live names and explicit URIs at ${width}px`,{timeout:120_000},async()=>{
     const page=await open(width);
     const text=await projects(page,width);
-    assert.deepEqual(await text.locator('.mesh-session-link').allTextContents(),[NAME,`mesh://${NAME}`,`mesh://${MISSING}`]);
+    assert.deepEqual(await text.locator('.mesh-session-link').allTextContents(),[NAME,`mesh://${NAME}`,`mesh://${MISSING}`,`mesh://${TASK}`]);
     const asking=text.locator('xpath=..').locator('.work-qcard-meta');
     assert.match(await asking.innerText(),new RegExp(NAME));
     assert.equal(await asking.locator('.mesh-session-link').count(),0,'the historical asking-agent identity stays plain');
@@ -100,6 +101,16 @@ describe('session references in the Mesh interface',{skip},()=>{
     await target.press('Enter');
     await page.waitForFunction(name=>active?.id===name,NAME);
     assert.equal(await page.locator('#projects').isVisible(),false);
+  });
+
+  test('Projects prose reserves bare tracker identifiers and accepts an explicit URI for the same session',{timeout:120_000},async()=>{
+    const page=await open();
+    const text=await projects(page);
+    assert.ok(await page.evaluate(name=>find(name)?.kind==='mesh',TASK));
+    assert.match(await text.innerText(),new RegExp(`task ${TASK} and session`));
+    assert.equal(await text.getByRole('button',{name:TASK,exact:true}).count(),0);
+    await text.getByRole('button',{name:`mesh://${TASK}`,exact:true}).click();
+    await page.waitForFunction(name=>active?.id===name,TASK);
   });
 
   test('a task card keeps its normal action and exposes a separate session link',{timeout:120_000},async()=>{
@@ -150,12 +161,12 @@ describe('session references in the Mesh interface',{skip},()=>{
     const text=await projects(page);
     await text.locator('button.work-doc-link').click();
     const frame=page.frameLocator('.work-doc-panel iframe');
-    const target=frame.getByRole('button',{name:'the session',exact:true});
+    const target=frame.getByRole('button',{name:'tracker-named session',exact:true});
     await target.waitFor();
-    assert.deepEqual(await frame.locator('.mesh-session-link').allTextContents(),[NAME,'the session',`mesh://${MISSING}`,'late reference']);
+    assert.deepEqual(await frame.locator('.mesh-session-link').allTextContents(),[NAME,'the session',`mesh://${MISSING}`,'tracker-named session','late reference']);
     assert.equal(await frame.locator('pre .mesh-session-link').count(),0);
     await target.click();
-    await page.waitForFunction(name=>active?.id===name,NAME);
+    await page.waitForFunction(name=>active?.id===name,TASK);
   });
 
   test('past-conversation recap, exchanges and summary offer session references',{timeout:120_000},async()=>{
