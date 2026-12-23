@@ -516,17 +516,21 @@ describe('the restored session keeps its forge watches', () => {
   }
 
   test('page restoration reports pending mail when the second target lookup fails', TIMEOUT, async () => {
-    let launched = false;
-    let lists = 0;
+    let restoring: Lab | undefined;
+    let failedCreated: number | undefined;
     await withMailLab(async lab => {
+      restoring = lab;
       const first = await lab.post({names: ['alpha']});
+      restoring = undefined;
       const result = first.json.results.alpha;
       assert.equal(result.ok, true, first.text);
-      assert.ok(lists >= 2);
       assert.deepEqual(targetOf(lab, 1), OLD);
-      assert.ok(result.warnings.some((warning: string) => warning.includes('agent mail not transferred')), first.text);
-      assert.equal(lab.snapshotLost().find(e => e.name === 'alpha')?.restoring?.ordinary_resumed, true);
+      assert.deepEqual(result.warnings, ['forge watches and agent mail not transferred (kept for the old identity)'], first.text);
+      const marker = lab.snapshotLost().find(e => e.name === 'alpha')?.restoring;
+      assert.equal(marker?.ordinary_resumed, true);
+      assert.equal(marker?.ordinary_org_state, 'done');
       const fresh = await liveIdentity(lab, result.id);
+      assert.equal(failedCreated, fresh.created, 'the first lookup bound the exact restored incarnation');
       const retry = await lab.post({names: ['alpha']});
       assert.equal(retry.json.results.alpha.ok, true, retry.text);
       assert.deepEqual(await liveIdentity(lab, result.id), fresh);
@@ -534,8 +538,20 @@ describe('the restored session keeps its forge watches', () => {
       await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
       assert.equal(lab.starts(), 1);
     }, {intercept: request => {
-      if (request.op === 'new' && request.name === 'alpha') launched = true;
-      if (launched && request.op === 'list' && ++lists === 2) return {reply: {error: 'temporary listing failure'}};
+      // Background lists share this socket. Wait until the first target lookup
+      // has bound the restored incarnation before failing its verification.
+      if (request.op !== 'list' || !restoring) return;
+      const marker = restoring.snapshotLost().find(row => row.name === 'alpha')?.restoring;
+      if (marker?.target_name !== 'alpha' || typeof marker.created !== 'number') return;
+      if (failedCreated === undefined) {
+        failedCreated = marker.created;
+        return {reply: {error: 'temporary listing failure'}};
+      }
+      // A background list may have taken that failure. Keep the nonce unavailable
+      // for this attempt, but preserve the exact live identities for organisation.
+      return {replyAfter: restoring.listed().then(rows => rows.map(row =>
+        row.name === marker.target_name && row.created === marker.created
+          ? {...row, meta: {...(row as any).meta, nonce: null}} : row))};
     }});
   });
 

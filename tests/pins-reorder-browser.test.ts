@@ -559,19 +559,34 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await noOrderWrites(page);
       await unchangedContext(f);
       // Ordinary drawer dismissal/opening remains usable after drag cancellation.
-      // Controls are excluded from drawer gestures. The top right now holds Close.
+      // Both Close and the workspace selector are controls. The space between
+      // the header buttons remains an ordinary drawer gesture surface.
       const swipeLeft = async (target: Locator) => {
         const swipe = await position(target);
         assert.ok(swipe.x > 65, 'the entire swipe stays inside the viewport');
-        assert.equal(await target.evaluate((el, {x, y}) => el.contains(document.elementFromPoint(x, y)), swipe),
-          true, 'the swipe starts on the intended drawer element');
+        assert.equal(await target.evaluate((el, {x, y}) => {
+          const hit = document.elementFromPoint(x, y);
+          return el.matches('button') ? hit?.closest('button') === el : hit === el;
+        }, swipe), true, 'the swipe starts on the intended drawer element');
+        await target.evaluate(el => {
+          const state = window as unknown as {drawerSwipeHit: boolean};
+          state.drawerSwipeHit = false;
+          document.addEventListener('pointerdown', event => {
+            const hit = event.target as Element;
+            state.drawerSwipeHit = el.matches('button') ? hit.closest('button') === el : hit === el;
+          }, {capture: true, once: true});
+        });
         await send('touchStart', [swipe]);
+        assert.equal(await page.evaluate(() => (window as unknown as {drawerSwipeHit: boolean}).drawerSwipeHit),
+          true, 'the touch pointerdown reaches the intended drawer element');
         await send('touchMove', [{x: swipe.x - 65, y: swipe.y}]);
         await send('touchEnd', []);
       };
       await swipeLeft(page.locator('#btn-close-sessions'));
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true, 'swiping a button leaves Sessions open');
-      await swipeLeft(page.locator('#side .side-head .brand'));
+      await swipeLeft(page.locator('#workspace-menu-button'));
+      assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true, 'swiping the workspace selector leaves Sessions open');
+      await swipeLeft(page.locator('#side .side-head'));
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), false, 'ordinary drawer swipe closes Sessions');
       await page.locator('#btn-menu').click();
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
