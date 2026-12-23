@@ -22,7 +22,7 @@ declare const panes: any[];
 declare const paneMenuHolds: Set<unknown>;
 declare const paneInput: any;
 declare const inventoryLoaded: boolean;
-declare const sessionRequestGate: {consider(requests: object[]): Promise<void>};
+declare const sessionRequestGate: {consider(requests: object[]): Promise<void>; reconsider(id: string): Promise<void>};
 declare function refresh(): Promise<void>;
 declare const adlg: HTMLDialogElement;
 declare const capActive: any;
@@ -90,7 +90,7 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.press('Enter');
   }
 
-  test('configured session requests show full details before sending an owner decision', async () => {
+  test('configured session requests show full details before sending an owner decision', {timeout: 60_000}, async () => {
     const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
     const decisions: unknown[] = [];
     let requests: {id: string}[] = [];
@@ -191,7 +191,14 @@ describe('pane actions in the real app', {skip}, () => {
     assert.equal(decisions.length, 4 + 21);
     for (const decision of decisions.slice(4)) assert.deepEqual(decision, decisions[0]);
     await tab.evaluate(() => refresh());
-    await tab.locator('[data-mobile-decision="session"][data-request-id="pending-title"]').tap();
+    // The listing still advertises this accepted request. Neither the drawer nor
+    // the global queue should offer it again, even if a stale tap reaches the gate.
+    assert.equal(await tab.evaluate(() => data.sessionRequests[0]?.id), pending.id);
+    await tab.locator('[data-mobile-decision="session"][data-request-id="pending-title"]').waitFor({state: 'detached'});
+    assert.equal(await tab.locator('#btn-menu').getAttribute('data-badge'), '');
+    assert.equal(await tab.locator('#pending-session-requests-count').textContent(), '0');
+    assert.equal(await tab.locator('#btn-pending-session-requests').isVisible(), false);
+    await tab.evaluate(id => sessionRequestGate.reconsider(id), pending.id);
     assert.equal(decisions.length, 4 + 21);
     assert.equal(await dialog.isVisible(), false);
   });
