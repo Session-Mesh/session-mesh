@@ -92,6 +92,21 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm .scrollbar.vertical'));
       await page.mouse.click(388, 240);
       await page.waitForFunction('active.term.buffer.active.viewportY < window.sessionViewport');
+      // A height-only refit must keep the clicked line, even with a prior reader anchor.
+      await fixture.waitForTermFit(page);
+      const reader = () => page.evaluate(`({ y: active.term.buffer.active.viewportY, rows: active.term.rows,
+        anchor: active.conn.preserveViewport?.row, follow: active.conn.followOutput, previous: window.sessionViewport })`);
+      const clicked = await reader();
+      assert.ok(clicked.y < clicked.previous);
+      assert.equal(clicked.follow, false);
+      assert.equal(clicked.anchor, clicked.y, 'the track press anchors the clicked row before refitting');
+      await page.setViewportSize({ width: 390, height: 700 });
+      await fixture.waitForTermFit(page);
+      const resized = await reader();
+      assert.ok(resized.rows < clicked.rows, 'the terminal actually refitted');
+      assert.equal(resized.follow, false);
+      assert.equal(resized.y, clicked.y, 'the track click supersedes the old history position');
+      await fixture.continuity(page, sockets, input, false);
     } finally { await page.close(); }
   });
 });
