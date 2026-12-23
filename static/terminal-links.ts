@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import { referenceMatches } from "./terminal-references.ts";
+import { isTrackerReference, referenceMatches } from "./terminal-references.ts";
 
 // Public xterm buffer shape used by this matcher; no private renderer/parser APIs.
 type CellPosition = [row: number, col: number];
@@ -341,6 +341,9 @@ export function sessionLinksOnRow(
     const explicit = text.startsWith("mesh://");
     const name = explicit ? text.slice("mesh://".length) : text;
     if (!/^[A-Za-z0-9_-]{1,48}$/.test(name)) continue;
+    // Reserve bare tracker IDs even before the tracker cache has loaded. An
+    // explicit URI can still name a session which uses this identifier.
+    if (!explicit && isTrackerReference(name)) continue;
     const matches = activeSessions.filter((session) => session.name === name);
     const match = matches.length === 1 ? matches[0] : undefined;
     const session = match && typeof match.created === "number" && Number.isFinite(match.created) && match.created > 0

@@ -130,6 +130,18 @@ describe('sessionLinksOnRow', () => {
     ]);
   });
 
+  test('bare tracker IDs are reserved independently of known tracker IDs', () => {
+    const names = ['T-7b7b', 'P-AB', 'N-0000d001', 't-7b7b', 'T-1'];
+    const sessions = names.map((name, created) => ({ name, created: created + 1 }));
+    const output = `(T-7b7b), P-AB N-0000d001 t-7b7b T-1 mesh://T-7b7b mesh://P-AB mesh://N-0000d001`;
+    assert.deepEqual(sessionLinksOnRow(buffer([output], 100), 0, sessions).map(link => link.text), [
+      't-7b7b', 'T-1', 'mesh://T-7b7b', 'mesh://P-AB', 'mesh://N-0000d001',
+    ]);
+    const wrapped = buffer(['T-7b', '7b'], 4, [1]);
+    assert.deepEqual(sessionLinksOnRow(wrapped, 0, sessions), []);
+    assert.deepEqual(sessionLinksOnRow(wrapped, 1, sessions), []);
+  });
+
   test('unknown explicit URI stays actionable while inactive, unknown and ambiguous bare names stay plain', () => {
     const links = sessionLinksOnRow(buffer(['mesh://gone unknown gone duplicate'], 60), 0,
       [...active, { name: 'duplicate', created: 1 }, { name: 'duplicate', created: 2 }]);
