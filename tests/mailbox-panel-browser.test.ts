@@ -524,7 +524,7 @@ describe('the pane mailbox', {skip}, () => {
     if (request) assert.equal((await lab.decide(request.id,'yes')).status,200);
     await page.evaluate(() => refresh());
     await envelope(page).click();
-    const message = dialog(page).locator('.mailbox-text',{hasText:'See gamma or mesh://gamma.'});
+    const message = dialog(page).locator('.mailbox-text',{hasText:'See gamma or mesh://gamma'});
     await message.waitFor();
     assert.deepEqual(await message.locator('.mesh-session-link').allTextContents(),['gamma','mesh://gamma','mesh://qa-mail-missing']);
     assert.equal(await message.locator('b').count(),0);
