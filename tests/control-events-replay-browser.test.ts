@@ -12,6 +12,7 @@ declare const restoringWorkspace: boolean;
 declare const paneTargets: {identity(id: string): {created: number}|null};
 declare const controlInstance: string|null;
 declare const controlProjection: Record<string, unknown[]>;
+declare const controlOpenFresh: boolean;
 declare const data: {sessionRequests?: {id: string}[]};
 declare const lastOpen: number|null;
 
@@ -73,8 +74,9 @@ test('control snapshots deduplicate opens, preserve incarnation and supersede st
       const reconnect = nextSocket;
       socket.close({code: 1012, reason: 'restart'});
       const resumed = await reconnect;
+      assert.equal(await page.evaluate(() => controlOpenFresh), false, 'no fresh open projection before reconnect receipt');
       send(resumed, 'fixture-one', {opens: entries});
-      await page.waitForFunction(() => controlProjection.opens?.length === 2);
+      await page.waitForFunction(() => controlOpenFresh && controlProjection.opens?.length === 2);
       await refreshPage(page);
       assert.equal(await page.evaluate(() => data.sessionRequests?.[0]?.id), 'current');
       assert.equal(views.length, 1);
