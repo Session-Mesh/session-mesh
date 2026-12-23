@@ -122,6 +122,15 @@ test('paired terminal sign-in renews only the same account and keeps a mobile dr
       const popup = await openSignIn();
       const state = new URL(popup.url()).searchParams.get('state');
       assert.ok(state);
+      if (code === 'same-account') {
+        const unexpected = {type:'mesh-public-account-reauth-callback',
+          href:`${callbackUri}#code=unexpected&state=${state}&iss=${encodeURIComponent(issuer)}`};
+        await page.evaluate(data => window.dispatchEvent(new MessageEvent('message', {
+          origin: window.location.origin, source: window, data,
+        })), unexpected);
+        await popup.evaluate(({data, origin}) => window.opener.postMessage(data, origin), {data:unexpected, origin:app});
+        assert.equal(tokenExchanges, 1);
+      }
       await popup.goto(`${callbackUri}#code=${code}&state=${state}&iss=${encodeURIComponent(issuer)}`, {waitUntil:'commit'});
     }
     await callback('other-account');
@@ -136,6 +145,7 @@ test('paired terminal sign-in renews only the same account and keeps a mobile dr
     assert.deepEqual(await page.evaluate(() => [(window as any).disposed ?? false, (window as any).sent]), [false,[]]);
     await draft.press('Enter');
     assert.deepEqual(await page.evaluate(() => (window as any).sent), ['unsent line']);
+    assert.equal(tokenExchanges, 2);
     assert.deepEqual(pairingChecks, ['other-account','same-account'].map(account => ({authorization:`Bearer ${account}`,
       binding:{registration_id:'registration',runner_id:'runner'}})));
   } finally { await context.close(); await browser.close(); }
