@@ -883,6 +883,26 @@ test('after expiry network recovery and explicit switches restore only the reque
       return [manual, changed, resume, ready, w.login.selectRegistration.canResumeSwitch()];
     }), [false, false, true, true, false]);
     await connect();
+    await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      w.lose();
+    });
+    await page.clock.fastForward(301000);
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any;
+      window.dispatchEvent(new Event('mesh-runner-ui-unavailable'));
+      const signal = new AbortController().signal;
+      return [w.draft, w.suspended, w.login.selectRegistration.canResumeSwitch(),
+        await w.login.selectRegistration({runnerId:'run',registrationId:'reg'}, signal),
+        await w.login.readDiscovery(signal).catch((error: Error) => error.message),
+        document.getElementById('account-public-auth-status')?.dataset.i18n];
+    }), ['phone', true, false, 'unavailable', 'public_account_token_expired', 'account.authExpired']);
+    assert.equal(await hasHint(), false);
+    await Promise.all([page.waitForEvent('load'),
+      page.evaluate(() => document.getElementById('account-public-sign-out')!.click())]);
+    assert.equal(await page.evaluate(() => (window as any).draft), undefined);
+    await connect();
     await page.clock.fastForward(275000);
     assert.equal(await page.evaluate(() => {
       const w = window as any;

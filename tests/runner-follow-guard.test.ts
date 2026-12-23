@@ -222,6 +222,36 @@ test('offline and ICE share the grace period without retiring a healthy peer', a
   }
 });
 
+test('a late ICE disconnect counts elapsed offline time until online clears it', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  t.mock.method(performance, 'now', () => Date.now());
+  for (const end of ['expired', 'partial', 'online', 'logout']) {
+    const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+    const lifetime = new AbortController();
+    const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+      iceConnectionState: 'connected' as RTCIceConnectionState});
+    const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+    view.dispatchEvent(new Event('offline'));
+    t.mock.timers.tick(end === 'partial' ? 5000 : 8000);
+    view.dispatchEvent(new Event('pageshow'));
+    view.dispatchEvent(new Event('offline'));
+    assert.equal(loss.aborted, false, 'offline alone must leave a healthy peer connected');
+    if (end === 'online') view.dispatchEvent(new Event('online'));
+    if (end === 'logout') lifetime.abort();
+    peer.iceConnectionState = 'disconnected';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    assert.equal(loss.aborted, end === 'expired', end);
+    if (end !== 'expired') {
+      t.mock.timers.tick(end === 'partial' ? 2999 : 7999);
+      assert.equal(loss.aborted, false, end);
+      t.mock.timers.tick(1);
+      assert.equal(loss.aborted, end !== 'logout', end);
+    }
+    lifetime.abort();
+  }
+});
+
 test('going offline during initial ICE gathering does not retire the first connection', async t => {
   const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
   t.mock.timers.enable({apis: ['setTimeout']});
