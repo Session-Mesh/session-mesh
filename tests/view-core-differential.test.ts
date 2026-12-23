@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {Golden} from './helpers/golden.ts';
+import {Golden, renderRecordedMarkdown} from './helpers/golden.ts';
 import {nativeProbe, REPO} from './native-probe.ts';
 
 const NOW = 1800000000;
@@ -345,13 +345,7 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
       // the CSP, and all other pages still compare against the original oracle.
       if (request.ops[i].op === 'plan' && python[i]?.kind === 'page' &&
           python[i].text.includes('/viewlib/marked.min.js')) {
-        const title = /<title>([^]*?)<\/title>/.exec(python[i].text);
-        const nonce = /<script nonce="([^"]+)" src="\/viewlib\/marked\.min\.js">/.exec(python[i].text);
-        const src = /<script type="application\/json" id="src">([^]*?)<\/script>/.exec(python[i].text);
-        assert.ok(title && nonce && src, 'the recorded Markdown page contains all template substitutions');
-        const substitutions = {title: title[1], nonce: nonce[1], src: src[1]};
-        python[i].text = markdownTemplate.replace(/\{\{(title|nonce|src)\}\}/g,
-          (_, name: keyof typeof substitutions) => substitutions[name]);
+        python[i].text = renderRecordedMarkdown(python[i].text, markdownTemplate);
       }
       const names = request.ops[i].op === 'api_ls' && python[i] && hidden[python[i].path];
       if (names) {
