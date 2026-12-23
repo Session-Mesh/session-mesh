@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
+import {waitFor} from './ptyhost-wire-lib.ts';
 import {test, harness, dataFrames} from '../checks/dictation-browser-fixture.ts';
 
 declare const active: any, line: HTMLTextAreaElement;
@@ -113,10 +114,12 @@ for (const preview of [false, true]) test('touchscreen taps deliver one mouse pr
     sockets.get('A')!.at(-1)!.send(Buffer.from('\x1b[?1049h\x1b[?1003h\x1b[?1006h'));
     await page.waitForFunction(() => active.term.modes.mouseTrackingMode === 'any');
     const screen = page.locator('.pane.active .xterm-screen');
+    const mouseReports = () => dataFrames(writes).join('').match(/\x1b\[<0;\d+;\d+[Mm]/g) ?? [];
     for (let taps = 1; taps <= 2; taps++) {
       await screen.tap();
+      await waitFor('terminal mouse press and release', 5000, () => mouseReports().length >= 2 * taps);
       await page.waitForFunction(() => document.activeElement === line);
-      const reports = dataFrames(writes).join('').match(/\x1b\[<0;\d+;\d+[Mm]/g) ?? [];
+      const reports = mouseReports();
       assert.deepEqual(reports.map(frame => frame.slice(-1)), Array(taps).fill(['M', 'm']).flat());
       assert.equal(await page.locator('#line-text').inputValue(), 'saved phone draft');
     }
