@@ -200,6 +200,10 @@ const SOCKET_BUNDLE = /\.\s*(?:ws|socket|readyState|localTerminalSockets)(?![\w$
 
 interface SocketAllowed {file: string; fn: string | null; line?: string; found?: string; count: number; reason: string}
 const SOCKET_ALLOWED: SocketAllowed[] = [
+  {file: 'static/session-ui-links.ts', fn: null, line: "if (document.readyState === 'complete') offer();", count: 1,
+    reason: 'the Markdown frame waits for the document and its parent load handler before offering references'},
+  {file: 'static/session-ui-links.js', fn: null, found: '.readyState', count: 1,
+    reason: 'the built Markdown session-link helper checks the same document readiness'},
   {file: 'static/runner-camera.ts', fn: null, line: 'if (w && h && video.readyState >= 2) {', count: 1,
     reason: 'camera decoding requires a current HTMLVideoElement frame before drawing to the canvas'},
   {file: 'static/public-runner-provider.js', fn: null, found: '.readyState', count: 1,
