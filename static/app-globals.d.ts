@@ -32,6 +32,18 @@ declare var MeshUI: Readonly<{
   selectRunnerSession: typeof remoteRunnerDiscovery.selectRunnerSession;
 }>;
 
+// The pinned preview exports the same constructor surface Mesh uses from the stable scripts.
+interface TerminalPreview {
+  Terminal: typeof Terminal;
+  FitAddon: typeof FitAddon.FitAddon;
+}
+declare module "*/static/vendor/xterm-beta.js?v=6.1.0-beta.340" {
+  export const Terminal: TerminalPreview["Terminal"];
+}
+declare module "*/static/vendor/addon-fit-beta.js?v=0.12.0-beta.336" {
+  export const FitAddon: TerminalPreview["FitAddon"];
+}
+
 // Vendored browser scripts expose constructors without npm type packages.
 declare var FitAddon: {
   FitAddon: new () => {
