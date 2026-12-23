@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
-import {test, harness} from '../checks/dictation-browser-fixture.ts';
+import {test, harness, dataFrames} from '../checks/dictation-browser-fixture.ts';
 
 declare const active: any, line: HTMLTextAreaElement;
 declare const paneTargets: any, paneInput: any;
@@ -97,4 +97,28 @@ test('desktop limited terminals do not acquire a touch-only keyboard control', a
       && !active.conn.replaying && !active.conn.draining);
     assert.equal(await page.locator('.pane.active .limited-keyboard').isHidden(), true);
   }, false, 'en');
+});
+
+for (const preview of [false, true]) test('touchscreen taps deliver one mouse press and release each (preview=' + preview + ')', async () => {
+  await harness(async (page, _api, sockets, writes) => {
+    if (preview) {
+      await page.evaluate(() => localStorage.setItem('mesh.xtermPreview', 'true'));
+      await page.reload();
+    }
+    await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && !active.conn.replayPending
+      && !active.conn.replaying && !active.conn.draining);
+    assert.equal(await page.evaluate(() => active.term.constructor !== (window as any).Terminal), preview);
+    await page.locator('#line-text').fill('saved phone draft');
+    // A synthetic full-screen application requests SGR mouse reporting.
+    sockets.get('A')!.at(-1)!.send(Buffer.from('\x1b[?1049h\x1b[?1003h\x1b[?1006h'));
+    await page.waitForFunction(() => active.term.modes.mouseTrackingMode === 'any');
+    const screen = page.locator('.pane.active .xterm-screen');
+    for (let taps = 1; taps <= 2; taps++) {
+      await screen.tap();
+      await page.waitForFunction(() => document.activeElement === line);
+      const reports = dataFrames(writes).join('').match(/\x1b\[<0;\d+;\d+[Mm]/g) ?? [];
+      assert.deepEqual(reports.map(frame => frame.slice(-1)), Array(taps).fill(['M', 'm']).flat());
+      assert.equal(await page.locator('#line-text').inputValue(), 'saved phone draft');
+    }
+  }, false, 'en', {rows: 24, cols: 80}, phone);
 });
