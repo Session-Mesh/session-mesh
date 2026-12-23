@@ -215,7 +215,9 @@ test("Repeated share captions have distinct accessible names in English and Fren
             assert.equal(await first.count(), 1);
             assert.equal(await second.count(), 1);
             if (title === "Shared copy") {
-              for (const link of [first, second]) {
+              const openNote = panel.getByRole("link", {name: catalogue["artifacts.openNote"], exact: true});
+              assert.equal(await openNote.count(), 1);
+              for (const link of [openNote, first, second]) {
                 const geometry = await link.evaluate(anchor => {
                   const box = anchor.getBoundingClientRect();
                   const parent = anchor.parentElement!.getBoundingClientRect();
@@ -224,9 +226,9 @@ test("Repeated share captions have distinct accessible names in English and Fren
                     scrollWidth: anchor.scrollWidth, clientWidth: anchor.clientWidth};
                 });
                 assert.equal(geometry.coarse, touch);
-                assert.ok(geometry.width <= geometry.parentWidth, `share link exceeds its row at ${width}px`);
-                assert.ok(geometry.scrollWidth <= geometry.clientWidth, `share link text is clipped at ${width}px`);
-                if (touch) assert.ok(geometry.height >= 44, `share target is only ${geometry.height}px high`);
+                assert.ok(geometry.width <= geometry.parentWidth, `artifact link exceeds its row at ${width}px`);
+                assert.ok(geometry.scrollWidth <= geometry.clientWidth, `artifact link text is clipped at ${width}px`);
+                if (touch) assert.ok(geometry.height >= 44, `artifact target is only ${geometry.height}px high`);
                 assert.equal(geometry.display, touch ? "block" : "inline-block");
               }
             }
