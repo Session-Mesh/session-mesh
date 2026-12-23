@@ -34,8 +34,8 @@ secrets in an issue. A maintainer can change the label.
 6. Keep the branch a straight line by rebasing on its base branch
    ([How a pull request is merged](#how-a-pull-request-is-merged)).
 7. Wait for the required checks below, the automatic CodeRabbit review and a maintainer's review.
-   A maintainer merges with "Rebase and merge", the only merge method the repository allows, by hand or through the
-   [merge queue](#merge-queue). A
+   A maintainer merges with "Rebase and merge", the only merge method the repository allows, through the
+   [merge queue](#merge-queue) on `main` or by hand where the target branch permits it. A
    merged `semver: patch` pull request is then backported to `release/latest` automatically, and
    so are the changes of any other merged pull request to the CLA register files.
 
@@ -233,7 +233,7 @@ pull requests whose bases already line up, GitHub offers to link them into a sta
 - Merge or queue only the lowest open pull request, using **Rebase and merge**. GitHub rebases
   the remaining branches and retargets the next pull request to `main`. Check its diff, label and
   fresh checks against `main` before merging or queueing it. Follow the
-  [merge queue restrictions](#merge-queue) for changes that require a manual merge. If you track
+  [merge queue restrictions](#merge-queue) for changes that require an independent maintainer. If you track
   the stack locally with the extension, use `gh stack sync` after the merge.
 
 Selecting a higher pull request to merge or auto-merge can include every open pull request below
@@ -269,7 +269,7 @@ then requires the branch to **contain the tip of `main`** when it runs.
 
 ### Merge queue
 
-Maintainers can put a pull request in GitHub's merge queue instead of merging it by hand. The
+The rules for `main` require GitHub's merge queue. The
 queue builds a temporary commit of the queued pull request on top of the current tip of `main`
 (the ref `gh-readonly-queue/main/pr-<number>-<sha>`), waits for the required checks above on that
 commit, and then lands the pull request with "Rebase and merge" itself. This holds with the queue
@@ -302,13 +302,20 @@ and wait for the checks. On the queue's commit:
 
 Pull requests that touch `.github/workflows/`, security-relevant code, the CLA files
 (`CLA.md`, `CLA-SIGNATORIES.md`, `tools/cla-check/`, `CONTRIBUTORS.md`, `.github/CODEOWNERS`) or
-licence files should not be queued or set to auto-merge: a maintainer other than the author reads
-them and merges them by hand. This is a maintainer discipline, not a rule GitHub enforces: the
-ruleset requires no approval and no review by the code owners, so nothing stops such a pull
-request from being queued or merged by its author (see
-[the CLA check](#the-cla-check-blocks-the-merge), which says the same). To take a pull request out of the queue, use "Remove from merge queue" on
-its page (`gh pr merge --disable-auto` only cancels an auto-merge that has not entered the queue yet); then fix and
-push or re-queue it.
+licence files require explicit approval from a maintainer other than the author. That maintainer
+reviews the exact head commit and checks that it is still current before acting. If the head
+changes, the new commit needs a fresh review and approval.
+
+GitHub does not enforce this independent approval. The approving maintainer makes the merge
+decision. When the target branch requires the queue, that maintainer manually adds the
+approved pull request to it. All required merge group checks still run
+on the queue commit. Where direct merges are permitted, that maintainer merges by hand.
+Do not enable auto-merge or let automation enqueue these changes. If the branch rules and the
+review requirements cannot both be met, leave the pull request open for a repository owner
+to resolve the conflict.
+
+To remove a queued pull request, select "Remove from merge queue" on its page.
+`gh pr merge --disable-auto` only cancels auto-merge before an entry reaches the queue.
 
 ## Contributor license agreement
 
