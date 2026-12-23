@@ -73,6 +73,9 @@ jobs:
           echo "Running ${#files[@]} Mesh test files on $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           report="$RUNNER_TEMP/results.tap"
           status=0
+          # test-node installs the host here before starting the Projects browser tests.
+          native_bin=$(opam var bin)
+          export MESH_NATIVE_PTYHOST="$native_bin/mesh-ptyhost" MESH_REQUIRE_NATIVE_PROJECTS=1
           scripts/test-local.sh test-node "${files[@]}" | tee "$report" || status=$?
           if (( status != 0 )) || ! grep -Eq '^# pass [1-9][0-9]*$' "$report"; then
             echo "::warning::Development compatibility unconfirmed on shard $SHARD. Inspect the Mesh test log."
