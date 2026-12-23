@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import type {Page} from 'playwright-core';
+import {waitForTermFit} from './helpers/terminal-fit.ts';
 import {frames, forget, recordInputFrames} from './phone-direct-line-lib.ts';
 import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 
@@ -104,12 +105,21 @@ test('phone navigation preserves IME, independent drafts and scroll, and fits th
     assert.equal(await field(page).inputValue(), 'draft 漢');
     await page.setViewportSize({width: 320, height: 780});
     await fits(page);
+    await waitForTermFit(page);
     await page.evaluate(() => new Promise<void>(resolve => active.term.write(
       Array.from({length: 160}, (_, i) => `scroll ${i}\r\n`).join(''), resolve)));
     await page.locator('.pane.active .term').hover();
     await page.mouse.wheel(0, -400);
     await page.waitForFunction(() => !active.conn.followOutput && active.term.buffer.active.viewportY < active.term.buffer.active.baseY);
-    const oldScroll = await page.evaluate(() => active.term.buffer.active.viewportY);
+    // Record the baseline only once the wheel and xterm agree on the visible row.
+    await waitForTermFit(page);
+    const {oldScroll, baseY, followOutput} = await page.evaluate(() => ({
+      oldScroll: active.term.buffer.active.viewportY,
+      baseY: active.term.buffer.active.baseY,
+      followOutput: active.conn.followOutput,
+    }));
+    assert.equal(followOutput, false);
+    assert.ok(oldScroll < baseY);
     await page.locator('#btn-menu').click();
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => active.term.buffer.active.viewportY), oldScroll);
