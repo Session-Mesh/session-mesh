@@ -315,6 +315,7 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
     const env = {PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), LANG: 'C.UTF-8'};
     const golden = new Golden('view-core', {'<root>': root, '<shared>': shared, '<repo>': REPO});
     const python = golden.value<any[]>('every operation');
+    const markdownTemplate = fs.readFileSync(path.join(REPO, 'static', 'markdown.html'), 'utf8');
     const native = masked(JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
       maxBuffer: 1 << 28})));
     assert.equal(native.length, request.ops.length);
@@ -338,6 +339,20 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
     for (let i = 0; i < request.ops.length; i++) {
       hostTypesOut(request.ops[i], native[i]);
       hostTypesOut(request.ops[i], python[i]);
+      // The Markdown viewer now loads optional libraries progressively. Keep
+      // the frozen oracle's escaped title, nonce and JSON source, and compare
+      // its substitution into the current template. All other fields, including
+      // the CSP, and all other pages still compare against the original oracle.
+      if (request.ops[i].op === 'plan' && python[i]?.kind === 'page' &&
+          python[i].text.includes('/viewlib/marked.min.js')) {
+        const title = /<title>([^]*?)<\/title>/.exec(python[i].text);
+        const nonce = /<script nonce="([^"]+)" src="\/viewlib\/marked\.min\.js">/.exec(python[i].text);
+        const src = /<script type="application\/json" id="src">([^]*?)<\/script>/.exec(python[i].text);
+        assert.ok(title && nonce && src, 'the recorded Markdown page contains all template substitutions');
+        const substitutions = {title: title[1], nonce: nonce[1], src: src[1]};
+        python[i].text = markdownTemplate.replace(/\{\{(title|nonce|src)\}\}/g,
+          (_, name: keyof typeof substitutions) => substitutions[name]);
+      }
       const names = request.ops[i].op === 'api_ls' && python[i] && hidden[python[i].path];
       if (names) {
         const listed = python[i].entries.map((e: {name: string}) => e.name);
