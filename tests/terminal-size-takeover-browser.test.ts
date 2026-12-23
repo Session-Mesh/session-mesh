@@ -333,15 +333,21 @@ describe('xterm preview', {skip}, () => {
       await page.waitForFunction(() => !!active?.conn?.terminal);
       assert.equal(await activeBeta(), false);
       await openTerminalSettings(page);
-      await choice.check();
-      await page.route('**/vendor/xterm-beta.js*', route => route.abort());
-      await page.reload();
-      await page.waitForFunction(() => !!active?.conn?.terminal);
-      assert.equal(await activeBeta(), false);
-      await openTerminalSettings(page);
-      assert.equal(await choice.isChecked(), false);
-      assert.match(await status.innerText(), /restored/);
-      await checkLayout();
+      for (const failure of ['network', 'missing constructor']) {
+        await choice.check();
+        await page.route('**/vendor/xterm-beta.js*', route => failure === 'network'
+          ? route.abort()
+          : route.fulfill({contentType: 'text/javascript', body: 'globalThis.missingPreview = true; export const Terminal = null;'}), {times: 1});
+        await page.reload();
+        await page.waitForFunction(() => !!active?.conn?.terminal);
+        assert.equal(await page.evaluate(() => Reflect.get(window, 'missingPreview') === true), failure === 'missing constructor');
+        assert.equal(await activeBeta(), false, failure);
+        await openTerminalSettings(page);
+        assert.equal(await choice.isChecked(), false, failure);
+        assert.match(await status.innerText(), /restored/, failure);
+        assert.equal(await page.locator('link[href*="xterm-beta.css"]').count(), 0, failure);
+        await checkLayout();
+      }
     } finally { await page.context().close(); }
   });
 });
