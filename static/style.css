@@ -473,6 +473,14 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
   .pane:not(.active) { display: none; }
+  /* Chromium can reset a background document's scroll when its frame loses
+     layout. Keep the frame sized, outside the active pane's flow and focus order. */
+  #panes { position: relative; }
+  .workspace-group:not(.group-active):has(iframe.web:not([hidden])),
+  .pane:not(.active):has(iframe.web:not([hidden])) {
+    display: flex; position: absolute; inset: 0; overflow: clip;
+    visibility: hidden; pointer-events: none;
+  }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }
