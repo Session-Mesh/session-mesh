@@ -19,6 +19,8 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
       const context = await browser.newContext({locale: 'fr', viewport: {width, height: 850}, serviceWorkers: 'block'});
       try {
         const page = await context.newPage();
+        // The synthetic request below is delivered by the legacy inventory protocol.
+        await page.routeWebSocket('**/ws/control/events', socket => socket.close());
         await context.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: 'a'.repeat(32)}}));
         await context.route('**/api/session-actions/*/decision', route => route.fulfill({json: {request: {
           state: 'completed', result: {notice: 'An older target copy was retained for recovery. It may receive late writes; review it before cleanup.'}

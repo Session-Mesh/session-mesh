@@ -121,7 +121,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
     let sockets=0; const input:(string|Buffer)[]=[]; let inventories=0;const projectRequests:string[]=[];
     let output = (_value:string) => { throw new Error('socket not ready'); };
     page.on('request',request=>{const pathname=new URL(request.url()).pathname;if(pathname==='/api/sessions') inventories++;if(pathname==='/static/projects.js'||pathname==='/api/view')projectRequests.push(pathname);});
-    await page.routeWebSocket('**/ws/**',socket=>{
+    await page.routeWebSocket(url=>/^\/ws\/[^/]+$/.test(url.pathname),socket=>{
       sockets++; projectSocketInput(socket, input);
       output = value => socket.send(Buffer.from(value));
       socket.send(Buffer.from('Ready\r\n'+Array.from({length:80},(_,i)=>`line ${i}\r\n`).join('')));

@@ -134,7 +134,7 @@ let discard t ~now family ~session ~identity =
       t.entries;
   prune t ~now ~live:None
 
-let to_json = function
+let to_json ?(identity = false) = function
   | Document { json; _ } -> json
   | Transient e ->
       `Assoc
@@ -144,10 +144,15 @@ let to_json = function
            ("seq", `Int e.seq);
            ("at", `Float e.at);
          ]
+        @ (if identity then [ ("identity", `Float e.identity) ] else [])
         @
         match e.command with
         | Demo_open (Some d) -> [ ("demo_id", `String d) ]
         | Demo_open None | Board_open | Board_refresh -> [])
+
+let control_snapshot t ~now =
+  prune t ~now ~live:None;
+  List.map (to_json ~identity:true) t.entries
 
 let snapshot t ~now ~live =
   prune t ~now ~live;

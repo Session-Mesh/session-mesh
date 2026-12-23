@@ -459,7 +459,7 @@ describe('progressive session list', {skip}, () => {
       localStorage.setItem('mesh.knownSessions', JSON.stringify(known));
     }, invalid);
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     let answered = false;
     await page.route('**/api/sessions*', async route => {
       const response = await route.fetch();
@@ -490,7 +490,7 @@ describe('progressive session list', {skip}, () => {
       localStorage.setItem('mesh.knownSessions', JSON.stringify(known));
     });
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     let answered = false;
     let releaseListing!: () => void;
     const listingGate = new Promise<void>(resolve => { releaseListing = resolve; });
@@ -501,7 +501,8 @@ describe('progressive session list', {skip}, () => {
       await route.fulfill({response});
     });
     try {
-      const earlySocket = page.waitForEvent('websocket', {timeout: 15_000});
+      const earlySocket = page.waitForEvent('websocket', {timeout: 15_000,
+        predicate: socket => /^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)});
       await page.reload();
       await page.locator('#list .item[data-id="alpha"].row-loading').waitFor();
       await earlySocket;
@@ -526,7 +527,7 @@ describe('progressive session list', {skip}, () => {
       localStorage.setItem('mesh.knownSessions', JSON.stringify(known));
     });
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     let answered = false;
     await page.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
@@ -554,7 +555,7 @@ describe('progressive session list', {skip}, () => {
       ?.some((row: {name: string; pty_capabilities?: string[]}) =>
          row.name === 'alpha' && row.pty_capabilities?.includes('acknowledged_input_v2')));
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     await page.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
       const listing = await response.json() as {mesh: Record<string, unknown>[]};

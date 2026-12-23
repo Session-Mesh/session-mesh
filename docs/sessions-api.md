@@ -34,6 +34,30 @@ A host that does not answer `list` leaves the list and the snapshot as they were
 The fields read beside the list (`update`, `sessionRequests`, `agentMailConsent`, `forgeWatchRequests`) are read beside each
 round, each on its own: one that fails keeps its last value and stops neither the list nor the snapshot.
 
+## Interactive events
+
+The local owner page also connects to `GET /ws/control/events`, one authenticated WebSocket per page.
+It requires the owner credential and a same-origin WebSocket upgrade. Logout-all and server restart
+close these connections along with the terminal sockets. The socket does not accept application
+messages from the browser.
+
+The server sends ordered JSON snapshots with `type: "control"`, a server `instance`, `now` (seconds),
+`opens`, `sessionRequests`, `agentMailConsent` and `forgeWatchRequests`. The queue and the approval
+stores are read independently of the session list. A successful relevant write requests a fresh read.
+A bounded periodic reconciliation also covers changes such as request expiry. No unchanged projection
+is sent to an existing subscriber. A new or reconnecting subscriber receives a fresh projection.
+An unreadable store's field is omitted and the page retains its previous value for that field.
+
+Open requests are ordered by `seq`. A session-scoped control open gives its incarnation in `identity`
+(the session creation timestamp). The page handles eligible opens after its start, once the workspace
+is restored, and deduplicates replayed entries. The queue retains at most twenty entries; transient
+commands expire after twelve seconds. Approval decisions and lease claims still go through their
+existing HTTP routes.
+
+The inventory continues to include the legacy control fields. Once the page receives a control field
+on the socket, that field's older inventory projection cannot override it. The session list itself
+continues on its existing polling schedule.
+
 ## Request
 
 | Parameter | Meaning |

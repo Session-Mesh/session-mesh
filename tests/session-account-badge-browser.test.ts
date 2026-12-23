@@ -137,7 +137,7 @@ describe('Mesh account metadata badges in list and terminal header', {skip}, () 
           mutations.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
           return route.fulfill({status: 409, body: 'The badge fixture never starts or changes sessions'});
         });
-        await page.routeWebSocket('**/ws/**', socket => {
+        await page.routeWebSocket(url => /^\/ws\/[^/]+$/.test(url.pathname), socket => {
           const name = decodeURIComponent(new URL(socket.url()).pathname.slice('/ws/'.length));
           assert.ok(SESSIONS.some(session => session.id === name), 'only synthetic terminals are opened');
           sockets.push(name);

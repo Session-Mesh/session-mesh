@@ -832,6 +832,8 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
           ~wake:(fun () -> Option.iter Mail_wake.trigger !wake)
           auth
       in
+      let control = Option.map (fun (w : Front_listing_wiring.wired) ->
+          Control_events.start ~sw ~clock w.control_fields) !sessions in
       let after_logout_all () =
         Front_terminal.revoke_all terminals Term_session.Logout;
         (* an owner decision: a logout of every device forgets the paired
@@ -891,12 +893,18 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 (* api_logout_all closes server.py's sockets; these are ours *)
                 forward connection request body pass ~on_status:(fun status ->
                     if status >= 200 && status < 300 then after_logout_all ())
+            | Front_auth.Control owner ->
+                (match control with
+                 | None -> Ws_http.respond ~status:`Not_found ""
+                 | Some t -> Front_terminal.handle_control terminals (Control_events.serve t) connection request owner)
             | Front_auth.Terminal owner ->
                 Front_terminal.handle terminals ~sw connection request owner
             | Front_auth.Static path ->
                 Static_files.serve ~fs ~root:static request ~path
             | Front_auth.Native handler ->
-                Route_handler.run handler { connection; request; body })
+                let response = Route_handler.run handler { connection; request; body } in
+                Option.iter (fun t -> Control_events.after_write t request response) control;
+                response)
       in
       (* Before admission nobody is known: an unauthenticated peer must not
          hold the connections. Each connection may hold three descriptors
