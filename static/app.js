@@ -7729,7 +7729,7 @@ async function loadTerminalPreview() {
       timeout,
     ]);
     if (typeof Terminal !== "function" || typeof FitAddon !== "function" || meshStopped || meshTransportUnavailable)
-      throw new Error("preview unavailable");
+      throw new Error(); // Use the same localized fallback as a failed module import.
     const stable = document.querySelector('link[href*="/static/vendor/xterm.css"]');
     if (stable instanceof HTMLLinkElement) stable.disabled = true;
     link.media = "all";
