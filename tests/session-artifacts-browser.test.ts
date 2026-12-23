@@ -3,8 +3,9 @@
 // Generated-asset component test, not full application acceptance.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import http from "node:http";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
 import { chromiumLaunchOptions } from "./helpers/browser-launch.ts";
@@ -117,6 +118,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     const noteLink = panel.getByRole("link", {name: "Open note"});
     const shareLink = panel.getByRole("link", {name: "Open share"});
     await shareLink.waitFor();
+    assert.equal(await shareLink.getAttribute("aria-label"), null);
     assert.equal(await panel.locator("ul > li").count(), 1);
     assert.equal(await panel.getByRole("link").count(), 2);
     assert.equal(await noteLink.getAttribute("href"), note.url);
@@ -166,4 +168,62 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     await panel.getByRole("link", {name: "Open externally"}).waitFor();
     await page.getByRole("button", {name: "Close", exact: true}).click();
   } finally { release.resolve(); await browser?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test("Repeated share captions have distinct accessible names in English and French", {
+  timeout: 20000, skip: !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? "MESH_CHROMIUM required" : false,
+}, async () => {
+  const js = await readFile(new URL("../static/pane-actions.js", import.meta.url), "utf8");
+  const css = await readFile(new URL("../static/style.css", import.meta.url), "utf8");
+  const screenshotDir = process.env.MESH_SHOT_DIR;
+  if (screenshotDir) await mkdir(screenshotDir, {recursive: true});
+  const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM || "", ["--no-sandbox"]));
+  try {
+    for (const language of ["en", "fr"]) {
+      const catalogue = JSON.parse(await readFile(new URL(`../static/i18n/${language}.json`, import.meta.url), "utf8"));
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({viewport: {width, height: 844}, locale: language});
+        try {
+          await page.setContent('<div id="artifact-host" class="detail"></div>');
+          await page.addStyleTag({content: css});
+          await page.addScriptTag({content: js});
+          for (const title of ["Shared copy", "https://example.invalid/s/title#placeholder"]) {
+            const shares = [
+              {...share, title},
+              {...share, id: "share-2", title, availability: "revoked", url: null},
+              {...share, id: "share-3", title, url: "https://example.invalid/s/second#placeholder"},
+            ];
+            await page.evaluate(({catalogue, references}) => {
+              const w = window as unknown as {
+                MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
+              };
+              const panel = w.MeshPaneActions.createSessionArtifactsPanel({
+                host: document.querySelector<HTMLElement>("#artifact-host")!,
+                session: {name: "fixture", created: 1}, current: () => true,
+                translate: key => catalogue[key] ?? key,
+                request: async () => new Response(JSON.stringify({references})),
+              });
+              return panel.reload();
+            }, {catalogue, references: [{...note, shares}]});
+            const panel = page.getByRole("region", {name: catalogue["artifacts.title"], exact: true});
+            const caption = catalogue["artifacts.openShare"];
+            const suffix = title.includes("//") ? "" : ` — ${title}`;
+            const first = panel.getByRole("link", {name: `${caption} 1${suffix}`, exact: true});
+            const second = panel.getByRole("link", {name: `${caption} 2${suffix}`, exact: true});
+            assert.equal(await first.count(), 1);
+            assert.equal(await second.count(), 1);
+            assert.equal(await first.textContent(), caption);
+            assert.equal(await second.textContent(), caption);
+            assert.equal(await first.getAttribute("href"), shares[0].url);
+            assert.equal(await second.getAttribute("href"), shares[2].url);
+            assert.equal(await panel.getByRole("link").count(), 3);
+            assert.match(await panel.innerText(), new RegExp(catalogue["artifacts.state.revoked"]));
+            if (screenshotDir && title === "Shared copy") {
+              await panel.screenshot({path: join(screenshotDir, `notes-artifacts-${language}-${width}.png`)});
+            }
+          }
+        } finally { await page.close(); }
+      }
+    }
+  } finally { await browser.close(); }
 });
