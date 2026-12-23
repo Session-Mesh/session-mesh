@@ -48,7 +48,7 @@ export function viewUrlOf(url: unknown, origin: string): string | null {
   return parsed.pathname.startsWith('/view/v2.') ? parsed.href : null;
 }
 
-type Shown = Readonly<{ url: string; viewer: Viewer; name: string }>;
+type Shown = Readonly<{ url: string; viewer: Viewer; name: string; markdown: boolean }>;
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -153,7 +153,7 @@ class Panel implements DocPanel {
       const { url, ext, inert } = descriptor as Record<string, unknown>;
       const viewer = typeof ext === 'string' ? viewerFor(ext.toLowerCase(), inert === true) : null;
       const absolute = viewUrlOf(url, this.origin);
-      return viewer && absolute ? { url: absolute, viewer, name } : null;
+      return viewer && absolute ? { url: absolute, viewer, name, markdown: typeof ext === 'string' && /^(?:\.md|\.markdown)$/i.test(ext) } : null;
     } catch {
       return null;
     }
@@ -171,7 +171,13 @@ class Panel implements DocPanel {
     if (shown.viewer.sandbox !== null) frame.setAttribute('sandbox', shown.viewer.sandbox);
     frame.referrerPolicy = 'no-referrer';
     frame.title = shown.name;
-    frame.src = href;
+    if (shown.markdown) {
+      const token = crypto.randomUUID();
+      frame.dataset.meshSessionToken = token;
+      const url = new URL(href);
+      url.searchParams.set('dt', token);
+      frame.src = url.href;
+    } else frame.src = href;
     return frame;
   }
 

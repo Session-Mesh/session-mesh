@@ -2006,7 +2006,7 @@
   "projectCockpit.activityScope": "Historique publié par les sources et observations enregistrées, sans activité en direct.",
   "projectCockpit.observeFirst": "Chargement du contexte. Actualisez si cette section reste indisponible.",
   "mailbox.session": "Session « {name} » ({agent})",
-  "mailbox.notice": "Messages entre agents, affichés en texte brut : rien n’y est exécuté et les liens ne sont pas cliquables. Les lire ici ne donne aucune permission à l’agent.",
+  "mailbox.notice": "Messages entre agents. Seules les références aux sessions Mesh sont cliquables. Les lire ici ne donne aucune permission à l’agent.",
   "mailbox.unavailable": "Pas de messagerie pour cette session : ce n’est pas une session d’agent de messagerie, ou elle est terminée.",
   "mailbox.loadFailed": "La messagerie n’a pas pu être chargée. Ferme puis rouvre ce volet pour réessayer.",
   "mailbox.actionFailed": "La décision n’a pas pu être enregistrée ; la liste a été rechargée.",

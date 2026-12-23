@@ -656,7 +656,8 @@ old native input lease is not cleared by the new view.
 - **Long messages.** "Write" in the pane header opens "Write in the terminal", a multi-line field
   sent in one block like a paste. "Insert" pastes without pressing Enter; "Send ⏎" pastes and
   submits.
-- **Links to active sessions.** Click a `mesh://<session-id>` URI printed in a terminal to open
+- **Links to active sessions.** Click a `mesh://<session-id>` URI in terminal output, Projects, History,
+  the mailbox or rendered Markdown to open
   that Mesh session, or focus its pane when it is already open. The exact session name on its
   own is also a link when it matches one active Mesh session. An unknown URI shows a message.
   Bare tracker-shaped task, project and question IDs are reserved for Projects references, so

@@ -5,7 +5,7 @@
     "exactOptionalPropertyTypes": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true,
@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "verbatimModuleSyntax": true
   },
-  "files": ["static/terminal-links.ts", "static/shell-copy.ts", "static/terminal-references.ts"]
+  "files": ["static/terminal-links.ts", "static/shell-copy.ts", "static/terminal-references.ts", "static/session-ui-links.ts"]
 }

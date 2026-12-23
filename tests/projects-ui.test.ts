@@ -722,6 +722,29 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
     } finally { await page.close(); }
   });
 
+  test('the legacy Projects README renders explicit Mesh references',async()=>{
+    const {page}=await sessionPage(false);
+    try {
+      const value:any=catalog(); value.schema_version=2; value.features=['project-metadata/1'];
+      const text='# Session links\n\nRead [session](mesh://session-one) or session-one. Unknown mesh://no-such-session.';
+      value.projects[0].repository={url:'https://example.test/repository',observation:{
+        status:'valid',assembled_at:NOW,method:'local-origin-head',reason:null,ref:'refs/remotes/origin/release',commit:'a'.repeat(40),
+        readme:{status:'valid',reason:null,path:'README.md',blob:'b'.repeat(40),size:Buffer.byteLength(text),text,truncated:false},
+      }};
+      await page.route('**/api/view',route=>route.fulfill({json:{url:'/view/v2.f.test/catalog.json'}}));
+      await page.route('**/view/v2.f.test/catalog.json',route=>route.fulfill({json:value}));
+      await enter(page,false); await page.locator('#projects-path').fill('/catalog.json'); await page.locator('.projects-load button').click();
+      await page.locator('.projects-readme-disclosure summary').click();
+      const readme=page.locator('.projects-readme-preview[data-markdown-state="rendered"]');
+      const explicit=readme.getByRole('button',{name:'session',exact:true});
+      await explicit.waitFor();
+      assert.equal(await readme.locator('a[href^="mesh:"]').count(),0);
+      assert.equal(await readme.getByRole('button',{name:'session-one',exact:true}).count(),1);
+      await explicit.click();
+      await page.waitForFunction('active?.id === "session-one" && !projecting');
+    } finally {await page.close();}
+  });
+
   test('partial and malformed pipeline catalogs preserve exact target, polling and independent output/resize',async()=>{
     const {page,input,sockets,inventories,output}=await sessionPage(true);
     try{

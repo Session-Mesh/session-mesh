@@ -314,6 +314,7 @@ export class ProjectCatalogView {
       if (this.readingFirst) { heading.dataset.cockpitSection = 'sessions'; note.dataset.cockpitSection = 'sessions'; }
       this.detail.append(heading, note);
       const sessions = this.dom.element("ul");
+      sessions.className = "projects-recorded-sessions";
       if (this.readingFirst) sessions.dataset.cockpitSection = 'sessions';
       for (const session of project.sessions) sessions.append(this.dom.element("li", `${session.name} · ${session.created}`));
       this.detail.append(sessions);
