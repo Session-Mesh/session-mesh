@@ -279,8 +279,18 @@ end) : G7b_restore.ENV with type context = json = struct
   let default_root_listable ~known_agent =
     in_thread (fun () -> Restore_launch.default_root_listable ~environ ~kind:known_agent)
 
-  let verified_restore_context entry =
-    Restore_launch.verified_restore_context ~native:(native_profile_mode ()) ~environ ~home:(home ()) ~profile entry
+  let first_interaction entry =
+    in_thread (fun () ->
+      match Mesh_first_interaction.directory () with
+      | None -> "unknown"
+      | Some directory ->
+          match Mesh_first_interaction.read ~directory entry with
+          | Empty -> "empty" | Unknown -> "unknown" | Interacted -> "interacted")
+
+  let verified_restore_context ?(empty = false) entry =
+    if empty && first_interaction entry <> "empty" then
+      Error (conflict "Empty resume refused; first interaction evidence is unavailable")
+    else Restore_launch.verified_restore_context ~empty ~native:(native_profile_mode ()) ~environ ~home:(home ()) ~profile entry
 
   (* `if context`: a dict's truthiness *)
   let context_present = function

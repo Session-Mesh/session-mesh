@@ -92,7 +92,8 @@ module type ENV = sig
   (** [_default_root_listable]: whether the default account's folder (and its data folder, when
       present) can be listed, so that a transcript missing from it is known to be gone. *)
 
-  val verified_restore_context : json -> context option G7b_error.r
+  val verified_restore_context : ?empty:bool -> json -> context option G7b_error.r
+  val first_interaction : json -> string
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r
   val new_session : ?before_send:(unit -> unit G7b_error.r) -> G7b_launch.start -> string G7b_error.r
@@ -129,7 +130,7 @@ module Make (E : ENV) : sig
   val restore : State.t -> body:string -> G7b_body.reply G7b_error.r
   (** [api_restore] (the page path, or the guarded one with [expected]). *)
 
-  val restore_exact : State.t -> json -> json G7b_error.r
+  val restore_exact : ?recovery:json -> State.t -> json -> json G7b_error.r
   val discard : body:string -> G7b_body.reply G7b_error.r
 end
 

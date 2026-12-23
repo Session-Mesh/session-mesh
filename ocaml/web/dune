@@ -98,6 +98,7 @@
   mesh_g7b_session_actions
   mesh_front_state
   mesh_front_listing
+  mesh_first_interaction
   mesh_pty_client
   mesh_discover
   mesh_agent

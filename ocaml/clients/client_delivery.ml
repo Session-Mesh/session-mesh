@@ -110,7 +110,7 @@ let run_pi (rt : runtime) (r : Wake.request) =
   | Pi_wake.Not_confirmed ->
       { delivery = Signal.Uncertain (reply "not_confirmed"); definite_refusal = false }
 
-let run_claude state (r : Wake.request) =
+let run_claude (rt : runtime) state (r : Wake.request) =
   let name = Name.to_string r.name and created = Stamp.to_float r.created in
   let socket = match List.assoc_opt "wake_socket" r.extras with
     | Some (`Assoc _ as w) -> (match get w "path", get w "turn" with
@@ -121,7 +121,14 @@ let run_claude state (r : Wake.request) =
   in
   let notification_id = Hex32.to_string r.notification_id in
   let holds () = Claude_poster.holds state ~name ~created ~notification_id in
-  let posted = if socket <> None || holds () then
+  let recorded =
+    match socket, List.assoc_opt "wake_socket" r.extras with
+    | Some _, Some fields when get fields "first_interaction_tracked" = Some (`Bool true) ->
+        (match rt.host (`Assoc [("op", `String "record_interaction_if"); ("name", `String name);
+                                ("created", Stamp.to_json r.created)]) with
+         | Ok reply -> get reply "ok" = Some (`Bool true) | Error _ -> false)
+    | _ -> true in
+  let posted = if recorded && (socket <> None || holds ()) then
       Claude_poster.post state ~name ~created:(Stamp.to_json r.created)
         ~notification_id ~count:r.count socket else None in
   match posted with
@@ -217,7 +224,7 @@ module Claude = struct
   let create rt = (rt, rt.claude)
   let policy = Signal.Native_or_terminal Signal.Claude_socket
   let send (rt, poster) r =
-    match run_claude poster r with
+    match run_claude rt poster r with
     | { delivery = Signal.Unavailable _; _ } as unavailable ->
         (match policy with
          | Signal.Native_or_terminal _ -> run_terminal rt poster r
@@ -240,7 +247,9 @@ module Claude = struct
     let socket = match Claude_poster.target poster nonce with
       | None -> []
       | Some path -> ["wake_socket", `Assoc ["path", `String path;
-          "turn", Option.fold ~none:`Null ~some:(fun t -> `String t) facts.turn]] in
+          "turn", Option.fold ~none:`Null ~some:(fun t -> `String t) facts.turn;
+          "first_interaction_tracked", `Bool (match get_field facts.host "first_interaction_nonce" with
+            | Some (`String _) -> true | _ -> false)]] in
     { base with extras = base.extras @ socket }
   let unconfirmed (_, poster) = Claude_poster.unconfirmed poster
   let note_inbox_read (_, poster) ~name ~created = Claude_poster.note_inbox_read poster ~name ~created

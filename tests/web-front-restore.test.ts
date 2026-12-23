@@ -118,8 +118,8 @@ test('the front restores lost sessions (POST /api/restore), on a real PTY host',
       fakeAgent(bin, 'claude', '2.1.100 (Claude Code)');
       fakeAgent(bin, 'codex', 'codex-cli 0.140.0');
       fs.mkdirSync(path.join(side.where.home, 'work', 'proj'), {recursive: true});
-      // c1's conversation has a transcript; c2's does not, in a folder that exists and can be listed: c2 comes
-      // back as a plain shell. x1, whose Codex conversation is unknown, is refused and keeps its offer: a
+      // c1's conversation has a transcript; c2's does not, in a folder that exists and can be listed: c2 keeps
+      // its recovery offer. x1, whose Codex conversation is unknown, is refused and keeps its offer: a
       // default-account session carries a context revision since #417, and only a known-gone conversation restarts
       const projects = path.join(side.where.home, '.claude', 'projects', 'proj');
       fs.mkdirSync(projects, {recursive: true});
@@ -346,7 +346,8 @@ esac
     const agents = result('the agents and the shell').results;
     assert.deepEqual(Object.keys(agents), ['sh1', 'x1', 'c2', 'c1'], 'restored in the saved order');
     assert.equal(agents.c1!.resumed, true, JSON.stringify(agents.c1));
-    assert.deepEqual(agents.c2, {ok: true, id: 'c2', resumed: false, note: 'Conversation not found: restarted as a plain shell'});
+    assert.equal(agents.c2!.code, 'history-unavailable');
+    assert.equal(agents.c2!.ok, false);
     assert.deepEqual(agents.x1, {ok: false, error: 'Bound account conversation unavailable; restore refused'});
     assert.deepEqual(agents.sh1, {ok: true, id: 'sh1', resumed: false});
     assert.deepEqual(result('c1 again'), {results: {c1: notFound}});
@@ -406,8 +407,8 @@ esac
       };
     };
     const held = await state(front);
-    assert.deepEqual(held.sessions, ['c1', 'c2', 'dup', 'exact1', 'exactc', 'old1', 'old2', 'oldc', 'race']);
-    assert.deepEqual(held.offers, [['acct', null], ['ext', null], ['gone', null], ['marked', {nonce: NONCE}], ['outside', null], ['x1', null]],
+    assert.deepEqual(held.sessions, ['c1', 'dup', 'exact1', 'exactc', 'old1', 'old2', 'oldc', 'race']);
+    assert.deepEqual(held.offers, [['acct', null], ['c2', null], ['ext', null], ['gone', null], ['marked', {nonce: NONCE}], ['outside', null], ['x1', null]],
       'the refused offers kept, the withdrawn intent gone, the recorded one kept');
     assert.deepEqual(held.boards, [['old1', true], ['exactc', true]]);
     assert.deepEqual(held.mail, [['1'.repeat(32), ['acct', 1_700_000_004], ['c1', 'live']],

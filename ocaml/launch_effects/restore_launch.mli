@@ -121,6 +121,7 @@ val restore_launch_context :
     refused before the helper (deviation: Python hands it to the helper). *)
 
 val verified_restore_context :
+  ?empty:bool ->
   native:bool ->
   environ:environ ->
   home:string ->

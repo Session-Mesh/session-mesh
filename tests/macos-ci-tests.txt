@@ -257,6 +257,7 @@ tests/wrapped-links.test.ts
 # tests/release-workflow-publish.test.ts
 #
 # The Linux process table (/proc).
+# tests/claude-empty-restore.test.ts
 # tests/vibe-presets.test.ts
 #
 # Failed on the hosted macos-15 runner (run 44377336319, Node 24, Python 3.12) after passing on the

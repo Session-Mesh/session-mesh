@@ -1364,6 +1364,38 @@
     "key": "server.switchMigrationChanged"
   },
   {
+    "pattern": "^Claude recovery interrupted; complete the recorded restore$",
+    "key": "server.claudeRecoveryInterrupted"
+  },
+  {
+    "pattern": "^Claude conversation history unavailable$",
+    "key": "server.claudeHistoryUnavailable"
+  },
+  {
+    "pattern": "^Claude recovery refused; the recovery offer changed$",
+    "key": "server.emptyRecoveryChanged"
+  },
+  {
+    "pattern": "^Empty resume refused; first interaction evidence is unavailable$",
+    "key": "server.emptyRecoveryEvidence"
+  },
+  {
+    "pattern": "^Empty resume refused; the history or account context changed$",
+    "key": "server.emptyRecoveryContext"
+  },
+  {
+    "pattern": "^Empty resume refused; launch command unavailable$",
+    "key": "server.emptyRecoveryCommand"
+  },
+  {
+    "pattern": "^Recovery requires an exact restore offer$",
+    "key": "server.exactRecoveryOfferRequired"
+  },
+  {
+    "pattern": "^First interaction evidence could not be recorded$",
+    "key": "server.firstInteractionRecordFailed"
+  },
+  {
     "pattern": "^Bound account conversation unavailable; restore refused$",
     "key": "server.boundRestoreUnavailable"
   },

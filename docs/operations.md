@@ -720,6 +720,13 @@ click, so an agent launched with permissive options never comes back on its own.
    (`claude --resume <id>` or `codex resume <id>`, with its options); other programs (an editor, a
    build) come back as a plain shell. "Ignore" dismisses the offer.
 
+   If the history of a bound Claude session is unavailable, the recovery dialog offers a retry.
+   When the PTY host has durably tracked the exact incarnation and recorded that it received
+   no first interaction, the dialog also offers **Resume empty session**. It starts Claude with
+   the same conversation id, session name, working directory and account context. A missing or
+   incomplete interaction record leaves the evidence unknown. The account context is checked
+   again when you retry or resume empty. You can keep the offer for later.
+
    A Codex session started as `codex resume <id>` (every Codex the mesh restores or resumes) that
    holds no rollout file open gets its conversation id from its launch arguments, read from the
    running process. The launch arguments say where the session started, not always what it runs
@@ -816,17 +823,19 @@ click, so an agent launched with permissive options never comes back on its own.
    restore may start a second agent on it. A restore that races the first hook report of a live
    session nobody could identify starts a second agent, and that session then becomes contested.
 
-   An agent is never relaunched on a conversation that is contested, unknown, or no longer on disk
+   Except for the explicitly confirmed empty Claude recovery above, an agent is never relaunched on a
+   conversation that is contested, unknown, or no longer on disk
    (no Claude transcript, no Codex rollout of that id, looked for under `$CLAUDE_CONFIG_DIR` and
    `$CODEX_HOME` as well as in the home folder; when none of these folders exists, nothing is taken
    to be gone): the session comes back as a plain shell in its
    folder, with one line typed there that says why, for example `Session Mesh: codex not relaunched:
    its conversation is claimed by another session (contested)`; the restore result carries the same
-   reason. A new conversation is never started in its place. A Claude or Codex session of the default
-   account comes back as a plain shell only when its transcript is missing from the default account's
+   reason. A Codex session of the default account comes back as a plain shell only when its transcript is missing
+   from the default account's
    folder and that folder can be listed; when the folder is absent or unreadable (an entry that cannot
    be inspected included), the conversation is contested or unknown, or the default account changed
-   since the session ran, the restore is refused and the offer kept. A session of a named account whose
+   since the session ran, the restore is refused and the offer kept. A bound Claude session whose
+   conversation history is unavailable keeps its offer for recovery. A session of a named account whose
    conversation is missing is refused the same way when its offer records the account's context, or
    when native backend profiles are on; an older offer without that record, with native backend
    profiles off, still comes back as a plain shell. A guarded restore (below) refuses such an
@@ -853,6 +862,12 @@ suffix and no `unique_name`; a collision in the PTY host is a refusal too) and t
 not running. An identified agent offer that has no conversation id is **not** degraded to a shell:
 it is refused. All checks run under the restore and organisation locks, before the PTY is created.
 
+For a bound Claude offer with unavailable history, the server returns `history-unavailable` with
+its `expected`, `recovery`, and `first_interaction` fields. The browser sends the returned `expected`
+and `recovery` alongside `names` to retry the same account context. Only an offer whose
+`first_interaction` is `empty` allows changing `recovery.mode` to `empty` and explicitly resuming
+an empty session. The server checks the evidence and exact account context again on this action.
+
 The answer keeps the page's envelope, with status 200 (the one exception is a 5xx raised by the
 checks before the intent is written, see below): `{"results": {N: result}}`. Success:
 
@@ -871,6 +886,7 @@ have created (`not-started`: nothing; an earlier request of the same tool may ha
 | `not-started` | `expected-mismatch` | the offer differs; `mismatched` lists the fields (`created`, `agent_kind`, `resume_id`, `cwd`) |
 | `not-started` | `target-occupied` | a session already has that name, or a restore of this very offer was sent by the page a moment ago (under 120 seconds) and its outcome is unknown: the session may be about to take it |
 | `not-started` | `conversation-running` | the conversation is already running, was restored (or its creation attempted) in the last 120 seconds, or is being resumed from the history |
+| `not-started` | `history-unavailable` | Bound Claude history could not be found; recovery choices are returned with the exact offer and account binding |
 | `not-started` | `not-resumable` | an identified agent whose conversation id is unknown |
 | `not-started` | `launch-refused` | refused for good: before anything was sent to the PTY host (policy: folder outside the allowed roots, unreadable conversation, Gemini settings; Pi unavailable; the host's listing failed) or by an error reply of the host to the creation; `status` is the refusal's HTTP status (503 for the Pi and listing cases). The intent is withdrawn so that repeating is allowed; if withdrawing it fails to be written the intent stays and a repeat answers `restore-interrupted` |
 | `not-started` | `not-restored` | the restore intent could not be written; no session was created. Repeat the same request. The write may nevertheless have reached the file (only the directory sync failing): the server then withdraws it, and if that fails too the repeat answers `restore-interrupted` (use "Ignore"); the message says so |

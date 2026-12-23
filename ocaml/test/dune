@@ -235,6 +235,7 @@
   mesh_project_observation
   mesh_pty_processes
   mesh_pty_support
+  mesh_first_interaction
   mesh_update_host
   mesh_wire
   yojson
@@ -333,7 +334,7 @@
  (modules ptyhost_final_refusal_test ptyhost_final_refusal_impl)
  (libraries mesh_clients mesh_agent mesh_agent_resume_preset mesh_platform mesh_pty_agent_stop
   mesh_project_codec mesh_project_store mesh_project_observation mesh_pty_processes
-  mesh_pty_support mesh_update_host mesh_wire ptyhost_blackbox test_scratch
+  mesh_pty_support mesh_first_interaction mesh_update_host mesh_wire ptyhost_blackbox test_scratch
   yojson eio_main eio.unix alcotest unix))
 
 (rule
@@ -355,6 +356,7 @@
   mesh_project_observation
   mesh_pty_processes
   mesh_pty_support
+  mesh_first_interaction
   mesh_update_host
   mesh_wire
   ptyhost_blackbox
@@ -428,6 +430,7 @@
   mesh_project_observation
   mesh_pty_processes
   mesh_pty_support
+  mesh_first_interaction
   mesh_update_host
   mesh_wire
   yojson
@@ -525,3 +528,8 @@
  (deps ../mesh_wire/test/wire-vectors-v1.json)
  (action
   (run %{test} %{exe:../bin/mesh_ptyhost_main.exe})))
+
+(test
+ (name first_interaction_test)
+ (modules first_interaction_test)
+ (libraries mesh_first_interaction mesh_pty_support test_scratch alcotest unix yojson))

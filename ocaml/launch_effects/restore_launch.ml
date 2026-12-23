@@ -280,7 +280,7 @@ let default_root ~environ kind =
    error, or a default account that cannot be identified, proves nothing. A dangling link is no transcript. *)
 exception Unlistable
 
-let default_root_listable ~environ ~kind =
+let root_listable ~root ~kind ~allow_missing_data =
   let enter folder =
     match Unix.stat (Filename.concat folder Filename.current_dir_name) with
     | _ -> ()
@@ -302,16 +302,25 @@ let default_root_listable ~environ ~kind =
     let children = if depth > 0 then children else [] in
     List.iter (fun c -> walk c (depth - 1)) children
   in
-  match (default_root ~environ kind, layout kind "") with
+  match (root, layout kind "") with
   | Some root, Some l -> (
       match
         enter root;
         (match Sys.readdir root with _ -> () | exception Sys_error _ -> raise Unlistable);
-        walk (Mesh_pycompat.join root l.data) l.levels
+        let data = Mesh_pycompat.join root l.data in
+        (if allow_missing_data then
+           match Unix.lstat data with
+           | _ -> walk data l.levels
+           | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+           | exception Unix.Unix_error _ -> raise Unlistable
+         else walk data l.levels)
       with
       | () -> true
       | exception Unlistable -> false)
   | None, _ | _, None -> false
+
+let default_root_listable ~environ ~kind =
+  root_listable ~root:(default_root ~environ kind) ~kind ~allow_missing_data:false
 
 (* _restore_identity after respawn.restore_identity: the conversation looked for on disk *)
 let restore_identity_on_disk ~environ ~home ~account_folder (entry, reason) =
@@ -330,7 +339,7 @@ let restore_identity_on_disk ~environ ~home ~account_folder (entry, reason) =
           let bound_named = truthy (member "account" entry) && truthy (member "account_context_revision" entry) in
           let missing =
             match member "session_id" agent with
-            | `String sid when sid <> "" && not bound_named ->
+            | `String sid when sid <> "" && not bound_named && not (kind = "claude" && bound_default) ->
                 conversation_missing ~environ ~home ~account_folder ~kind ~sid ~account ~bound_default_root
             | _ -> false
           in
@@ -375,7 +384,7 @@ let restore_launch_context ~native ~environ ~profile entry =
 let unavailable_conversation = conflict "Bound account conversation unavailable; restore refused"
 
 (* _verified_restore_context *)
-let verified_restore_context ~native ~environ ~home ~profile entry =
+let verified_restore_context ?(empty = false) ~native ~environ ~home ~profile entry =
   let* context = restore_launch_context ~native ~environ ~profile entry in
   match entry_agent entry with
   | None -> Ok context
@@ -400,6 +409,11 @@ let verified_restore_context ~native ~environ ~home ~profile entry =
                   else None
                 in
                 match root with
-                | None -> Ok context
-                | Some root -> if found_in_root root l then Ok context else Error unavailable_conversation)
+                | None -> if empty then Error unavailable_conversation else Ok context
+                | Some root ->
+                    let found = found_in_root root l in
+                    if empty then
+                      if kind = "claude" && not found && root_listable ~root ~kind ~allow_missing_data:true then Ok context
+                      else Error (conflict "Empty resume refused; the history or account context changed")
+                    else if found then Ok context else Error unavailable_conversation)
       | _ -> Ok context)

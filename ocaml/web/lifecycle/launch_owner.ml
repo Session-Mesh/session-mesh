@@ -264,10 +264,13 @@ let new_session_before_send t ~before_send start =
       | `Assoc fields when List.assoc_opt "op" fields = Some (`String "new") -> (
           match before_send () with
           | Ok () -> Host.host ?timeout request
-          | Error e ->
-              if e = G7b_error.Cancelled then Error e
-              else Error (G7b_error.http ~cls:G7b_error.Host_not_reached
-                            ~text:G7b_restore.intent_write_failure G7b_error.Service_unavailable))
+          | Error (G7b_error.Http h) -> Error (G7b_error.Http { h with cls = G7b_error.Host_not_reached })
+          | Error G7b_error.Cancelled -> Error G7b_error.Cancelled
+          | Error (G7b_error.Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _
+                  | Switch_undone _ | Recovery_failed _ | Target_start_unconfirmed _
+                  | Fence_recovery_required _ | Account_context_changed) ->
+              Error (G7b_error.http ~cls:G7b_error.Host_not_reached
+                       ~text:G7b_restore.intent_write_failure G7b_error.Service_unavailable))
       | _ -> Host.host ?timeout request
   end in
   let launch = create { t.deps with host = (module Wrapped) } in

@@ -11,11 +11,11 @@
 
 type t
 
-val create : string -> t
+val create : ?before_input:(unit -> bool) -> string -> t
 val pending : t -> bool
 (** True while an input frame is queued or being written. *)
 
-val enqueue : ?current:(unit -> bool) -> t -> string -> bool
+val enqueue : ?current:(unit -> bool) -> ?launch:bool -> t -> string -> bool
 (** [current] fences conditional attachment data at dispatch. Before changing
     the incarnation, call {!retire_guarded} to cancel and join an in-flight
     conditional write as well as discard queued conditional data. *)
@@ -51,4 +51,4 @@ val enqueue_submit : t -> string -> bool
 val cancel_submit : t -> bool
 (** Withdraw every queued wake Enter (and its delay); [true] if there was one. *)
 val close : t -> unit
-val run : t -> _ Eio.Time.clock -> 'a Eio.Flow.sink -> unit
+val run : ?before_input:(unit -> unit) -> ?after_input:(unit -> unit) -> t -> _ Eio.Time.clock -> 'a Eio.Flow.sink -> unit

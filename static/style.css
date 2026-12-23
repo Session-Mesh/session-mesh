@@ -1708,6 +1708,9 @@ body.accounting #btn-new { display: none !important; }
 .restore-rebind label { display: grid; gap: .4rem; margin: 1rem 0; }
 .restore-rebind select { max-width: 100%; }
 .restore-rebind-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.restore-history { overflow-wrap: anywhere; }
+.restore-history .restore-actions { flex-wrap: wrap; }
+.restore-history .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 #dlg-compose .row { flex-wrap: wrap; }
 /* Blur cancellation must not move a close button between pointer down and up. */

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The restore of a default-account Claude or Codex session whose conversation is gone. Its offer carries the
-// default account's context revision; when that identity still holds, the default account's folder can be listed
-// and the transcript is not in it, the session comes back as a plain shell (no agent, no account, no claim on the
-// conversation) and the offer is consumed. A folder that cannot be listed, a changed identity, or a named account's
-// missing conversation refuse the restore and keep the offer. Real mesh-web and PTY host (tests/restore-exact-lib.ts).
+// A missing default Claude transcript keeps an explicit recovery offer. A default Codex session whose rollout
+// is gone from its listable account folder still restarts as a plain shell. A changed identity or unavailable
+// account folder refuses a normal restore. Real mesh-web and PTY host (tests/restore-exact-lib.ts).
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +20,7 @@ const env = {CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, OPENAI_API_KEY
   CLAUDE_CODE_USE_VERTEX: undefined, CLAUDE_CODE_USE_FOUNDRY: undefined, AWS_BEARER_TOKEN_BEDROCK: undefined,
   ANTHROPIC_FOUNDRY_API_KEY: undefined, ANTHROPIC_BASE_URL: undefined};
 const REFUSED = 'Bound account conversation unavailable; restore refused';
+const CLAUDE_HISTORY = 'Claude conversation history unavailable';
 
 /** The revision accountswitch.default_context derives for the default account of `kind` rooted at `root`, without a
  * folder variable (Claude's identity then says `implicit`). */
@@ -85,8 +84,8 @@ async function assertRefused(lab: Lab, error: RegExp | string): Promise<void> {
 
 const codexAgent = {type: 'codex', session_id: SID, argv: ['codex']};
 
-test('a default Claude session whose transcript is gone from its listable folder restarts as a plain shell', TIMEOUT, () =>
-  withLab(lab => assertShell(lab, 'claude', 0), {env, prepare: (home, confDir) => {
+test('a default Claude session whose transcript is gone keeps the recovery offer', TIMEOUT, () =>
+  withLab(lab => assertRefused(lab, CLAUDE_HISTORY), {env, prepare: (home, confDir) => {
     fs.rmSync(claudeTranscript(home));
     offer(confDir, h => ({default_context_revision: revision('claude', rootOf(h, 'claude'))}), home);
   }}));
@@ -97,8 +96,8 @@ test('a default Codex session whose rollout is gone from its listable folder res
     offer(confDir, h => ({agent: codexAgent, default_context_revision: revision('codex', rootOf(h, 'codex'))}), home);
   }}));
 
-test('a default session whose account folder is absent refuses the restore and keeps the offer', TIMEOUT, () =>
-  withLab(lab => assertRefused(lab, REFUSED), {env, prepare: (home, confDir) => {
+test('a default Claude session whose account folder is absent keeps the recovery offer', TIMEOUT, () =>
+  withLab(lab => assertRefused(lab, CLAUDE_HISTORY), {env, prepare: (home, confDir) => {
     fs.rmSync(path.join(home, '.claude'), {recursive: true});
     offer(confDir, h => ({default_context_revision: revision('claude', rootOf(h, 'claude'))}), home);
   }}));
@@ -137,7 +136,7 @@ test('a named account session without a conversation to resume refuses the resto
       agent: {type: 'claude', session_id: null, argv: ['claude']}}), home);
   }}));
 
-test('a default session resumed once, then lost with its transcript, restarts as a plain shell', TIMEOUT, () =>
+test('a default session resumed once, then lost with its transcript, keeps the recovery offer', TIMEOUT, () =>
   withLab(async lab => {
     const first = await lab.post({names: ['alpha']});
     assert.equal(first.json.results.alpha.resumed, true, `${first.text}\n${lab.mesh.output()}`);
@@ -155,11 +154,11 @@ test('a default session resumed once, then lost with its transcript, restarts as
     const claimsBefore = claims(lab);
     const answer = await lab.post({names: [name]});
     const result = answer.json.results[name];
-    assert.equal(result.ok, true, `${answer.text}\n${lab.mesh.output()}`);
-    assert.equal(result.resumed, false);
-    assert.match(result.note, /^Conversation not found: restarted as a plain shell/);
-    assert.ok(!lab.snapshotLost().some(item => item.name === name), 'the offer is consumed');
-    assert.equal(claims(lab), claimsBefore, 'the shell claims no conversation');
+    assert.equal(result.ok, false, `${answer.text}\n${lab.mesh.output()}`);
+    assert.equal(result.code, 'history-unavailable', JSON.stringify({result, entry}));
+    assert.equal(result.first_interaction, 'unknown');
+    assert.ok(lab.snapshotLost().some(item => item.name === name), 'the offer is retained');
+    assert.equal(claims(lab), claimsBefore, 'no new claim on the conversation');
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(lab.starts(), 1, 'the agent was not started again');
   }, {env, prepare: (home, confDir) =>

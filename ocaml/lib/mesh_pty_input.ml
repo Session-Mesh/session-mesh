@@ -7,7 +7,7 @@
 
 let capacity = 8 * 1024 * 1024
 
-type frame = Data of string * (unit -> bool) option | Control of string | Submit_delay | Submit_enter
+type frame = Data of string * (unit -> bool) option * bool | Control of string | Submit_delay | Submit_enter
 
 exception Retired_input
 
@@ -23,9 +23,10 @@ type t = {
   mutable closed : bool;
   mutable guarded_write : (Eio.Cancel.t * unit Eio.Promise.t) option;
   mutable fenced : bool;
+  before_input : unit -> bool;
 }
 
-let create name =
+let create ?(before_input = fun () -> true) name =
   let stopped, stop = Eio.Promise.create () in
   {
     name;
@@ -39,6 +40,7 @@ let create name =
     closed = false;
     guarded_write = None;
     fenced = false;
+    before_input;
   }
 
 let pending t = t.writing || t.bytes > 0 || not (Queue.is_empty t.frames)
@@ -95,7 +97,7 @@ let cancel_submit t =
    ESC [ O), X10 mouse (ESC [ M and three bytes >= 0x20), SGR mouse
    (ESC [ < n ; n ; n M|m), cursor position (ESC [ n ; n R) and device status
    (ESC [ n n). *)
-let terminal_reports_only data =
+let reports_only ~mouse data =
   let length = String.length data in
   let is_digit i = i < length && data.[i] >= '0' && data.[i] <= '9' in
   (* The index after one or more digits from [i], or None. *)
@@ -118,11 +120,11 @@ let terminal_reports_only data =
     else
       let i = i + 2 in
       if byte_is i 'I' || byte_is i 'O' then Some (i + 1)
-      else if byte_is i 'M' then
+      else if mouse && byte_is i 'M' then
         if i + 3 < length && String.for_all (fun c -> c >= ' ') (String.sub data (i + 1) 3)
         then Some (i + 4)
         else None
-      else if byte_is i '<' then
+      else if mouse && byte_is i '<' then
         match groups (i + 1) 3 with
         | Some j when byte_is j 'M' || byte_is j 'm' -> Some (j + 1)
         | _ -> None
@@ -137,7 +139,10 @@ let terminal_reports_only data =
   in
   length > 0 && all 0
 
-let enqueue_unchecked ?current t data =
+let terminal_reports_only = reports_only ~mouse:true
+let automatic_reports_only = reports_only ~mouse:false
+
+let enqueue_unchecked ?current ?(launch = false) t data =
   if t.closed then false
   else if data = "" then true
   else if String.length data > capacity - t.bytes then (
@@ -147,6 +152,7 @@ let enqueue_unchecked ?current t data =
         "ptyhost: %s: input dropped, program not reading (%d bytes pending)\n%!"
         t.name t.bytes);
     false)
+  else if not launch && not (automatic_reports_only data) && not (t.before_input ()) then false
   else
     (* Input that arrives while a wake's Enter waits withdraws that Enter and
        erases the notice's line (Ctrl-U) before the input: whoever types may
@@ -157,16 +163,17 @@ let enqueue_unchecked ?current t data =
       else data
     in
     t.bytes <- t.bytes + String.length data;
-    Queue.add (Data (data, current)) t.frames;
+    Queue.add (Data (data, current, launch)) t.frames;
     Eio.Condition.broadcast t.wake;
     true
 
-let enqueue ?current t data =
-  if t.fenced then false else enqueue_unchecked ?current t data
+let enqueue ?current ?launch t data =
+  if t.fenced then false else enqueue_unchecked ?current ?launch t data
 
 let enqueue_fenced t data =
   if not t.fenced || t.closed || data = ""
      || String.length data > capacity - t.bytes
+     || not (t.before_input ())
   then false
   else (
     t.bytes <- t.bytes + String.length data;
@@ -184,9 +191,10 @@ let enqueue_submit t data =
         "ptyhost: %s: input dropped, program not reading (%d bytes pending)\n%!"
         t.name t.bytes);
     false)
+  else if not (t.before_input ()) then false
   else (
     t.bytes <- t.bytes + length;
-    Queue.add (Data (data, None)) t.frames;
+    Queue.add (Data (data, None, false)) t.frames;
     Queue.add Submit_delay t.frames;
     Queue.add Submit_enter t.frames;
     Eio.Condition.broadcast t.wake;
@@ -213,13 +221,13 @@ let quiesce_guarded t clock timeout =
   (* A completed write can have later accepted frames behind it. Refuse the
      stop rather than retiring bytes for which the client already has an ACK. *)
   drained && not (Queue.fold (fun pending frame -> pending || match frame with
-    | Data (_, Some _) -> true | _ -> false) false t.frames)
+    | Data (_, Some _, _) -> true | _ -> false) false t.frames)
 
 let retire_guarded t =
   let kept = Queue.create () in
   Queue.iter
     (function
-      | Data (data, Some _) -> t.bytes <- t.bytes - String.length data
+      | Data (data, Some _, _) -> t.bytes <- t.bytes - String.length data
       | frame -> Queue.add frame kept)
     t.frames;
   Queue.clear t.frames;
@@ -231,8 +239,14 @@ let retire_guarded t =
       Eio.Cancel.cancel context Retired_input;
       Eio.Promise.await finished
 
-let run t clock sink =
-  let guarded frame current data =
+let run ?(before_input = fun () -> ()) ?(after_input = fun () -> ()) t clock sink =
+  let deliver ~launch data =
+    let interaction = not launch && not (automatic_reports_only data) in
+    if interaction then before_input ();
+    Eio.Flow.write sink [Cstruct.of_string data];
+    if interaction then after_input ()
+  in
+  let guarded frame current data launch =
     if current () && not t.closed
        && Option.fold ~none:false ~some:(( == ) frame) (Queue.peek_opt t.frames) then
       let finished, finish = Eio.Promise.create () in
@@ -244,7 +258,7 @@ let run t clock sink =
           try
             Eio.Cancel.sub (fun context ->
                 t.guarded_write <- Some (context, finished);
-                Eio.Flow.write sink [Cstruct.of_string data])
+                deliver ~launch data)
           with Eio.Cancel.Cancelled Retired_input -> ())
   in
   let rec write () =
@@ -267,15 +281,15 @@ let run t clock sink =
         if Queue.is_empty t.frames then t.dropping <- false;
         t.writing <- true;
         Fun.protect ~finally:(fun () -> t.writing <- false) (fun () ->
-            Eio.Flow.write sink [ Cstruct.of_string "\r" ]);
+            deliver ~launch:false "\r");
         Eio.Fiber.yield ();
         write ()
-    | Some (Data (data, current) as frame) ->
+    | Some (Data (data, current, launch) as frame) ->
         t.writing <- true;
         Fun.protect ~finally:(fun () -> t.writing <- false) (fun () ->
           match current with
-          | None -> Eio.Flow.write sink [ Cstruct.of_string data ]
-          | Some current -> guarded frame current data);
+          | None -> deliver ~launch data
+          | Some current -> guarded frame current data launch);
         if
           not t.closed
           && Option.fold ~none:false ~some:(( == ) frame) (Queue.peek_opt t.frames)
@@ -289,7 +303,7 @@ let run t clock sink =
         t.writing <- true;
         Fun.protect
           ~finally:(fun () -> t.writing <- false)
-          (fun () -> Eio.Flow.write sink [ Cstruct.of_string data ]);
+          (fun () -> deliver ~launch:false data);
         if not t.closed && Option.fold ~none:false ~some:(( == ) frame) (Queue.peek_opt t.frames) then (
           ignore (Queue.take t.frames);
           t.bytes <- t.bytes - String.length data;

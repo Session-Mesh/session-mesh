@@ -299,6 +299,7 @@ type session = {
   demo_capability : string option;
   pid : int;
   cwd : string;
+  first_interaction : Mesh_first_interaction.t option ref;
   mutable meta : Yojson.Basic.t;
       (** Replaced only by the [start_if] that follows a [stop_agent_if]. *)
   mutable created : float;
@@ -424,7 +425,7 @@ let conditional_input_capability = `String "conditional_input_v1"
    account's processes). *)
 let session_json ?(relaunch = true) s =
   `Assoc
-    [
+    ([
       ("name", `String s.name);
       ("pid", `Int s.pid);
       ("cwd", `String s.cwd);
@@ -446,7 +447,11 @@ let session_json ?(relaunch = true) s =
            if relaunch then
              [ `String "agent_relaunch_v1"; `String "agent_relaunch_bound_v1"; `String "agent_relaunch_pi_v1" ]
            else []) );
-    ]
+    ] @ match !(s.first_interaction) with
+    | None -> []
+    | Some evidence -> [
+        ("first_interaction_nonce", Yojson.Safe.to_basic (Mesh_first_interaction.nonce evidence));
+        ("first_interaction_sid", Yojson.Safe.to_basic (Mesh_first_interaction.sid evidence)) ])
 
 (* A dirty human-input lease defers agent wakes. Its client may never come
    back to release it (the tab was closed): once no connection of that client
@@ -567,7 +572,7 @@ let type_when_ready ?(clear_line = false) env s command =
       let line = command ^ "\r" in
       if Option.is_none s.switch_input_fence then (
         s.launch_pending <- false;
-        if Mesh_pty_input.enqueue s.input
+        if Mesh_pty_input.enqueue ~launch:(not clear_line) s.input
              (if clear_line then Mesh_pty_agent_stop.clear_line ^ line else line)
         then s.last_input <- Eio.Time.now clock))
     else wait ()
@@ -654,6 +659,9 @@ let stop_agent clients env s agent expected =
     when (Option.is_some s.switch_input_fence && s.command_started)
          || Eio.Time.now (Eio.Stdenv.clock env) -. s.last_input < agent_start_window ->
       agent_refusal "agent_starting"
+  | Some (_, _) when not (try Option.iter Mesh_first_interaction.before_input !(s.first_interaction); true
+                            with Unix.Unix_error _ | Sys_error _ | End_of_file -> false) ->
+      agent_refusal "input_pending"
   | Some (foreground, initial_identities) -> (
       let initial_epoch = s.input_signal_epoch in
       let group =
@@ -745,6 +753,7 @@ let stop_agent clients env s agent expected =
             Hashtbl.filter_map_inplace legacy s.lease_connections;
             Hashtbl.filter_map_inplace legacy s.lease_expires;
             let now = Eio.Time.now clock in
+            s.first_interaction := None;
             s.created <- (if now > s.created then now else Float.succ s.created);
             (* An [observe] replay of this incarnation holds no byte read
                before this point. Bytes read after it are this incarnation's
@@ -831,7 +840,7 @@ let bound_selection sessions fields ~operation ~geometry =
   | Some s -> (s, size)
 
 let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_observation_hook ?(preset = None)
-    ?(agent_presets = None) ?(isolated_agent = None)
+    ?(agent_presets = None) ?(isolated_agent = None) ?interaction_directory
     ?(update = Mesh_update_host.create ()) env sw sessions owned reservations
     pending stopping observer =
   (* One closure per host lifetime, never per client connection. No fallback if
@@ -986,6 +995,24 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
           (List.map
              (session_json ~relaunch:(Option.is_none isolated_agent))
              !sessions)
+    | Some (`String "record_interaction_if") -> (
+        let keys = List.sort compare (List.map fst fields) in
+        let confirmed = match get "confirmed" with
+          | None when keys = ["created"; "name"; "op"] -> false
+          | Some (`Bool b) when keys = ["confirmed"; "created"; "name"; "op"] -> b
+          | _ -> invalid_arg "interaction" in
+        if !stopping then invalid_arg "interaction";
+        let created = match get "created" with
+          | Some (`Float f) -> f | Some (`Int i) -> float_of_int i | _ -> invalid_arg "created" in
+        match get "name" with
+        | Some (`String name) ->
+            (match List.find_opt (fun s -> s.name = name && s.created = created && s.alive && not s.finishing) !sessions with
+             | Some s -> Option.iter (fun evidence ->
+                   Mesh_first_interaction.before_input evidence;
+                   if confirmed then Mesh_first_interaction.after_input evidence) !(s.first_interaction);
+                 `Assoc [("ok", `Bool true)]
+             | None -> `Assoc [("ok", `Bool false)])
+        | _ -> invalid_arg "name")
     | Some (`String "update_notice") ->
         (* The latest answer of the release check, from memory: no request, no
            file. [null] when no newer release is announced. *)
@@ -1666,7 +1693,12 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                       Eio.Switch.on_release child_sw (fun () ->
                           Eio_unix.Fd.close (Eio_unix.Pty.pty terminal));
                       let now = Eio.Time.now (Eio.Stdenv.clock env) in
-                      let input = Mesh_pty_input.create name in
+                      let first_interaction = ref (Option.bind interaction_directory (fun directory ->
+                        if Option.is_none command then None else
+                          Mesh_first_interaction.create ~directory ~name ~cwd ~created:now meta)) in
+                      let input = Mesh_pty_input.create ~before_input:(fun () ->
+                        try Option.iter Mesh_first_interaction.before_input !first_interaction; true
+                        with Unix.Unix_error _ | Sys_error _ | End_of_file -> false) name in
                       let output_reader = Mesh_pty_output.Reader.create () in
                       (* The host sets 50x200 before spawn. Once a native resize
                          changes that geometry, a raw replay is no longer a
@@ -1716,6 +1748,7 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                           pid = Eio.Process.pid process;
                           cwd;
                           meta;
+                          first_interaction;
                           created = now;
                           activity = now;
                           alive = true;
@@ -1777,7 +1810,10 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                       let eof, end_output = Eio.Promise.create () in
                       let status, end_process = Eio.Promise.create () in
                       Eio.Fiber.fork ~sw:child_sw (fun () ->
-                          Mesh_pty_input.run input (Eio.Stdenv.clock env)
+                          Mesh_pty_input.run
+                            ~before_input:(fun () -> Option.iter Mesh_first_interaction.before_input !(s.first_interaction))
+                            ~after_input:(fun () -> Option.iter Mesh_first_interaction.after_input !(s.first_interaction))
+                            input (Eio.Stdenv.clock env)
                             (Eio_unix.Pty.sink terminal));
                       Eio.Fiber.fork ~sw:child_sw (fun () ->
                           let buffer = Cstruct.create 65536 in
@@ -3220,7 +3256,7 @@ let run_impl ~clients ?project_store_hook ?project_observation_hook
     let update = Mesh_update_host.create () in
     let dispatch_owned =
       dispatch ~clients ?project_store_hook ?project_observation_hook ~preset
-        ~agent_presets ~isolated_agent ~update env sw sessions owned
+        ~agent_presets ~isolated_agent ~interaction_directory:directory ~update env sw sessions owned
         reservations pending stopping observer
     in
     let stop, resolve = Eio.Promise.create () in

@@ -316,6 +316,27 @@ let record_listing config ~recorded mesh ~order ~read_at
             match List.find_opt (fun s -> same_incarnation (member "name" s, member "created" s)
                                       (member "name" row, member "created" row)) raw with
             | Some s -> (
+                let row = match member "first_interaction_nonce" s, member "first_interaction_sid" s with
+                  | (`String reference as nonce), (`String _ as sid) ->
+                      let row = set "first_interaction_nonce" nonce row in
+                      let agent = member "agent" row in
+                      (* A transcript observed in the exact account is positive
+                         evidence even if it is later removed. The reference
+                         in an older snapshot cannot restore empty evidence. *)
+                      (if member "type" agent = `String "claude"
+                          && member "session_id" agent = sid then
+                         let confirmed = Rows.truthy (member "last" agent)
+                             || Rows.truthy (member "said" agent) in
+                         if confirmed || member "updated" agent <> `Null then
+                           Option.iter (fun directory ->
+                             ignore (Mesh_first_interaction.revoke ~confirmed ~directory
+                               ~name:(name_of row) ~created:(numeric (member "created" row))
+                               ~nonce:reference ())) (Mesh_first_interaction.directory ()));
+                      (match agent with
+                      | `Assoc _ when member "type" agent = `String "claude"
+                          && member "session_id" agent = `Null -> set "agent" (set "session_id" sid agent) row
+                      | _ -> row)
+                  | _ -> row in
                 match List.assoc_opt "startup_arguments_digest" (Rows.meta s) with
                 | Some (`String _ as digest) -> set "startup_arguments_digest" digest row
                 | Some _ | None -> row)

@@ -109,7 +109,7 @@ let run ~install ~home case =
       let calls = ref [] in
       let native = json "native" case = `Bool true in
       let f =
-        if op = "verified" then Restore_launch.verified_restore_context ~native ~environ ~home
+        if op = "verified" then Restore_launch.verified_restore_context ~empty:false ~native ~environ ~home
         else Restore_launch.restore_launch_context ~native ~environ
       in
       with_calls calls

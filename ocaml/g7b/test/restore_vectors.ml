@@ -122,7 +122,9 @@ module Env = struct
     record [ `String "default_root_listable"; `String known_agent ];
     match outcome (stub "default_root_listable") with Ok v -> G7b_py.truthy v | Error _ -> false
 
-  let verified_restore_context e =
+  let first_interaction e = match field e "first_interaction" with `String s -> s | _ -> "unknown"
+
+  let verified_restore_context ?empty:_ e =
     record [ `String "verified_restore_context"; name_of e ];
     Result.map (function `Null -> None | c -> Some c) (outcome (stub "verified_restore_context"))
 

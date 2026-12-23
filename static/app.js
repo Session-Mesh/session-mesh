@@ -8516,6 +8516,60 @@ function restoreUnsent(out) {
   return out.error === null ? "" : t("restore.notSent", { n: out.unsent.length, error: out.error });
 }
 
+// These recovery actions carry the exact offer and account binding returned by
+// the server. An ordinary batch restore never requests empty recovery.
+/** @param {Array<[string, any]>} failures */
+function showRestoreHistory(failures) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "restore-rebind restore-history";
+  const heading = document.createElement("h2");
+  heading.id = "restore-history-title";
+  heading.textContent = t("restore.history.title");
+  dialog.setAttribute("aria-labelledby", heading.id);
+  dialog.append(heading);
+  for (const [name, initial] of failures) {
+    const section = document.createElement("section");
+    const title = document.createElement("h3"); title.textContent = name;
+    const detail = document.createElement("p");
+    const status = document.createElement("p"); status.setAttribute("role", "status");
+    const retry = document.createElement("button"); retry.className = "btn"; retry.textContent = t("restore.history.retry");
+    const empty = document.createElement("button"); empty.className = "btn primary"; empty.textContent = t("restore.history.emptyAction");
+    const actions = document.createElement("div"); actions.className = "restore-actions"; actions.append(retry, empty);
+    section.append(title, detail, actions, status); dialog.append(section);
+    let offer = initial;
+    const update = () => {
+      const finish = offer.code === "recovery-interrupted";
+      const knownEmpty = offer.first_interaction === "empty" && offer.recovery;
+      detail.textContent = t(finish ? "restore.history.interrupted" : knownEmpty ? "restore.history.knownEmpty" : "restore.history.unknown");
+      retry.textContent = t(finish ? "restore.history.finishAction" : "restore.history.retry");
+      empty.hidden = !knownEmpty;
+    };
+    /** @param {boolean} asEmpty */
+    const recover = async (asEmpty) => {
+      if (restoreBusy) return;
+      restoreBusy = true; retry.disabled = empty.disabled = true; status.textContent = "";
+      try {
+        const body = { names: [name], expected: offer.expected,
+          recovery: {...offer.recovery, mode: asEmpty ? "empty" : offer.recovery.mode} };
+        const r = await requestLocal("/api/restore", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+        if (!r.ok) { status.textContent = serverText(await r.text()); return; }
+        const result = (await r.json()).results?.[name];
+        if (result?.ok) { detail.textContent = t("restore.done", {n: 1}); actions.hidden = true; }
+        else if (result?.code === "history-unavailable") { offer = result; update(); status.textContent = serverText(result.error); }
+        else status.textContent = serverText(result?.error) || t("restore.history.failed");
+      } catch { status.textContent = t("restore.history.failed"); }
+      finally { restoreBusy = false; retry.disabled = empty.disabled = false; restoreKey = ""; await refresh(); }
+    };
+    retry.addEventListener("click", () => recover(false));
+    empty.addEventListener("click", () => recover(true));
+    update();
+  }
+  const close = document.createElement("button"); close.className = "btn ghost"; close.textContent = t("restore.history.keep");
+  close.addEventListener("click", () => dialog.close());
+  dialog.append(close); document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), {once:true}); dialog.showModal();
+}
+
 async function restoreGo() {
   if (localActionUnavailable()) return;
   const names = restoreChosen();
@@ -8528,6 +8582,8 @@ async function restoreGo() {
     const unsent = restoreUnsent(out);
     if (!out.sent.length) { flash(out.error); return; }   // nothing answered: the refusal alone, as before
     const bad = Object.entries(out.results).filter(([, r]) => !r.ok);
+    const history = bad.filter(([, r]) => ["history-unavailable", "recovery-interrupted"].includes(r.code) && r.expected && r.recovery);
+    if (history.length) showRestoreHistory(history);
     const notes = Object.values(out.results).map((r) => r.note).filter(Boolean);
     const warnings = restoreWarnings(out.results);
     const done = bad.length ? restoreFailures(bad)

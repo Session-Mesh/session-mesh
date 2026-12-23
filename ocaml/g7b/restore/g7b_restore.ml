@@ -59,7 +59,8 @@ module type ENV = sig
   val native_profile_mode : unit -> bool
   val validate_default_restore : known_agent:string -> revision:json -> unit G7b_error.r
   val default_root_listable : known_agent:string -> bool
-  val verified_restore_context : json -> context option G7b_error.r
+  val verified_restore_context : ?empty:bool -> json -> context option G7b_error.r
+  val first_interaction : json -> string
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r
   val new_session : ?before_send:(unit -> unit G7b_error.r) -> G7b_launch.start -> string G7b_error.r
@@ -344,6 +345,39 @@ module Make (E : ENV) = struct
         else Ok () in
       Ok ()
 
+  let recovery_binding ~mode entry =
+    `Assoc ([ ("mode", `String mode); ("account", get entry "account");
+             ("revision", if get entry "account" = `Null then get entry "default_context_revision"
+                           else get entry "account_context_revision");
+             ("nonce", get entry "first_interaction_nonce") ]
+            @ if mode = "finish" then [ ("intent", marker_field entry "nonce") ] else [])
+
+  let missing_history entry h =
+    G7b_py.is_dict (get entry "agent") && get (get entry "agent") "type" = `String "claude"
+    && G7b_py.truthy (get (get entry "agent") "session_id")
+    && text_of h = "Bound account conversation unavailable; restore refused"
+
+  let history_expected entry =
+    `Assoc [ ("name", get entry "name"); ("created", get entry "created");
+             ("cwd", get entry "cwd"); ("agent_kind", `String "claude");
+             ("resume_id", get (get entry "agent") "session_id") ]
+
+  let bound_claude entry =
+    let agent = get entry "agent" in
+    G7b_py.is_dict agent && get agent "type" = `String "claude"
+    && (G7b_py.truthy (get entry "account_context_revision")
+        || G7b_py.truthy (get entry "default_context_revision"))
+
+  let history_refusal entry =
+    let evidence = E.first_interaction entry in
+    let* empty = if evidence = "empty" then
+        (match E.verified_restore_context ~empty:true entry with
+         | Ok _ -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false)
+      else Ok false in
+    Ok (result "history-unavailable" "not-started" "Claude conversation history unavailable"
+          ([ ("first_interaction", `String (if empty then "empty" else if evidence = "interacted" then evidence else "unknown"));
+             ("expected", history_expected entry); ("recovery", recovery_binding ~mode:"history" entry) ]))
+
   let create_restored st running name entry reason nonce =
     let agent = entry.%{"agent"} in
     let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
@@ -377,7 +411,8 @@ module Make (E : ENV) = struct
     match attempt with
     | Error (Http ({ status = Bad_request | Conflict | Forbidden; _ } as h))
     | Error (Http ({ cls = Gemini_settings_refused; _ } as h)) ->
-        Ok (Error (fail_json (text_of h)))
+        if missing_history entry h then Result.map (fun r -> Error r) (history_refusal entry)
+        else Ok (Error (fail_json (text_of h)))
     | Error ((Http { cls = Creation_uncertain; _ } | Cancelled) as e) ->
         hold_offer st name entry.%{"created"};
         if resumable then running := sid () :: !running;
@@ -488,6 +523,13 @@ module Make (E : ENV) = struct
                   let artifacts_required = get marker "artifacts_empty_confirmed" <> `Bool true in
                   complete_restored ~artifacts_required name entry name ~resumable
                     (str_opt (get marker "ordinary_reason")) (Some (nonce, get marker "created"))
+              | `Null, `String _ when bound_claude entry ->
+                  let* resolved, _ = E.restore_identity entry in
+                  if G7b_py.truthy (get (get resolved "agent") "session_id") then
+                    Ok (result "recovery-interrupted" "uncertain"
+                          "Claude recovery interrupted; complete the recorded restore"
+                          [("expected", history_expected resolved); ("recovery", recovery_binding ~mode:"finish" resolved)])
+                  else Ok (fail_json restoring_refusal)
               | _ -> Ok (fail_json restoring_refusal))
           | Some _ | None -> Ok (fail_json restoring_refusal))
         else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
@@ -497,7 +539,15 @@ module Make (E : ENV) = struct
           let agent = entry.%{"agent"} in
           let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
           if resumable && List.mem (G7b_py.to_str agent.%{"session_id"}) !running then
-            Ok (fail_json "This conversation is already running (another session): nothing was restarted")
+            let refusal = fail_json "This conversation is already running (another session): nothing was restarted" in
+            if agent_type agent = "claude"
+               && (G7b_py.truthy (get entry "account_context_revision")
+                   || G7b_py.truthy (get entry "default_context_revision")) then
+              (match E.verified_restore_context entry with
+               | Error (Http h) when missing_history entry h -> history_refusal entry
+               | Error Cancelled -> Error Cancelled
+               | _ -> Ok refusal)
+            else Ok refusal
           else
             let* refusal = match validate_page_fallback ~offered entry reason with
               | Ok () -> Ok None
@@ -555,7 +605,8 @@ module Make (E : ENV) = struct
   let expected_body body =
     match body with
     | `Assoc l
-      when List.sort_uniq compare (List.map fst l) = [ "expected"; "names" ] -> (
+      when List.sort_uniq compare (List.map fst l) = [ "expected"; "names" ]
+        || List.sort_uniq compare (List.map fst l) = [ "expected"; "names"; "recovery" ] -> (
         match E.parse_expected (G7b_py.item body "expected") with
         | Error m -> Error (bad_request m)
         | Ok expected ->
@@ -563,7 +614,7 @@ module Make (E : ENV) = struct
             else Error (bad_request "names: exactly [expected.name]"))
     | _ -> Error (bad_request "a guarded restore is exactly {names: [name], expected: {...}}")
 
-  let precheck_exact st name entry running =
+  let precheck_exact ~empty st name entry running =
     let agent = entry.%{"agent"} in
     let sid = if G7b_py.truthy agent then agent.%{"session_id"} else `Null in
     if G7b_py.truthy agent && not (G7b_py.truthy sid) then
@@ -576,8 +627,9 @@ module Make (E : ENV) = struct
         if G7b_py.truthy sid
            && (G7b_py.truthy (get entry "account_context_revision") || G7b_py.truthy (get entry "default_context_revision"))
         then
-          match E.verified_restore_context entry with
+          match E.verified_restore_context ~empty entry with
           | Ok _ -> Ok None
+          | Error (Http h) when not empty && missing_history entry h -> Result.map Option.some (history_refusal entry)
           | Error (Http ({ status = Bad_request | Conflict | Forbidden | Service_unavailable; _ } as h)) ->
               Ok (Some (result "launch-refused" "not-started" (text_of h) [ ("status", `Int (code h.status)) ]))
           | Error e -> Error e
@@ -601,17 +653,26 @@ module Make (E : ENV) = struct
               Ok (Some (result "target-occupied" "not-started" G7b_launch.name_taken []))
             else Ok None
 
-  let create_exact name entry (intent : Intent.t) =
+  let create_exact ~empty name entry (intent : Intent.t) =
     let agent = entry.%{"agent"} in
     let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
     let attempt =
-      let* context = if resumable then E.verified_restore_context entry else Ok None in
+      let* context = if resumable then E.verified_restore_context ~empty entry else Ok None in
       let* command =
-        if resumable then Result.map (fun argv -> Some (G7b_py.shlex_join argv)) (E.resume_argv agent context)
+        if resumable then
+          let* argv = E.resume_argv agent context in
+          if empty then
+            match argv with
+            | program :: "--resume" :: sid :: rest when sid = G7b_py.to_str agent.%{"session_id"} ->
+                Ok (Some (G7b_py.shlex_join (program :: "--session-id" :: sid :: rest)))
+            | _ -> Error (conflict "Empty resume refused; launch command unavailable")
+          else Ok (Some (G7b_py.shlex_join argv))
         else Ok None
       in
       let kind = if resumable then Some (agent_type agent) else None in
-      E.new_session
+      let before_send = if empty then Some (fun () ->
+          Result.map ignore (E.verified_restore_context ~empty:true entry)) else None in
+      E.new_session ?before_send
         {
           (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
           command;
@@ -621,7 +682,7 @@ module Make (E : ENV) = struct
           exact = true;
           nonce = Some intent.nonce;
           conversation =
-            (if resumable then Some (agent_type agent, G7b_py.to_str agent.%{"session_id"}, "launch:restore") else None);
+            (if resumable then Some (agent_type agent, G7b_py.to_str agent.%{"session_id"}, (if empty then "launch:empty_restore" else "launch:restore")) else None);
           account = (if resumable then str_opt (get entry "account") else None);
           default_context_revision = (if resumable then str_opt (get entry "default_context_revision") else None);
           account_revision = account_revision entry ~context ~resumable;
@@ -636,8 +697,8 @@ module Make (E : ENV) = struct
         else Ok (Some (result "launch-refused" "not-started" text [ ("status", `Int (code h.status)) ]))
     | Error e -> Error e
 
-  let start_exact ~artifacts_required st name entry running =
-    let* refusal = precheck_exact st name entry running in
+  let start_exact ~empty ~artifacts_required st name entry running =
+    let* refusal = precheck_exact ~empty st name entry running in
     match refusal with
     | Some r -> Ok (Error r)
     | None -> (
@@ -659,7 +720,7 @@ module Make (E : ENV) = struct
               if G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} then [ G7b_py.to_str agent.%{"session_id"} ]
               else []
             in
-            match guard (fun () -> create_exact name entry intent) with
+            match guard (fun () -> create_exact ~empty name entry intent) with
             | Error Cancelled ->
                 remember_conversations st conversation;
                 Error Cancelled
@@ -820,7 +881,7 @@ module Make (E : ENV) = struct
         Some { Intent.nonce; created = (match G7b_py.get marker "created" with Some c -> Some c | None -> None) }
     | _ -> None
 
-  let restore_exact st expected =
+  let restore_exact ?(recovery = `Null) st expected =
     guard @@ fun () ->
     let name = G7b_py.to_str expected.%{"name"} in
     E.with_lock `Restore @@ fun () ->
@@ -842,9 +903,18 @@ module Make (E : ENV) = struct
           match refusal with
           | Some r -> Ok r
           | None -> (
+              let mode = if G7b_py.is_dict recovery then get recovery "mode" else `Null in
+              let empty = mode = `String "empty" in
+              let recover = recovery <> `Null in
               let marker = G7b_py.get_or_null entry "restoring" in
               let field name = if G7b_py.is_dict marker then get marker name else `Null in
-              if field "ordinary_resumed" <> `Null then
+              if recover && ((mode <> `String "empty" && mode <> `String "history" && mode <> `String "finish")
+                             || not (G7b_py.eq recovery (recovery_binding ~mode:(G7b_py.to_str mode) entry))
+                             || not (bound_claude entry)
+                             || (mode = `String "finish" && marker = `Null)
+                             || (empty && marker = `Null && E.first_interaction entry <> "empty")) then
+                Ok (result "expected-mismatch" "not-started" "Claude recovery refused; the recovery offer changed" [])
+              else if field "ordinary_resumed" <> `Null then
                 Ok (result "restore-interrupted" "uncertain"
                       "A page restore is in progress for this offer: repeat the page restore, or discard the offer" [])
               else if marker = `Null && E.unavailable_pi_profile_offer entry then
@@ -858,7 +928,7 @@ module Make (E : ENV) = struct
                 let* marked =
                   if marker = `Null then
                     Result.map (Result.map (fun i -> `Intent i))
-                      (start_exact ~artifacts_required st name entry running)
+                      (start_exact ~empty ~artifacts_required st name entry running)
                   else
                     match intent_of_marker marker with
                     | Some i -> Ok (Ok (`Intent i))
@@ -874,8 +944,9 @@ module Make (E : ENV) = struct
     let* () = E.declared_accounts () in
     if G7b_py.get body "expected" <> None then
       let* expected = expected_body body in
-      let* r = restore_exact st expected in
+      let* r = restore_exact ~recovery:(get body "recovery") st expected in
       Ok (G7b_body.json (`Assoc [ ("results", `Assoc [ (G7b_py.to_str (G7b_py.item expected "name"), r) ]) ]))
+    else if get body "recovery" <> `Null then Error (bad_request "Recovery requires an exact restore offer")
     else
       let* names = names_of body in
       E.with_lock `Restore @@ fun () ->

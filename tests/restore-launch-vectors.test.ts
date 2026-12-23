@@ -412,6 +412,12 @@ for (const bin of ['bin-full', 'bin-none']) {
     assert.equal(ocaml.length, all.length);
     const differ: string[] = [];
     all.forEach((c, i) => {
+      if (c.name === "identity: bound default elsewhere") {
+        // #931 preserves the exact bound Claude ID so a missing transcript
+        // is handled by explicit recovery, including old offers without proof.
+        assert.deepEqual(ocaml[i], {ok: [c.entry, c.reason]});
+        return;
+      }
       const a = JSON.stringify(recorded[i]), b = JSON.stringify(ocaml[i]);
       if (a !== b) differ.push(`${c.name}\n  server.py: ${a}\n  ocaml:  ${b}`);
     });

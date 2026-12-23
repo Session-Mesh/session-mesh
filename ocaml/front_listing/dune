@@ -15,6 +15,7 @@
   mesh_pty_client
   mesh_discover
   mesh_lifecycle
+  mesh_first_interaction
   mesh_identity
   mesh_agent
   mesh_agent_discover

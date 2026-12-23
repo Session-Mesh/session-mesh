@@ -116,6 +116,7 @@ type entry = {
   account_context_revision : Revision.t option;
   default_context_revision : Revision.t option;
   restoring : marker option;
+  first_interaction_nonce : string option;
 }
 
 type state = { host : Host.t option; live : entry list; lost : entry list }
@@ -236,6 +237,8 @@ let valid_entry (raw : json) =
                   account_context_revision = account_rev;
                   default_context_revision;
                   restoring = valid_marker (Py.get raw "restoring");
+                  first_interaction_nonce = (match Py.get raw "first_interaction_nonce" with
+                    | `String n when Nonce.of_string n <> None -> Some n | _ -> None);
                 })
       | _ -> None)
   | _ -> None
@@ -269,6 +272,7 @@ let entry_to_json e : json =
      ]
     @ (match e.account with Some a -> [ ("account", str a) ] | None -> [])
     @ (match e.account_context_revision with Some r -> [ ("account_context_revision", str r) ] | None -> [])
+    @ (match e.first_interaction_nonce with Some n -> [ ("first_interaction_nonce", str n) ] | None -> [])
     @ (match e.default_context_revision with Some r -> [ ("default_context_revision", str r) ] | None -> [])
     @
     match e.restoring with
@@ -340,6 +344,7 @@ let entry_of (session : json) =
         ("account", Py.get session "account");
         ("account_context_revision", Py.get session "account_context_revision");
         ("default_context_revision", Py.get session "default_context_revision");
+        ("first_interaction_nonce", Py.get session "first_interaction_nonce");
       ])
 
 let entries (raw : json) = match raw with `List l -> List.filter_map valid_entry l | _ -> []

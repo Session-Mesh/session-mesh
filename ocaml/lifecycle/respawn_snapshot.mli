@@ -114,6 +114,7 @@ type entry = private {
   account_context_revision : Revision.t option;  (** Only with [account]. *)
   default_context_revision : Revision.t option;  (** Never with an account. *)
   restoring : marker option;
+  first_interaction_nonce : string option;
 }
 
 type state = private { host : Host.t option; live : entry list; lost : entry list }

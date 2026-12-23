@@ -9,6 +9,32 @@ open G7b_error
 
 type json = Yojson.Safe.t
 
+(* Only a fully understood, non-resuming Claude command can establish an
+   empty incarnation. In particular positional prompts in legacy launch
+   options are not mistaken for an option-only launch. *)
+let claude_empty_command command sid =
+  let kind = Launch_agent.Resumable.Claude in
+  match Option.bind command (fun command -> Result.to_option (Launch_shlex.split command)) with
+  | None -> false
+  | Some argv ->
+      match Launch_entry.entry_args kind argv with
+      | None -> false
+      | Some args ->
+          let groups, tail = Launch_grammar.settings_option_groups kind ~saved:false args in
+          tail = [] && List.mem [ "--session-id"; sid ] groups
+          && List.for_all (function
+            | ["--session-id"; id] -> id = sid
+            | arg :: values ->
+                let name = match Launch_grammar.short_option kind arg with
+                  | Some (name, _) -> name
+                  | None -> Launch_text.before_equals arg in
+                (match Launch_grammar.category kind name with
+                 | Some Keep_multi ->
+                     if String.contains arg '=' then values = [] else List.length values = 1
+                 | Some (Keep_value | Keep_optional | Keep_flag) -> true
+                 | _ -> false)
+            | [] -> false) groups
+
 module Claimed = struct
   type t = { session : json }
 end
@@ -360,6 +386,12 @@ module Make (E : ENV) = struct
     let opt = function Some v -> `String v | None -> `Null in
     let meta =
       [ ("agent", opt s.agent); ("known_agent", opt known); ("nonce", `String nonce) ]
+      @ (match s.conversation with
+        | Some ("claude", sid, ("launch:session_id" | "launch:empty_restore" | "launch:restore" as origin))
+          when Option.is_some context ->
+            [ ("first_interaction_sid", `String sid);
+              ("first_interaction_empty", `Bool (origin <> "launch:restore" && s.startup_arguments = [] && claude_empty_command s.command sid)) ]
+        | _ -> [])
       @ (match s.startup_arguments with
         | [] -> []
         | args -> [ ("startup_arguments_digest", `String (Startup_arguments.digest args)) ])

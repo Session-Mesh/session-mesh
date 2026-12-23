@@ -115,7 +115,7 @@ let session_agent (reply : json) ~name ~created =
         raise Python_error
   in
   let rec find = function
-    | [] -> (None, `Null, `Null)
+    | [] -> (None, `Null, `Null, None)
     | `Assoc item :: rest ->
         if get item "name" = `String name && same_created (get item "created") created
         then
@@ -130,7 +130,10 @@ let session_agent (reply : json) ~name ~created =
           let agent =
             match agent with `String a when a <> "" -> Some a | _ -> None
           in
-          (agent, get item "pid", get item "created")
+          let tracked = match get item "first_interaction_nonce" with
+            | `String nonce -> Some nonce
+            | `Null | `Bool _ | `Float _ | `Int _ | `Intlit _ | `List _ | `Assoc _ -> None in
+          (agent, get item "pid", get item "created", tracked)
         else find rest
     | (`List _ | `String _ | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _)
       :: _ ->
@@ -190,11 +193,11 @@ let rec event hub (agent_proof : Auth.agent Auth.request)
                 | exception Python_error ->
                     Json_api.respond
                       (Json_api.error ~request Json_api.Internal_server_error)
-                | agent, leader, listed_created ->
-                    answer hub effects ~name ~created ~listed_created ~nonce
+                | agent, leader, listed_created, tracked ->
+                    answer hub effects ~name ~created ~listed_created ~nonce ~tracked
                       ~incarnation ev ~agent ~leader)))
 
-and answer hub effects ~name ~created ~listed_created ~nonce ~incarnation ev
+and answer hub effects ~name ~created ~listed_created ~nonce ~tracked ~incarnation ev
     ~agent ~leader =
   let detail = Option.value ~default:[] ev.Hook_event.detail in
   let reason = Front_state.call hub (Front_state.Foreign (incarnation, ev, agent)) in
@@ -230,7 +233,24 @@ and answer hub effects ~name ~created ~listed_created ~nonce ~incarnation ev
            reported);
       applied_false reason
   | None -> (
-      match
+      (* Hooks are another authoritative input source. Withdraw empty evidence
+         before acknowledging a Claude activity report, even when it did not
+         come from a PTY write or the native mail socket. *)
+      let recorded = match agent, tracked with
+        | Some "claude", Some tracked when tracked = nonce ->
+            let confirmed = get detail "hook" = `String "UserPromptSubmit" in
+            (match effects.host (`Assoc [("op", `String "record_interaction_if");
+                         ("name", `String name); ("created", listed_created);
+                         ("confirmed", `Bool confirmed)]) with
+             | Front_state.Reply (`Assoc fields) when get fields "ok" = `Bool true -> true
+             | Front_state.Reply _ | Front_state.Refused _ | Front_state.Refused_not_text | Front_state.Unreachable ->
+                 Eio_unix.run_in_systhread (fun () ->
+                   match Mesh_first_interaction.directory () with
+                   | None -> false
+                   | Some directory -> Mesh_first_interaction.revoke ~confirmed ~directory ~name ~created ~nonce ()))
+        | _ -> true in
+      if not recorded then Json_api.respond (Json_api.text 503 "First interaction evidence could not be recorded")
+      else match
         Front_state.call hub
           (Front_state.Record { incarnation; event = ev; pi_process })
       with

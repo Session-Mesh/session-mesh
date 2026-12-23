@@ -66,6 +66,11 @@
  (libraries mcp-kit mcp-kit.stdio yojson unix))
 
 (library
+ (name mesh_first_interaction)
+ (modules mesh_first_interaction)
+ (libraries mesh_platform yojson unix))
+
+(library
  (name mesh_pty_support)
  (modules
   mesh_pty_client_policy
@@ -100,6 +105,7 @@
   mesh_project_observation
   mesh_pty_processes
   mesh_pty_support
+  mesh_first_interaction
   mesh_update_host
   mesh_wire
   yojson
