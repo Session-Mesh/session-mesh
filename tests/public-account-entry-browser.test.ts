@@ -568,6 +568,7 @@ test('after expiry network recovery and explicit switches restore only the reque
             const connection = {verifiedApprovalEnvelope:'approved',session};
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
+            window.failTerminal = () => bridge.followState(runner, 'failed', signal);
             window.lose = () => bridge.networkLost(signal);
             window.switchTo = (target, delay) => window.login.selectRegistration.beginSwitch(signal, target, delay);
             return 'pending';
@@ -592,9 +593,16 @@ test('after expiry network recovery and explicit switches restore only the reque
         const w = window as any;
         w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+        // app.js registers its teardown before the account module is mounted.
+        window.addEventListener('pagehide', () => {
+          window.dispatchEvent(new Event('mesh-runner-page-disposing'));
+          w.failTerminal?.();
+        });
         w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
           resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
-          start: async () => ({canSwitch: () => !w.draft && !w.dead, dispose() {},
+          start: async () => ({canSwitch: (recover = false) => (!w.draft || (recover && w.draft === 'phone')) && !w.dead, dispose() {},
+            canResumeDraft: (target: any) => w.suspended && w.draft === 'phone' &&
+              target.name === 'same' && target.created === 1.75,
             canLeaveAfterLoss: () => w.suspended && !w.draft,
             suspendForSwitch() { w.suspended = true; }, async replaceForSwitch() { w.suspended = false; }})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
@@ -851,6 +859,46 @@ test('after expiry network recovery and explicit switches restore only the reque
         [{name:'same',created:1.75},{name:'other',created:4},{name:'other',created:3}], signal, true);
       return [trusted.retainedApproval, target];
     }), ['approved',{name:'other',created:3}]);
+
+    const connect = async () => {
+      await setup();
+      await page.evaluate(() => (window as any).login.selectRegistration(
+        {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+      await page.waitForFunction(() => !!sessionStorage.getItem('mesh.public-account.resume.v1'));
+    };
+    const hasHint = () => page.evaluate(() => !!sessionStorage.getItem('mesh.public-account.resume.v1'));
+    await connect();
+    assert.deepEqual(await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      const target = {name: 'same', created: 1.75};
+      const manual = w.switchTo(target);
+      const changed = w.switchTo({...target, created: 2}, 12000);
+      const resume = w.switchTo(target, 12000);
+      const ready = w.login.selectRegistration.canResumeSwitch();
+      w.draft = 'other work';
+      return [manual, changed, resume, ready, w.login.selectRegistration.canResumeSwitch()];
+    }), [false, false, true, true, false]);
+    await connect();
+    await page.clock.fastForward(275000);
+    assert.equal(await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      w.switchTo({name: 'same', created: 1.75}, 12000);
+      return !!w.suspended;
+    }), false, 'a draft cannot authorize a sign-in redirect');
+    await connect();
+    await page.reload();
+    assert.equal(await hasHint(), true, 'disposing the pane on reload must preserve the navigation hint');
+    await connect();
+    await page.evaluate(() => (window as any).failTerminal());
+    assert.equal(await hasHint(), false, 'a live connection failure clears the navigation hint');
+    await connect();
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.evaluate(() => document.getElementById('account-public-sign-out')!.click()),
+    ]);
+    assert.equal(await hasHint(), false, 'explicit sign-out still clears the navigation hint');
   } finally { await browser.close(); }
 });
 
