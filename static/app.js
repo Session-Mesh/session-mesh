@@ -4090,7 +4090,13 @@ class Pane {
 
   renderDetail(s) {
     const a = s.agent;
-    $(".detail", this.el).innerHTML = `<div class="card">
+    const detail = $(".detail", this.el);
+    // Inventory refresh redraws external metadata. Keep the existing prompt
+    // controls when the same view still presents exactly the same prose.
+    const identity = JSON.stringify([s.id, s.host, s.pid, s.tty, s.created, a?.type, a?.session_id]);
+    const priorQuote = detail.dataset.externalIdentity === identity && detail.dataset.externalView === String(this.actionView)
+      ? $(".quote", detail) : null;
+    detail.innerHTML = `<div class="card">
       <h2>${esc(label(s))}</h2>
       <div class="mute">${esc(s.host)} · ${esc(s.tty)} · ${esc(t("detail.pid", { pid: s.pid }))}</div>
       <dl>
@@ -4112,6 +4118,9 @@ class Pane {
              <br><b>${esc(t("detail.nowHintLead"))}</b> ${esc(t("detail.nowHintRest"))}</div>`}
       </div>
     </div>`;
+    detail.dataset.externalIdentity = identity;
+    detail.dataset.externalView = String(this.actionView);
+    if (priorQuote && priorQuote.textContent === a?.last) $(".quote", detail)?.replaceWith(priorQuote);
   }
 
   async adopt(mode, btn) {
@@ -9704,7 +9713,7 @@ function terminalLinksOnRow(buf, y, cols) {
 // App-owned read-only data, including both Projects renderers, history cards,
 // mail and request descriptions. Terminal output and sandboxed frames use
 // their own link providers.
-const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows,#hlist,.card.hist,.detail .card,#mailbox-body,.session-artifacts";
+const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows .ex-sub,#hlist,.card.hist .recap,.card.hist .msg,.card.hist details pre,.detail .card .quote,#mailbox-body,.session-artifacts";
 let sessionTextInventory = "";
 const scanSessionTextLinks = MeshSessionUILinks.observeSessionText(document, sessionTextScope, () => inventoryObserved ? activeTerminalSessions() : null, (link, source) => {
   const view = source.closest(sessionTextScope);

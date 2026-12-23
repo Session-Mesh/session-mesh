@@ -6,7 +6,7 @@ import type { SessionTarget, SessionReference, SessionRow } from './session-refe
 
 export const MAX_FRAME_REFERENCES = 4096;
 const MAX_TEXT_REFERENCES = 4096;
-const CARD = 'button.work-card,button.project-work-card,button.work-entry-project,button.work-overview-product,button.hitem';
+const CARD = 'button.work-card,button.project-work-card,button.work-entry-project,button.hitem';
 type Offered = { text: string; label: string; target: SessionTarget | null };
 type TextCandidate = { source: Text | HTMLElement; references: SessionReference[] };
 type Activation = (link: Offered, button: HTMLElement) => void;
@@ -19,7 +19,7 @@ const EXCLUDED = [
   // Recorded identities, provenance and approval controls carry their own
   // semantics; interpreting their names as bare live references loses them.
   '.projects-participations,.projects-channels,.project-membership,.projects-recorded-sessions,#flow',
-  '.work-project-sessions,.work-task-session,.work-event-who,.work-answer-meta,.work-qproduct-title,.work-event-identity,.work-session-tools,.project-session-tools',
+  '.work-project-sessions,.work-task-session,.work-event-who,.work-answer-meta,.work-qcard-meta,.work-qproduct-title,.work-qrow-context,.work-event-identity,.work-event-type,.work-event-when,.work-prov,.work-card-meta,.work-status,.work-prio,.work-session-tools,.project-session-tools',
   '.mailbox-request,.mailbox-policy,.mailbox-meta,.mesh-session-link-error,.hist h2,.hist .sub,.hist dl',
 ].join(',');
 const sourceBlock = 'pre:not(.work-notes):not(.mailbox-text):not(.hist pre)';
@@ -172,7 +172,9 @@ function scanCard(card: HTMLElement, rows: readonly SessionRow[], activate: Acti
   }
   // A History card's title and metadata identify a past conversation. Only
   // its recap/last-message prose can offer ordinary session references.
-  const scopes = card.matches('.hitem') ? Array.from(card.querySelectorAll('.last')) : [card];
+  const prose = card.matches('.hitem') ? '.last' : card.matches('.work-card') ? '.work-card-title,.work-card-note,.work-card-blocker'
+    : card.matches('.project-work-card') ? '.project-work-title,.project-work-progress' : '.work-entry-name';
+  const scopes = Array.from(card.querySelectorAll(prose));
   const refs = [];
   for (const scope of scopes) {
     const walker = card.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -238,7 +240,7 @@ export function observeSessionText(doc: Document, scope: string, rows: () => rea
   };
   // The pane container is the only changing host for a scope. The other
   // roots are permanent elements of the application shell.
-  for (const root of doc.querySelectorAll(scope + ',#panes')) {
+  for (const root of doc.querySelectorAll(scope + ',#panes,#ex-rows')) {
     observer.observe(root, { childList: true, subtree: true, characterData: true });
   }
   refresh();

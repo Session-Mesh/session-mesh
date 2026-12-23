@@ -23,7 +23,7 @@ const projectsEvents = [
   {ts:'2026-11-07T09:00:00Z', task:TASK, type:'created', title:`Layout task ${NAME}`,project:'gateway',category:'platform',priority:'P1',status:'todo'},
   {ts:'2026-11-07T09:01:00Z', task:TASK, type:'set', field:'project', to:'P-5e6f'},
   {ts:'2026-11-07T09:02:00Z', task:TASK, type:'session_linked',agent:'codex',session:NAME,host:'fictional-host',repo:null,branch:null},
-  {ts:'2026-11-08T09:00:00Z', task:TASK, type:'question', id:QUESTION, text:prose,agent:'claude',session:'asking-session'},
+  {ts:'2026-11-08T09:00:00Z', task:TASK, type:'question', id:QUESTION, text:prose,agent:'claude',session:NAME},
 ];
 let scratch = '', mesh: TerminalMesh;
 const pages: Page[] = [];
@@ -33,6 +33,7 @@ declare const panes: {id:string; el:HTMLElement}[];
 declare function addPane(id:string): unknown;
 declare function setActive(pane:unknown): void;
 declare function setTab(tab:string): void;
+declare function setExplorer(on:boolean): void;
 declare function find(id:string): {created:number;kind:string} | undefined;
 declare function refresh(): Promise<unknown>;
 declare function openWeb(target:string): Promise<void>;
@@ -83,6 +84,9 @@ describe('session references in the Mesh interface',{skip},()=>{
     const page=await open(width);
     const text=await projects(page,width);
     assert.deepEqual(await text.locator('.mesh-session-link').allTextContents(),[NAME,`mesh://${NAME}`,`mesh://${MISSING}`]);
+    const asking=text.locator('xpath=..').locator('.work-qcard-meta');
+    assert.match(await asking.innerText(),new RegExp(NAME));
+    assert.equal(await asking.locator('.mesh-session-link').count(),0,'the historical asking-agent identity stays plain');
     assert.equal(await text.locator('a.work-link').getAttribute('href'),`https://example.test/${NAME}`);
     assert.equal(await text.locator('button.work-doc-link').count(),1);
     await text.getByRole('button',{name:`mesh://${MISSING}`,exact:true}).click();
@@ -170,6 +174,42 @@ describe('session references in the Mesh interface',{skip},()=>{
     await page.waitForFunction(name=>active?.id===name,NAME);
   });
 
+
+
+  test('an external terminal card offers only the last prompt as session references',{timeout:120_000},async()=>{
+    const page=await open();
+    const id='external-prose-conversation';
+    await page.route('**/api/sessions*',async route=>{
+      const response=await route.fetch();const body=await response.json();
+      body.external=[{id,name:NAME,kind:'external',pid:4242,tty:'/dev/pts/9',host:NAME,cwd:'/tmp',cmd:NAME,
+        agent:{type:'codex',status:'idle',updated:100,session_id:NAME,last:`Open mesh://${NAME}`}}];
+      await route.fulfill({response,json:body});
+    });
+    await page.evaluate(()=>refresh());
+    await page.evaluate(id=>openSession(id),id);
+    const card=page.locator('.pane.active .detail .card');
+    const link=card.locator('.quote .mesh-session-link');
+    await link.waitFor();
+    assert.equal(await card.locator('.mesh-session-link').count(),1);
+    // Refresh redraws the external metadata during activation. The unchanged
+    // prompt must retain the offered incarnation and remain usable.
+    await link.click();
+    await page.waitForFunction(name=>active?.id===name,NAME);
+  });
+
+  test('Explorer links recap prose without interpreting history metadata',{timeout:120_000},async()=>{
+    const page=await open();
+    await page.route('**/api/history*',route=>route.fulfill({json:{gen:1,full:true,gone:[],indexing:false,mesh_names:[],
+      sessions:[{agent:'codex',id:'01900000-0000-0000-0000-000000000679',name:NAME,branch:NAME,cwd:'/tmp',
+        n_user:2,n_assistant:1,updated:100,started:90,tin:0,tout:0,tcr:0,tcw:0,recap:`Open mesh://${NAME}`}]}}));
+    await page.evaluate(()=>setExplorer(true));
+    const row=page.locator('#ex-rows .ex-row');
+    const link=row.locator('.ex-sub .mesh-session-link');
+    await link.waitFor();
+    assert.equal(await row.locator('.mesh-session-link').count(),1);
+    await link.click();
+    await page.waitForFunction(name=>active?.id===name,NAME);
+  });
 
   test('a recently closed session name does not bind to a live replacement',{timeout:120_000},async()=>{
     const page=await open();
