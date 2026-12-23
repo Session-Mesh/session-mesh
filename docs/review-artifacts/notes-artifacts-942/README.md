@@ -16,6 +16,10 @@ Chromium screenshots from `tests/session-artifacts-browser.test.ts`:
 - [French, 390 px](notes-artifacts-fr-390.png)
 - [French, 1440 px](notes-artifacts-fr-1440.png)
 
+The browser test checks that each share link is at least 44 px high with a coarse pointer,
+fits within its row, and does not clip its text. At 1440 px it verifies the desktop inline
+layout remains in use. The screenshots use synthetic Note and share data.
+
 To regenerate them, set `MESH_CHROMIUM` to the Chromium executable and run:
 
 ```sh

@@ -182,9 +182,11 @@ test("Repeated share captions have distinct accessible names in English and Fren
     for (const language of ["en", "fr"]) {
       const catalogue = JSON.parse(await readFile(new URL(`../static/i18n/${language}.json`, import.meta.url), "utf8"));
       for (const width of [390, 1440]) {
-        const page = await browser.newPage({viewport: {width, height: 844}, locale: language});
+        const touch = width === 390;
+        const page = await browser.newPage({viewport: {width, height: 844}, locale: language,
+          hasTouch: touch, isMobile: touch});
         try {
-          await page.setContent('<div id="artifact-host" class="detail"></div>');
+          await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><div id="artifact-host" class="detail"></div>');
           await page.addStyleTag({content: css});
           await page.addScriptTag({content: js});
           for (const title of ["Shared copy", "https://example.invalid/s/title#placeholder"]) {
@@ -212,6 +214,22 @@ test("Repeated share captions have distinct accessible names in English and Fren
             const second = panel.getByRole("link", {name: `${caption} 2${suffix}`, exact: true});
             assert.equal(await first.count(), 1);
             assert.equal(await second.count(), 1);
+            if (title === "Shared copy") {
+              for (const link of [first, second]) {
+                const geometry = await link.evaluate(anchor => {
+                  const box = anchor.getBoundingClientRect();
+                  const parent = anchor.parentElement!.getBoundingClientRect();
+                  return {coarse: matchMedia("(pointer: coarse)").matches, display: getComputedStyle(anchor).display,
+                    width: box.width, height: box.height, parentWidth: parent.width,
+                    scrollWidth: anchor.scrollWidth, clientWidth: anchor.clientWidth};
+                });
+                assert.equal(geometry.coarse, touch);
+                assert.ok(geometry.width <= geometry.parentWidth, `share link exceeds its row at ${width}px`);
+                assert.ok(geometry.scrollWidth <= geometry.clientWidth, `share link text is clipped at ${width}px`);
+                if (touch) assert.ok(geometry.height >= 44, `share target is only ${geometry.height}px high`);
+                assert.equal(geometry.display, touch ? "block" : "inline-block");
+              }
+            }
             assert.equal(await first.textContent(), caption);
             assert.equal(await second.textContent(), caption);
             assert.equal(await first.getAttribute("href"), shares[0].url);
