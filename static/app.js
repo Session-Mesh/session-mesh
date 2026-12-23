@@ -111,6 +111,8 @@ const LONG_PRESS_MS = 500;   // touch selection starts deliberately, never while
 const TOUCH_SLOP_PX = 8;
 // Acceleration: a slow drag follows the finger, a fast flick goes further (up to 4x).
 const swipeGain = (vel) => Math.min(4, 1 + 1.5 * Math.max(0, Math.abs(vel) - 0.4));   // vel in px/ms
+/** @param {number} x */
+const navigationEdge = x => x < 40 ? 'sessions' : x > innerWidth - 40 ? 'panes' : null;
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const enc = new TextEncoder();
 
@@ -2660,7 +2662,7 @@ class Pane {
         clearLongPress();
       }
       // Horizontal edge navigation does not become terminal wheel input.
-      if (narrow() && (x0 < 40 || x0 > innerWidth - 40)
+      if (narrow() && navigationEdge(x0)
           && Math.abs(p.clientX - x0) >= 2 * Math.abs(p.clientY - y0)) {
         vel = 0;
         return;
@@ -2839,6 +2841,13 @@ class Pane {
         if (e.deltaY < 0) markFullscreenHistory();
       } else this.noteUserScroll(e.deltaY > 0);
     }, { passive: true, capture: true });
+    // xterm jumps on track press before a phone edge swipe has a direction.
+    // Leave touch movement to the pane and edge handlers. Keep thumb drags,
+    // mouse clicks and pen presses on xterm's normal path.
+    scrollbar?.addEventListener("pointerdown", /** @param {PointerEvent} event */ event => {
+      if (event.pointerType === "touch" && narrow() && event.target === scrollbar
+          && navigationEdge(event.clientX)) event.stopImmediatePropagation();
+    }, { capture: true });
     scrollbar?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
     scrollbar?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
     scrollbar?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
@@ -8876,7 +8885,7 @@ syncMobileChrome();
     pointers.add(event.pointerId);
     if (!narrow() || pointers.size !== 1 || !event.isPrimary || excluded(event.target) || selected()) { reset(); return; }
     const open = document.body.classList.contains('drawer');
-    const edge = event.clientX < 40 ? 'sessions' : event.clientX > innerWidth - 40 ? 'panes' : null;
+    const edge = navigationEdge(event.clientX);
     if (!edge && !(open && event.target.closest('#side'))) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), edge, open };
   }, { capture: true });
