@@ -296,9 +296,29 @@ describe('xterm preview', {skip}, () => {
     try {
       const choice = page.locator('#config-xterm-preview');
       const status = page.locator('#config-xterm-status');
+      const checkLayout = async () => {
+        await choice.scrollIntoViewIfNeeded();
+        const layout = await choice.evaluate((input: HTMLInputElement) => {
+          const label = input.labels![0]!;
+          const card = label.closest<HTMLElement>('.config-card')!;
+          const text = document.createRange();
+          text.setStartAfter(input);
+          text.setEnd(label, label.childNodes.length);
+          const first = text.getClientRects()[0]!;
+          const box = input.getBoundingClientRect();
+          const bounds = card.getBoundingClientRect();
+          return {
+            beside: box.right < first.left && box.top < first.bottom && first.top < box.bottom,
+            visible: bounds.left >= 0 && bounds.right <= innerWidth && card.scrollWidth <= card.clientWidth &&
+              [...text.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
+          };
+        });
+        assert.deepEqual(layout, {beside: true, visible: true});
+      };
       const activeBeta = () => page.evaluate(() => active.term.constructor !== (window as unknown as {Terminal: unknown}).Terminal);
       await openTerminalSettings(page);
       assert.equal(await choice.isChecked(), false);
+      await checkLayout();
       assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.includes('xterm-beta'))), false);
       await choice.check();
       assert.match(await status.innerText(), /Reload/);
@@ -321,6 +341,7 @@ describe('xterm preview', {skip}, () => {
       await openTerminalSettings(page);
       assert.equal(await choice.isChecked(), false);
       assert.match(await status.innerText(), /restored/);
+      await checkLayout();
     } finally { await page.context().close(); }
   });
 });
