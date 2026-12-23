@@ -41,12 +41,14 @@ It requires the owner credential and a same-origin WebSocket upgrade. Logout-all
 close these connections along with the terminal sockets. The socket does not accept application
 messages from the browser.
 
-The server sends ordered JSON snapshots with `type: "control"`, a server `instance`, `now` (seconds),
-`opens`, `sessionRequests`, `agentMailConsent` and `forgeWatchRequests`. The queue and the approval
-stores are read independently of the session list. A successful relevant write requests a fresh read.
-A bounded periodic reconciliation also covers changes such as request expiry. No unchanged projection
-is sent to an existing subscriber. A new or reconnecting subscriber receives a fresh projection.
-An unreadable store's field is omitted and the page retains its previous value for that field.
+The server sends ordered JSON messages with `type: "control"`, a server `instance`, `now` (seconds)
+and the available projection field (`opens`, `sessionRequests`, `agentMailConsent` or
+`forgeWatchRequests`). Each field has an independently scheduled serial reader shared by every
+connected page. The queue and the approval stores are read independently of the session list and of
+one another. A successful relevant write requests fresh reads. A bounded periodic reconciliation also
+covers changes such as request expiry. An unchanged field is suppressed for existing subscribers.
+A new or reconnecting subscriber receives a fresh read of each field as it becomes available. An
+unreadable store's field is omitted and the page retains its previous value for that field.
 
 Open requests are ordered by `seq`. A session-scoped control open gives its incarnation in `identity`
 (the session creation timestamp). The page handles eligible opens after its start, once the workspace
@@ -55,8 +57,10 @@ commands expire after twelve seconds. Approval decisions and lease claims still 
 existing HTTP routes.
 
 The inventory continues to include the legacy control fields. Once the page receives a control field
-on the socket, that field's older inventory projection cannot override it. The session list itself
-continues on its existing polling schedule.
+on the socket, that field's older inventory projection cannot override it, including during
+reconnection. If a previously established WebSocket remains unavailable while HTTP works, control
+fields await reconnection to obtain fresh values. The session list itself continues on its existing
+polling schedule.
 
 ## Request
 

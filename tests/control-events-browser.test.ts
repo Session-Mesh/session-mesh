@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
+import {spawn, spawnSync} from 'node:child_process';
+import path from 'node:path';
 import {test} from 'node:test';
 import {chromium, type Page} from 'playwright-core';
 import {Batch0Mesh, skip} from './browser-fixtures/batch0-harness.ts';
@@ -12,6 +14,7 @@ import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.
 declare const inventoryObserved: boolean;
 declare const restoringWorkspace: boolean;
 declare const controlInstance: string|null;
+declare const controlProjection: Record<string, unknown[]>;
 
 // Freeze a real incremental response. Release explicitly rather than relying on a slow
 // timer: the assertion succeeds only if the page acts while the inventory is still held.
@@ -50,6 +53,37 @@ test('agent document opens while the inventory response is held', {skip, timeout
     } finally {await inventory.release();}
   } finally {await mesh.stop();}
 });
+
+const flockAvailable = spawnSync('flock', ['--version'], {stdio: 'ignore'}).status === 0;
+test('agent document opens while the independent mailbox reader is blocked',
+  {skip: skip || (!flockAvailable && 'requires flock; native provider isolation is tested separately'), timeout: 60_000}, async () => {
+    const lab = await AgentMesh.start('control-lock-', ['alpha', 'beta']);
+    const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM!, ['--no-sandbox']));
+    try {
+      const page = await browser.newPage({locale: 'en-US'});
+      const signed = await page.context().request.post(`${lab.mesh.base}/login`, {form: {token: lab.mesh.token()}});
+      assert.ok(signed.ok());
+      await page.goto(`${lab.mesh.base}/#beta`);
+      await page.waitForFunction(() => inventoryObserved && !restoringWorkspace && Array.isArray(controlProjection.opens));
+      const holder = spawn('flock', ['-w', '15', path.join(lab.mesh.confDir, 'agent-mail.json.lock'),
+        'sh', '-c', 'echo held; exec cat >/dev/null'], {stdio: ['pipe', 'pipe', 'ignore']});
+      const closed = new Promise<void>(resolve => holder.once('close', () => resolve()));
+      try {
+        await new Promise<void>((resolve, reject) => {
+          holder.once('error', reject);
+          holder.once('close', () => reject(new Error('mailbox lock unavailable')));
+          holder.stdout.once('data', () => resolve());
+        });
+        const doc = pageDoc(lab.mesh.home, 'control-lock', 'mailbox still locked');
+        const response = await fetch(`${lab.mesh.base}/api/open`, {method: 'POST',
+          headers: lab.agentHeaders(lab.agents.beta!), body: JSON.stringify({target: doc})});
+        assert.equal(response.status, 200);
+        await page.frameLocator('iframe.web:not([hidden])').locator('#t').waitFor({state: 'visible', timeout: 10_000});
+        assert.equal(await page.frameLocator('iframe.web:not([hidden])').locator('#t').textContent(), 'mailbox still locked');
+        assert.equal(holder.exitCode, null, 'the unrelated store is still locked');
+      } finally {holder.stdin.end(); await closed;}
+    } finally {await browser.close(); await lab.stop();}
+  });
 
 test('mail approval reaches desktop and mobile independently of inventory, and a decision removes it in both',
   {skip, timeout: 90_000}, async () => {

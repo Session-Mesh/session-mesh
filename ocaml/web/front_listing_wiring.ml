@@ -13,7 +13,7 @@ let lexists path =
 
 type wired = {
   hub : Front_state.t;
-  control_fields : unit -> (string * Yojson.Safe.t) list;
+  control_fields : (string * (unit -> Yojson.Safe.t option)) list;
   routes : Route_handler.native list;
   describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;
   files : Listing_files.t;
@@ -257,12 +257,11 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   {
     hub;
     routes;
-    control_fields = (fun () ->
+    control_fields = (
       let p = listing.providers in
-      ("opens", `List (Front_state.call hub Front_state.Control_opens)) ::
-      List.filter_map (fun (name, read) -> Option.map (fun v -> name, v) (read ()))
-        [ "sessionRequests", p.session_requests; "agentMailConsent", p.agent_mail_consent;
-          "forgeWatchRequests", p.forge_watch_requests ]);
+      [ "opens", (fun () -> Some (`List (Front_state.call hub Front_state.Control_opens)));
+        "sessionRequests", p.session_requests; "agentMailConsent", p.agent_mail_consent;
+        "forgeWatchRequests", p.forge_watch_requests ]);
     describe = Listing_producer.describe_with_hooks listing;
     files;
     sessions;
