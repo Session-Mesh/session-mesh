@@ -270,17 +270,30 @@ describe('the informational macOS job', () => {
     });
   }
 
-  test('builds the launch helpers probe before the core Dune shard', () => {
+  test('builds both Node probes before the core Dune shard', (t) => {
     const body = macosBody();
-    const probe = body.indexOf('- name: Build the launch helpers probe');
+    const probe = body.indexOf('- name: Build the core Node probes');
     const nativeTests = body.indexOf('- name: Native tests (Dune aliases)');
-    assert.ok(probe >= 0, 'launch helpers probe step is missing');
+    assert.ok(probe >= 0, 'core Node probe step is missing');
     assert.ok(nativeTests >= 0, 'native test step is missing');
     const preparation = body.slice(probe, nativeTests);
     assert.ok(preparation.includes("matrix.shard == 'core'"));
+    const run = preparation.split('run: |\n')[1]!;
+    const build = run.indexOf('NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh build');
+    assert.ok(build > 0, 'the core job must build the selected probes');
+    assert.ok(run.includes('NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env'));
+    const script = run.slice(0, build);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'macos-probe-list-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    execFileSync('/bin/bash', ['-eo', 'pipefail', '-c', script], {
+      cwd: ROOT, env: {...process.env, RUNNER_TEMP: dir},
+    });
+    const list = fs.readFileSync(path.join(dir, 'native-probes-macos.txt'), 'utf8');
+    assert.deepEqual(list.trim().split('\n').map(line => line.split(/\s+/)[0]).sort(),
+      ['MESH_ENVIRONMENT_PROBE', 'MESH_LAUNCH_HELPERS_PROBE']);
     assert.ok(preparation.includes('opam exec -- dune build --root ocaml test/codex_test_sleeper.exe'),
       'the macOS Node suite needs the native Codex sleeper in its own job');
-    assert.ok(probe < nativeTests, 'the probe must be ready before a timed-out Dune suite can block a later Dune invocation');
+    assert.ok(probe < nativeTests, 'the probes must be ready before a timed-out Dune suite can block a later Dune invocation');
   });
 
   test('saves its opam state from main only, as the Linux job does, and keys it on the pins', () => {
@@ -417,6 +430,7 @@ describe('the informational macOS job', () => {
           cwd: ROOT, env: {...process.env, RUNNER_TEMP: dir, NODE_TEST_SHARD: shard},
         });
         const files = fs.readFileSync(path.join(dir, 'macos-node-tests.txt'), 'utf8').trim().split('\n');
+        assert.equal(files.includes('tests/ocaml-environment.test.ts'), shard === 'core');
         if (shard === 'integration') assert.deepEqual(files, ['tests/install-macos-pair.test.ts']);
         if (shard === 'work') assert.deepEqual(files, ['tests/install-release.test.ts']);
         return files;

@@ -174,7 +174,7 @@ function checkMacosTests(block: Line[]): string[] {
   const buildSucceeded = "!cancelled() && steps.build.outcome == 'success'";
   for (const [label, condition] of [
     ['Native tests', buildSucceeded],
-    ['Build the launch helpers probe', buildSucceeded + " && matrix.shard == 'core'"],
+    ['Build the core Node probes', buildSucceeded + " && matrix.shard == 'core'"],
     ['Check what the programs link', buildSucceeded + " && matrix.shard == 'core'"],
     ['Node tests', buildSucceeded],
   ]) {
