@@ -1673,7 +1673,7 @@ machine. For every request, the websocket upgrade of a terminal included, the pr
 | keeps the browser's `Host` unchanged | the server compares the page's `Origin` with `Host`; a rewritten `Host` makes every action answer 403 |
 | sets `X-Forwarded-Host` to that same `Host`, overwriting any client value | with a forwarded host different from `Host`, the server ignores the forwarded scheme |
 | sets `X-Forwarded-Proto: https`, overwriting any client value | the cookie is marked `Secure`, and the `https://` `Origin` of POSTs and websockets matches |
-| passes websocket upgrades and request bodies unchanged | terminals use `/ws/<name>`; uploads are plain POSTs |
+| passes websocket upgrades and request bodies unchanged | terminals use `/ws/<name>` and the owner page receives events at `/ws/control/events`; uploads are plain POSTs |
 
 Caddy's `reverse_proxy` does all of this by default: it forwards the original `Host`, writes
 `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` itself (overwriting what a client sent,
@@ -1683,7 +1683,7 @@ Caddyfiles below therefore set none of them, and no server setting is needed. Do
 itself sits behind another proxy you control.
 
 `MESH_TRUST_PROXY=1` is for proxies that rewrite `Host` (nginx's default); leave it unset with
-Caddy. The interface has no server-sent events or long polling, only that websocket, so no buffering
+Caddy. The interface uses websockets for terminals and owner control events, so no buffering
 or timeout setting is needed. Caddy applies no request-size limit by default; the server's own
 limits apply.
 

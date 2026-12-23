@@ -180,3 +180,25 @@ let handle t ~sw connection (http : Http.Request.t)
                          with
                          | Ok live -> Session.relay ~wake:t.wake live
                          | Error closing -> closing)))))
+
+let handle_control t serve connection http req =
+  let view = Auth.view req in
+  match Request_view.header view "origin" with
+  | Request_view.One origin when origin <> "" && Origin.same_origin (Front_auth.proxy_trust t.auth) view ->
+      (match Ws_handshake.check ~meth:(Http.Request.meth http)
+         ~version:(Http.Request.version http) (Http.Request.headers http) with
+       | Error _ -> text_response `Bad_request "WebSocket upgrade required"
+       | Ok key ->
+           Ws_http.websocket ~clock:t.clock { t.ws_config with queue = 1; max_message = 1024 }
+             connection key (fun ws ->
+               match Front_auth.Owner_admission.recheck { auth = t.auth; request = req } with
+               | Error `Revoked -> Ws_close.Policy_logout
+               | Ok proof ->
+                   let revoked, unregister = register t proof in
+                   Fun.protect ~finally:unregister (fun () ->
+                     Eio.Fiber.first
+                       (fun () -> match Eio.Promise.await revoked with
+                         | Term_session.Logout -> Ws_close.Policy_logout
+                         | Term_session.Restart -> Ws_close.Restart)
+                       (fun () -> serve ws))))
+  | Request_view.Absent | Request_view.Many | Request_view.One _ -> refusal Refusal.Forbidden

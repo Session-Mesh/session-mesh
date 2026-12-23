@@ -23,6 +23,7 @@ type t = {
 and action =
   | Forward
   | Forward_then_revoke_sockets
+  | Control of Auth.owner Auth.request
   | Terminal of Auth.owner Auth.request
   | Static of string
   | Native of Route_handler.t
@@ -150,6 +151,7 @@ let read_token path =
 type disposition =
   | Forwarded
   | Forwarded_then_revoke_sockets
+  | Control_socket
   | Terminal_socket
   | Static_file
   | Native_route
@@ -177,6 +179,8 @@ let bindings ~native =
   in
   let own =
     [
+      ( Dispatch.Bind (Route_registry.get_ws_control_events, fun r -> Control r),
+        Control_socket );
       ( Dispatch.Bind (Route_registry.get_ws_name, fun r -> Terminal r),
         Terminal_socket );
     ]

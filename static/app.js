@@ -31,6 +31,7 @@ function requireLocalMesh() {
 function requestLocal(...args) {
   requireLocalMesh();
   if (args[0] === "/api/logout" || args[0] === "/api/logout-all") {
+    stopControlEvents();
     meshPageFinal = true; closeForgeCredentials(); dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
   }
@@ -38,15 +39,20 @@ function requestLocal(...args) {
 }
 // The local transport adapter (static/transport-contract.ts), the default: requests go to this
 // page's origin with fetch, terminals over a WebSocket to it (localOpenTerminal). With
-// localTerminalSocket below, it is the only code of static/ that calls fetch or opens a WebSocket
+// localTerminalSocket and localControlSocket below, it is the only code of static/ that calls fetch or opens a WebSocket
 // (tests/transport-ratchet.test.ts).
 function localRequest(...args) {
   return fetch(...args);
+}
+function localControlSocket() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return new WebSocket(`${proto}://${location.host}/ws/control/events`);
 }
 const localTransport = Object.freeze({
   version: 1, capabilities: Object.freeze({ documents: "same-origin", push: true }),
   open: () => Promise.resolve(), request: localRequest,
   openTerminal: (spec, events) => localOpenTerminal(spec, events),
+  openControl: localControlSocket,
   onUnavailable: () => () => {}, dispose: () => localTerminalsDispose(),
 });
 // Document modes (DocumentMode, static/transport-contract.ts). Two questions are kept apart, so that a later
@@ -159,6 +165,98 @@ let lastListing = null;   // the last listing applied, as the server sent it (me
 let sessionInfoInventoryReady = false;
 let inventoryPoller = null;
 let pageSignals = null;
+// Each field becomes control-channel-owned when its first fresh projection arrives.
+// It then survives a disconnect and cannot be overwritten by an older inventory answer.
+/** @type {Record<string, any[]>} */
+const controlProjection = {};
+const CONTROL_FIELDS = ["opens", "sessionRequests", "agentMailConsent", "forgeWatchRequests"];
+/** @type {WebSocket|null} */
+let controlSocket = null;
+/** @type {number|undefined} */
+let controlRetry;
+let controlRetryDelay = 500;
+/** @type {string|null} */
+let controlInstance = null;
+let controlOpenFresh = false, controlOpenClockOffset = 0;
+
+function controlEventsAllowed() {
+  return localMeshEffectsAllowed() && !meshPageFinal && persistsInBrowser();
+}
+function stopControlEvents() {
+  clearTimeout(controlRetry); controlRetry = undefined;
+  controlOpenFresh = false;
+  const socket = controlSocket;
+  controlSocket = null;
+  if (socket) socket.close();
+}
+function scheduleControlReconnect() {
+  if (!controlEventsAllowed() || controlRetry !== undefined) return;
+  controlRetry = setTimeout(() => { controlRetry = undefined; startControlEvents(); }, controlRetryDelay);
+  controlRetryDelay = Math.min(30000, controlRetryDelay * 2);
+}
+function startControlEvents() {
+  if (!controlEventsAllowed() || controlSocket !== null) return;
+  clearTimeout(controlRetry); controlRetry = undefined;
+  let socket;
+  try { socket = localTransport.openControl(); }
+  catch { scheduleControlReconnect(); return; }
+  controlSocket = socket;
+  socket.onmessage = event => {
+    if (controlSocket !== socket || !controlEventsAllowed() || typeof event.data !== "string") return;
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message?.type !== "control" || !Number.isFinite(message.now)
+        || typeof message.instance !== "string" || !message.instance) return;
+    if (controlInstance !== null && controlInstance !== message.instance) {
+      // The restarted server has a new queue. Do not retain pending decisions
+      // from its predecessor or let that queue's sequence suppress fresh opens.
+      for (const field of Object.keys(controlProjection)) controlProjection[field] = [];
+      controlOpenFresh = false;
+      lastOpen = 0;
+    }
+    controlInstance = message.instance;
+    controlRetryDelay = 500;
+    for (const field of CONTROL_FIELDS) {
+      const value = message[field];
+      // An omitted projection is temporarily unavailable; keep the last successful one.
+      if (!Array.isArray(value)) continue;
+      if (field === "opens") {
+        if (value.some(open => !open || !Number.isSafeInteger(open.seq) || !Number.isFinite(open.at))) continue;
+        controlOpenFresh = true;
+        controlOpenClockOffset = message.now - Date.now() / 1000;
+        // The first legacy poll can set an empty cutoff before a more recent
+        // control snapshot reveals older retained requests. Reconcile both
+        // cutoffs once so those pre-page requests never open a pane.
+        if (!Object.hasOwn(controlProjection, "opens"))
+          lastOpen = Math.max(lastOpen ?? 0, Progress.openReplayCutoff(value, pageStartedAt + controlOpenClockOffset));
+      }
+      controlProjection[field] = value;
+    }
+    data = {...data, ...controlProjection};
+    if (!restoringWorkspace) considerInteractiveApprovals(data);
+    consumeOpens();
+    listBatch.request();
+  };
+  socket.onclose = event => {
+    if (controlSocket !== socket) return;
+    controlSocket = null; controlOpenFresh = false;
+    if (event.code === 1008 && event.reason === "logout") {
+      forgetKnownSessions();
+      disposeLocalPage();
+      signedOut();
+      return;
+    }
+    scheduleControlReconnect();
+  };
+}
+// On returning to the network, discard a possibly broken idle socket and reconnect now.
+window.addEventListener("online", () => {
+  if (!controlEventsAllowed()) return;
+  stopControlEvents(); controlRetryDelay = 500; startControlEvents();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") startControlEvents();
+});
 const hostSilence = Progress.createHostSilence();   // rows kept on screen while the PTY host is silent
 const shownMesh = () => hostSilence.shown(data.mesh);
 // Restoration only rehydrates browser-local panes.  Suppress incidental writes
@@ -352,6 +450,7 @@ function boardEntry(sessionId) {
   if (!session) return null;
   const id = `board:${session.id}`;
   const board = { id, kind: "board", session: session.id, target: session.name || session.id, cwd: session.cwd };
+  Object.assign(board, {created: /** @type {{created?: number}} */ (session).created});
   boards.set(id, board);
   return board;
 }
@@ -4703,12 +4802,16 @@ function openContextualDiff(cwd) {
 
 // A mesh-open request. One made for a session (the server took the name from the
 // session's token) is shown only by the pages that display that session.
-function handleOpen(o) {
+/** @param {any} o */
+function handleOpen(o, controlled = false) {
   // This is a closed, server-authored queue union.  In particular, an unknown
   // queue record must not become an implicit UI-control command.
   if (!o || typeof o !== "object") return;
+  const anchor = panes.find((p) => p.id === o.session);
+  // Legacy inventory commands omit the authenticated incarnation. The control
+  // projection includes it, and consumeOpens checks it before dispatch.
+  const keys = Object.keys(o).filter(key => key !== "identity").sort().join(",");
   if (o.kind === "demo-scene-open") {
-    const keys = Object.keys(o).sort().join(",");
     if (!(["at,kind,seq,session", "at,demo_id,kind,seq,session"].includes(keys))
         || (o.demo_id !== undefined && o.demo_id !== "legacy" && !/^[0-9a-f]{32}$/.test(o.demo_id))
         || typeof o.session !== "string"
@@ -4718,11 +4821,13 @@ function handleOpen(o) {
       flash(t("open.demoNotShown", { session: o.session }));
       return;
     }
+    const identity = openIdentityStatus(o, controlled, anchor, anchor ? null : demos.get(`demo:${o.session}`));
+    if (identity !== "ready") return identity;
     openDemoScene(o.session, false, o.demo_id ?? null);
     return;
   }
   if (o.kind === "board-open") {
-    if (Object.keys(o).sort().join(",") !== "at,kind,seq,session" || typeof o.session !== "string"
+    if (keys !== "at,kind,seq,session" || typeof o.session !== "string"
         || !Number.isFinite(o.seq) || !Number.isFinite(o.at)) return;
     const boardId = `board:${o.session}`;
     if (panes.some((pane) => pane.id === boardId)) return;  // never reload or focus-steal a drawing
@@ -4730,29 +4835,34 @@ function handleOpen(o) {
       flash(t("open.boardNotShown", { session: o.session }));
       return;
     }
+    const identity = openIdentityStatus(o, controlled, anchor);
+    if (identity !== "ready") return identity;
     openBoard(o.session);
     flash(t("open.boardOpened", { session: o.session }));
     return;
   }
   if (o.kind === "board-refresh") {
-    if (Object.keys(o).sort().join(",") !== "at,kind,seq,session" || typeof o.session !== "string"
+    if (keys !== "at,kind,seq,session" || typeof o.session !== "string"
         || !Number.isFinite(o.seq) || !Number.isFinite(o.at)) return;
     const pane = panes.find((candidate) => candidate.id === `board:${o.session}`);
     // The request is deliberately inert without an already-open board. It
     // cannot create, navigate, focus, or reload a pane.
     if (!pane) return;
+    const identity = openIdentityStatus(o, controlled, anchor, boards.get(pane.id));
+    if (identity !== "ready") return identity;
     const frame = $(".web", pane.el);
     frame.contentWindow?.postMessage({ type: "mesh-board-refresh-offer" }, location.origin);
     return;
   }
   if (typeof o.target !== "string") return;
+  const identity = openIdentityStatus(o, controlled, anchor);
+  if (identity !== "ready") return identity;
   const name = o.target.split("/").pop();
   if (o.session == null) {
     openWeb(o.target, undefined, { watch: o.watch, mtime: o.mtime });
     flash(t("open.opened", { name }));
     return;
   }
-  const anchor = panes.find((p) => p.id === o.session);
   if (!anchor) { flash(t("open.docNotShown", { name, session: o.session })); return; }
   openWeb(o.target, undefined, { anchor, watch: o.watch, mtime: o.mtime });
   flash(t("open.opened", { name }));
@@ -7291,6 +7401,7 @@ function showUpdateNotice(update) {
 document.addEventListener("input", () => queueMicrotask(renderReloadStatus), { capture: true });
 $("#btn-reload").addEventListener("click", requestReload);
 
+/** @type {number|null} */
 let lastOpen = null;   // seq of the last mesh-open request handled
 const pageStartedAt = Date.now() / 1000;   // opens after it are handled (static/open-replay.ts)
 function sessionRequestTabNonce() {
@@ -7554,6 +7665,14 @@ function considerForgeWatch(next) {
   showForgeWatchStartupNotice(next.forgeWatch);
   void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
     next.mesh.filter((row) => row?.kind === "mesh")));
+}
+
+/** @param {any} next */
+function considerInteractiveApprovals(next) {
+  void sessionRequestGate.consider(next.sessionRequests);
+  mailboxPanel.note(next.agentMailConsent);
+  void agentMailConsentGate.consider(next.agentMailConsent);
+  considerForgeWatch(next);
 }
 
 const mailboxPanel = MeshPaneActions.createMailboxPanel({
@@ -8206,7 +8325,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
     const nextCatalogue = ClientPresentation.parse(next.client_capabilities);
     catalogueChanged = !ClientPresentation.sameCatalogue(clientCatalogue, nextCatalogue);
     clientCatalogue = nextCatalogue;
-    data = next;
+    // Keep lastListing untouched for the inventory protocol, but render the
+    // newest control projections even when an older inventory response arrives.
+    data = {...next, ...controlProjection};
     // Cached complete listings can predate the receipt, even when requested later.
     // Retain it until observed, or 30 seconds bound a competing edit. A different
     // incarnation never displays this receipt, even while an old listing is cached.
@@ -8221,12 +8342,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
     }
     accountSwitchPicker.revalidate();
     if (observedInventory) rememberKnownSessions(next);
-    if (localMeshEffectsAllowed()) {
-      void sessionRequestGate.consider(next.sessionRequests);
-      mailboxPanel.note(next.agentMailConsent);
-      void agentMailConsentGate.consider(next.agentMailConsent);
-      considerForgeWatch(next);
-    }
+    if (localMeshEffectsAllowed() && !restoringWorkspace) considerInteractiveApprovals(data);
     activityRanking = MeshSessionActivity.update(activityRanking, [...next.mesh, ...next.external],
       next.management, typeof next.now === "number" ? next.now : Date.now() / 1000);
   } catch { return; }
@@ -8238,8 +8354,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
   directLineAlive();   // the agent may have left the foreground
   markSeen();   // before the panes and the list are drawn
   invalidateReplacedDemoPanes();
-  consumeOpens();
+  const opensWaiting = consumeOpens();
   syncPanesWithListing(observedInventory, catalogueChanged);
+  if (opensWaiting) consumeOpens();
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
   if (observedInventory) restorePhoneLine();
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
@@ -8261,10 +8378,40 @@ function applyInventorySnapshot(issue, { next, identities }) {
 // during the restore, a request could find its anchor pane not restored yet and be lost. Requests made
 // before the page started are not replayed (static/open-replay.ts).
 function consumeOpens() {
-  if (restoringWorkspace) return;
-  const opens = localMeshEffectsAllowed() ? data.opens : [];
-  lastOpen = Progress.replayCutoff(lastOpen, opens, pageStartedAt + clockOffset);
-  for (const o of Array.isArray(opens) ? opens : []) if (o.seq > lastOpen) { lastOpen = o.seq; handleOpen(o); }
+  if (restoringWorkspace || !localMeshEffectsAllowed()) return;
+  const controlled = Object.hasOwn(controlProjection, "opens");
+  if (controlled && !controlOpenFresh) return;
+  const opens = /** @type {{opens?: any[]}} */ (data).opens;
+  lastOpen = Progress.replayCutoff(lastOpen, opens, pageStartedAt + (controlled ? controlOpenClockOffset : clockOffset));
+  for (const o of Array.isArray(opens) ? opens : []) {
+    if (!o || !(o.seq > (lastOpen ?? 0))) continue;
+    // An anchor restored from cache can still be waiting for its first
+    // incarnation. Preserve queue order and retry on the next observation.
+    if (handleOpen(o, controlled) === "waiting") return true;
+    lastOpen = o.seq;
+  }
+}
+
+/** @param {any} o @param {boolean} controlled @param {any} anchor @param {any} adjacent */
+function openIdentityStatus(o, controlled, anchor, adjacent = null) {
+  if (o.session == null) return o.identity === undefined ? "ready" : "stale";
+  if (o.identity === undefined) return controlled ? "stale" : "ready";
+  if (typeof o.session !== "string" || !Number.isFinite(o.identity) || o.identity <= 0) return "stale";
+  if (!anchor && !adjacent) return "ready";   // existing not-shown behavior
+  if (adjacent && Number.isFinite(adjacent.created) && adjacent.created !== o.identity) return "stale";
+  const connection = anchor?.conn;
+  if (connection?.terminal?.isBound(connection.name, connection.created)) {
+    if (connection.name !== o.session || connection.created !== o.identity) return "stale";
+    if (typeof o.target === "string") return "ready";
+    // Board and demo helpers resolve their target through the current listing.
+  }
+  const listed = paneTargets.identity(o.session);
+  if (listed && Number.isFinite(listed.created) && listed.created !== o.identity) return "stale";
+  // A legacy terminal can be confirmed by an inventory observation. A
+  // provisional cached name (without a matching observation) has no authority.
+  if (!listed || listed.name !== o.session || listed.created !== o.identity) return "waiting";
+  if (connection && Number.isFinite(connection.created) && connection.created !== o.identity) return "waiting";
+  return "ready";
 }
 
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
@@ -12769,6 +12916,7 @@ async function bootMesh() {
   setTab(tab);
   const firstListing = startInventory(meshContext);
   restoringWorkspace = true;
+  startControlEvents();
   // restore columns: from the URL hash (shareable) or the last layout
   const saved = store.get("layout", []);
   const wanted = hashWantedPanes(saved);
@@ -12778,6 +12926,7 @@ async function bootMesh() {
   const initial = (workspace?.active && workspaceGroups[workspace.active.column]?.tabs[workspace.active.tab]) || workspaceGroups[0]?.selected || panes[0];
   setActive(initial);
   restoringWorkspace = false;
+  if (localMeshEffectsAllowed()) considerInteractiveApprovals(data);
   consumeOpens();   // requests to open a pane that arrived during the restore
   // opened from a notification: that session (once listed, if it was not known here)
   const opened = new URLSearchParams(location.search).get("open");
@@ -13165,6 +13314,7 @@ function retirePageInput(preserveDraft = false) {
 }
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
+  stopControlEvents();
   $("#transport-status").hidden = true;
   showForgeWatchStartupNotice(null);
   closeForgeCredentials();
@@ -13208,6 +13358,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
+  stopControlEvents();
   closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   sessionInfoInventoryReady = false;
@@ -13236,6 +13387,7 @@ async function resumeLocalPage() {
   const epoch = meshPageEpoch, context = meshContext, flowTurn = flowGeneration;
   meshPageCache.focusRevision = meshCacheFocusRevision;
   meshPageSuspended = false;
+  controlRetryDelay = 500; startControlEvents();
   void syncPins();
   void startBackendAccountSettings();
   dictation?.resumeFromPageCache(); renderComposeStatus(); listBatch.request();

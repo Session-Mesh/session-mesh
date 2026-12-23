@@ -164,6 +164,7 @@ type _ request =
       identity : float option;
     }
       -> unit request
+  | Control_opens : Yojson.Safe.t list request
   | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
   | Open_document : (int -> Yojson.Safe.t) -> unit request
   | Open_targets : string -> string list request
@@ -328,6 +329,7 @@ let handle : type a. t -> a request -> a =
       Open_queue.record o.opens ~now:(e.wall ()) ~session ~identity command
   | Open_discard { family; session; identity } ->
       Open_queue.discard o.opens ~now:(e.wall ()) family ~session ~identity
+  | Control_opens -> Open_queue.control_snapshot o.opens ~now:(e.wall ())
   | Open_snapshot live -> Open_queue.snapshot o.opens ~now:(e.wall ()) ~live
   | Open_document build -> Open_queue.record_document o.opens ~now:(e.wall ()) build
   | Open_targets session -> Open_queue.document_targets o.opens ~session

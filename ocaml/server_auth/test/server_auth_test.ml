@@ -719,6 +719,7 @@ let python_routes () =
    Route_registry.native_only as well, and the other way round. *)
 let native_only_routes =
   [
+    "GET /ws/control/events";
     "POST /api/session-actions/operator/restart";
     "GET /api/session-artifacts";
     "POST /api/session-artifacts/@self/notes";
@@ -753,7 +754,8 @@ let test_native_only_exception () =
         (List.exists (fun (Route.Route q) -> Route.id q = id) Route_registry.all);
       Alcotest.(check bool) (id ^ " is not server.py's") false (List.mem id theirs);
       let auth =
-        if id = "POST /api/session-artifacts/@self/notes" then "session_token_only"
+        if id = "GET /ws/control/events" then "owner"
+        else if id = "POST /api/session-artifacts/@self/notes" then "session_token_only"
         else "owner_browser"
       in
       Alcotest.(check string) (id ^ " admission") auth
@@ -985,6 +987,16 @@ let test_dispatch () =
         (match reached with Ok r -> r | Error _ -> "refused")
   | Error _ -> Alcotest.fail "a forged route must be refused by name");
   let bearer = Some Auth.Machine_bearer in
+  let control = "/ws/control/events" in
+  Alcotest.(check bool) "owner control events" true
+    (run (Some (Auth.Browser_session { authorization_header = false })) control [] =
+       Ok ("GET " ^ control));
+  let agent_token = Master_token.session_token_issue (master ()) ~name:"alpha"
+      ~nonce:"0123456789abcdef0123456789abcdef" in
+  Alcotest.(check bool) "agent credential cannot subscribe" true
+    (run None control [ ("Authorization", "MeshSession " ^ agent_token) ] = Error Refusal.Unauthorized);
+  Alcotest.(check bool) "control needs owner" true
+    (run None control [] = Error Refusal.Unauthorized);
   Alcotest.(check bool)
     "owner route" true
     (run bearer "/api/sessions" [] = Ok "GET /api/sessions");

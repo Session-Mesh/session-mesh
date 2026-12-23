@@ -109,6 +109,8 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
     try {
       browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
       const context = await browser.newContext({locale: 'en-US'});
+      // This fixture injects forge approvals and their policy into the legacy inventory.
+      await context.routeWebSocket('**/ws/control/events', socket => socket.close());
       await context.route(url => url.pathname === '/api/sessions', async route => {
         const response = await route.fetch();
         const body = await response.json();

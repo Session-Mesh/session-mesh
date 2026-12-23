@@ -94,6 +94,8 @@ describe('pane actions in the real app', {skip}, () => {
     const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
     const decisions: unknown[] = [];
     let requests: {id: string}[] = [];
+    // Exercise the legacy inventory projection with the injected request and claim fixtures.
+    await tab.routeWebSocket('**/ws/control/events', socket => socket.close());
     await tab.route('**/api/sessions*', async route => {
       const response = await route.fetch({url: withoutSince(route.request().url())});
       await route.fulfill({response, json: {...await response.json(), sessionRequests: requests}});
