@@ -186,9 +186,20 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await open();await page.getByText('Artifact references unavailable. The terminal is unaffected.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();fs.chmodSync(conf,0o700);
     outage=true;assert.notEqual((await op('mint_share',{path:'qa.md',label:'outage'})).status,'success');
     const terminalWitness=path.join(mesh.home,'terminal-witness');
+    fs.rmSync(terminalWitness,{force:true});
     await page.evaluate(f=>active.send(`printf terminal-still-works > '${f}'\r`),terminalWitness);
-    for(let n=0;n<100&&!fs.existsSync(terminalWitness);n++) await new Promise(r=>setTimeout(r,50));
-    assert.equal(fs.readFileSync(terminalWitness,'utf8'),'terminal-still-works');
+    // Shell redirection can expose the empty file before printf writes the marker.
+    let terminalOutput:string|undefined;
+    for(let n=0;n<100;n++) {
+      if(n) await new Promise(r=>setTimeout(r,50));
+      try { terminalOutput=fs.readFileSync(terminalWitness,'utf8'); }
+      catch(error) {
+        if((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
+        terminalOutput=undefined;
+      }
+      if(terminalOutput==='terminal-still-works') break;
+    }
+    assert.equal(terminalOutput,'terminal-still-works');
     outage = false;
     fs.writeFileSync(dropRecord,'');
     const unknownCatalogue=await op('mint_share',{path:'qa.md',label:'before stopping'});
