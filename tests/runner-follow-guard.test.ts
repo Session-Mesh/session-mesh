@@ -135,11 +135,16 @@ test('tab resume is single use and bound to the exact approval and fresh session
     resumeTerminal} = await import('../static/runner-resume.ts');
   const target = {name: 'terminal-example', created: 123.00025};
   const row = {runnerId: 'test-runner', registrationId: 'test-registration'};
-  const hint = await makeResumeHint(row, 'account-example', 'approval-example', target);
+  const {navigationApproval} = await import('./resume-approval-fixture.ts');
+  const expiry = Math.floor(Date.now() / 1000) + 60;
+  const approval = navigationApproval(expiry);
+  const hint = await makeResumeHint(row, 'account-example', approval, target);
   let raw: string | null = null;
   const store = {getItem: () => raw, setItem: (_: string, value: string) => { raw = value; }, removeItem: () => { raw = null; }};
+  // A late reconnect must not extend the saved selection for another week.
+  assert.equal(hint.until, expiry * 1000);
   saveResumeHint(store, hint);
-  for (const value of [...Object.values(target), ...Object.values(row), 'account-example', 'approval-example'])
+  for (const value of [...Object.values(target), ...Object.values(row), 'account-example', approval])
     assert.equal(String(raw).includes(String(value)), false);
   assert.deepEqual(takeResumeHint(store), hint);
   assert.equal(takeResumeHint(store), null);
@@ -147,10 +152,10 @@ test('tab resume is single use and bound to the exact approval and fresh session
   assert.equal(await resumeRegistration(hint, [other, row]), row);
   assert.equal(await resumeRegistration(hint, [other]), undefined);
   assert.equal(await resumeRegistration(hint, [row, row]), undefined);
-  assert.equal(await sameResumeApproval(hint, row, 'account-example', 'approval-example'), true);
-  assert.equal(await sameResumeApproval(hint, row, 'other', 'approval-example'), false);
+  assert.equal(await sameResumeApproval(hint, row, 'account-example', approval), true);
+  assert.equal(await sameResumeApproval(hint, row, 'other', approval), false);
   assert.equal(await sameResumeApproval(hint, row, 'account-example', 'replaced'), false);
-  assert.equal(await sameResumeApproval(hint, other, 'account-example', 'approval-example'), false);
+  assert.equal(await sameResumeApproval(hint, other, 'account-example', approval), false);
   const fresh = {...target, created: 123.00026};
   assert.equal(await resumeTerminal(hint, [fresh]), undefined);
   assert.deepEqual(await resumeTerminal(hint, [fresh, target]), target);
