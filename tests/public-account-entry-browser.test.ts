@@ -57,6 +57,8 @@ test('public Account sign-in stays disabled without config and is explicit on de
       await page.reload();
       await page.waitForFunction(() => document.querySelector('#account-public-auth-status')?.getAttribute('data-i18n') === 'account.authExpired', null, {timeout: 3000});
       assert.equal(new URL(page.url()).hash, '');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'account-public-sign-in',
+        'after an expired login the next action is immediately reachable without starting a login');
       if (width === 390) {
         await page.locator('#btn-menu').tap();
         await page.locator('#btn-mobile-actions').tap();
@@ -861,7 +863,7 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
       <section class="account-remote"><button id="account-public-sign-in"></button>
       <button id="account-public-sign-out"></button><p id="account-public-auth-status"></p></section>`}));
     await page.goto(origin);
-    for (const change of ['foreground', 'restore', 'none', 'expired', 'replaced', 'scan', 'logout', 'manual', 'link'] as const) {
+    for (const change of ['foreground', 'restore', 'none', 'expired', 'replaced', 'scan', 'logout', 'manual', 'link', 'refused'] as const) {
       await page.reload();
       await page.evaluate(() => {
         const w = window as any;
@@ -878,6 +880,7 @@ test('offline reload waits for connectivity before starting one fresh sign-in fo
           event.stopImmediatePropagation(); w.starts++;
         });
       });
+      if (change === 'refused') await page.evaluate(() => history.replaceState(null, '', '#sign-in-expired'));
       await page.addScriptTag({path: 'static/public-account-entry.js'});
       assert.equal(await page.evaluate(() => (window as any).starts), 0);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));

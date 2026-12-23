@@ -925,6 +925,7 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
 .account-invitation-guide { display: none; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
 body.public-account-auth-enabled .account-invitation-guide { display: block; }
+body.public-account-auth-enabled #account-public-auth-status[data-i18n="account.authExpired"] ~ .account-invitation-guide,
 body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .account-invitation-guide { display: none; }
 .account-invitation-guide h3 { margin: 0 0 14px; font-size: 14px; }
 .account-invitation-guide ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: account-step; }
