@@ -9,7 +9,9 @@ machine. The rules for contributions (languages, commits, the CLA) are in
 
 `tests/historical-snapshot-migration.test.ts` optionally exercises real historical Linux x86-64
 source releases and their PTY host binaries against the current web source and a selected native
-host. Place the source archives for `v0.1.1` and `v0.2.0-nightly.20261124`, and the former's
+host. Both phases run the candidate `mesh-web` with its corresponding static assets. The historical
+phase uses the verified release archive, PTY host and available release helpers. Place the source
+archives for `v0.1.1` and `v0.2.0-nightly.20261124`, and the former's
 `mesh-ptyhost-linux-x86_64`, in a scratch artifact directory; place the latter host under its
 `nightly-20261124/` subdirectory. The test verifies pinned SHA-256 hashes before extraction.
 Set `MESH_HISTORICAL_ARTIFACTS` to that directory, `MESH_PTYHOST_CMD` to the candidate binary,
