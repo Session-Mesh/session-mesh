@@ -76,3 +76,18 @@ test('observed unknown created preserves original positive cached identity witho
     assert.equal(await page.evaluate(() => meshPageCache), null);
   }, false, 'en');
 });
+
+for (const mode of ['public', 'cached', 'local']) test(`runner teardown notice precedes terminal disposal only on final public navigation (${mode})`, async () => {
+  await harness(async page => {
+    await page.waitForFunction(() => active.conn?.terminal?.isOpen());
+    const result = await page.evaluate(mode => {
+      document.body.classList.toggle('public-account-auth-enabled', mode !== 'local');
+      const terminal = active.conn.terminal;
+      const notices: boolean[] = [];
+      window.addEventListener('mesh-runner-page-disposing', () => notices.push(terminal.isOpen()));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: mode === 'cached'}));
+      return {notices, open: terminal.isOpen()};
+    }, mode);
+    assert.deepEqual(result, {notices: mode === 'public' ? [true] : [], open: false});
+  });
+});

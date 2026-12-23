@@ -13145,9 +13145,27 @@ async function startMesh(context) {
       canLeaveAfterLoss() {
         return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
       },
-      canSwitch() {
+      // Only a same-page return can keep the unsent line. Leaving the page
+      // (including for sign-in) still requires an empty work guard.
+      /** @param {{name: string, created: number}} target */
+      canResumeDraft(target) {
+        if (!meshPageSuspended || meshPageFinal || meshStopped || !touch ||
+            phoneDrafts.size !== 1 || line.value || ctext.value || linePending || lineRecovery ||
+            lineDirect || lineComposing || recoveredLineTarget) return false;
+        const draft = phoneDrafts.get(JSON.stringify([target.name, target.created]));
+        const holds = reloadHolds();
+        return !!draft?.text && !draft.origin && holds.length === 1 && holds[0].kind === "draft";
+      },
+      canSwitch(recoverPhoneDraft = false) {
         if (!localMeshEffectsAllowed() || meshPageFinal) return false;
-        const hold = reloadHolds()[0];
+        const holds = reloadHolds();
+        const hold = holds[0];
+        // During network recovery suspendLocalPage saves an ordinary, unsent
+        // phone line by exact incarnation. Submitted input has separate owners.
+        if (recoverPhoneDraft === true && holds.length === 1 && hold.kind === "draft" &&
+            touch && line.value && document.activeElement === line && phoneDraftKey(active) &&
+            !linePending && !lineRecovery && !lineDirect && !lineComposing && !recoveredLineTarget &&
+            !lineDictationOrigin && !ctext.value && !phoneDrafts.size) return true;
         if (hold) flash(hold.label);
         return !hold;
       },
@@ -13207,7 +13225,11 @@ globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
   selectRunnerSession: remoteRunnerDiscovery.selectRunnerSession });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
-  else disposeLocalPage();
+  else {
+    if (document.body.classList.contains("public-account-auth-enabled"))
+      window.dispatchEvent(new Event("mesh-runner-page-disposing"));
+    disposeLocalPage();
+  }
 });
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;

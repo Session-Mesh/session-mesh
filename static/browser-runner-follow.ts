@@ -101,6 +101,12 @@ export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionSta
     view.addEventListener('pageshow', changed, {signal});
     // A visible tab can regain connectivity without a page lifecycle event.
     // Recheck the peer rather than assuming that a network change broke it.
+    // Start the same grace period when the browser notices an outage first.
+    // ICE may take several seconds to report it. An offline event alone
+    // never retires a peer. Recheck both states before notifying the owner.
+    view.addEventListener('offline', () => {
+      timer ??= setTimeout(() => { timer = undefined; update(true); }, 8_000);
+    }, {signal});
     view.addEventListener('online', changed, {signal});
     view.document.addEventListener('visibilitychange', () => {
       if (!view.document.hidden) changed();
