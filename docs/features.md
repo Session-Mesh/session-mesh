@@ -1581,6 +1581,9 @@ and certificate remain valid.
 If the browser reports that it is offline, Mesh waits
 for connectivity and reuses the current sign-in when enough time remains. If web
 access has expired or is about to expire, you may need to sign in again.
+If the paired terminal is still open, choose **Sign in** to renew access in a
+separate window. Use the same account. The terminal and its unsent input stay
+in the original tab. If the window closes or is blocked, try signing in again.
 If the browser discards the page while offline but keeps the tab’s storage,
 reloading that tab can restore the same terminal after sign-in. Mesh checks
 the session name and creation time, so a replacement with the same name

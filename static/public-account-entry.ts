@@ -3,8 +3,10 @@
 
 import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
+import {forwardPublicAccountReauthCallback, reopenPublicAccountSignIn} from './public-account-reauth.ts';
 import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from './public-account-bearer.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
+import {readPublicPairingAccount} from './public-pairing-context.ts';
 import {createPublicAccountSelection} from './public-account-selection.ts';
 import {createPublicPairedRunnerSelection} from './public-account-paired-selection.ts';
 import type {PublicPairedRunnerBridge} from './public-account-paired-selection.ts';
@@ -49,6 +51,7 @@ let remotePane: ReturnType<typeof mountVerifiedRemotePane> | null = null;
 let interactivePage: Started | null = null;
 let interactiveClaimed = false;
 let interactiveRecovery: HTMLElement | null = null;
+let reauthenticateTerminal: (() => boolean) | undefined;
 
 function showInteractiveRecovery() {
   if (!section || interactiveRecovery || !window.MeshI18n?.t) return;
@@ -96,6 +99,7 @@ function clearResume() {
 }
 
 function signedOut(message = 'account.authSignedOut') {
+  reauthenticateTerminal = undefined;
   clearResume();
   if (message !== 'account.authFailed') window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
   remotePane?.clear();
@@ -410,11 +414,44 @@ function signedIn(access: PublicAccessToken) {
     if (!document.hidden) expire();
   }, {signal: currentLifetime});
   expiry = setTimeout(expire, Math.max(0, access.expiresAt - Date.now()));
+
+  reauthenticateTerminal = () => {
+    const target = activeTarget, attempt = connected;
+    if (token || !dedicatedInteractive || !target || !attempt || attempt.aborted ||
+        !interactivePage || switching || redirecting || currentLifetime.aborted) return false;
+    const [runner, account] = target;
+    const signal = AbortSignal.any([currentLifetime, attempt, AbortSignal.timeout(300_000)]);
+    if (signIn) signIn.disabled = true;
+    show('account.authStarting');
+    // Keep the existing terminal lifetime and its draft. The replacement grant
+    // belongs to this tab only after the issuer confirms the exact pairing.
+    void reopenPublicAccountSignIn(config!, window, signal).then(async next => {
+      const readNewGrant = createPublicAccountBearerFetch(config!.issuer, () => next);
+      const actual = await readPublicPairingAccount(readNewGrant, runner,
+        AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+      signal.throwIfAborted();
+      if (token || target !== activeTarget || attempt !== connected || switching || redirecting ||
+          actual !== account || next.expiresAt <= Date.now()) throw new Error('public_account_reauth_mismatch');
+      token = next;
+      bearerFetch = createPublicAccountBearerFetch(config!.issuer, () => token);
+      expiry = setTimeout(expire, next.expiresAt - Date.now());
+      if (signIn) signIn.hidden = true;
+      const discovery = document.querySelector<HTMLElement>('#account-remote-discovery');
+      if (discovery) discovery.hidden = false;
+      show('account.authSignedInRemote');
+    }).catch(() => {
+      if (!currentLifetime.aborted && attempt === connected && !attempt.aborted && !token)
+        show('account.authReopenFailed');
+    }).finally(() => {
+      if (!currentLifetime.aborted && signIn) signIn.disabled = false;
+    });
+    return true;
+  };
 }
 
 const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
 
-function beginCallback(): {isCallback: boolean; completion: Promise<PublicAccessToken> | null} {
+function beginCallback(): {isCallback: boolean; forwarded?: boolean; completion: Promise<PublicAccessToken> | null} {
   // Consume the bootstrap response once. Keep its URL local to this call while the
   // completion clears the pending transaction before its first network await.
   const callback = new URL(window.MESH_TAKE_PUBLIC_CALLBACK?.() ?? window.location.href);
@@ -422,10 +459,13 @@ function beginCallback(): {isCallback: boolean; completion: Promise<PublicAccess
   const isCallback = Boolean(callback.hash && `${callback.origin}${callback.pathname}` === config?.redirectUri) ||
     ['code', 'state', 'iss', 'error'].some(key => callback.searchParams.has(key) || fragment.has(key));
   if (!isCallback || config?.enabled !== true || hosted) return {isCallback, completion: null};
-  try { return {isCallback, completion: completePublicAccountSignIn(config, authBrowser(callback.href))}; }
+  try {
+    if (forwardPublicAccountReauthCallback(window, callback)) return {isCallback, forwarded: true, completion: null};
+    return {isCallback, completion: completePublicAccountSignIn(config, authBrowser(callback.href))};
+  }
   catch { return {isCallback, completion: null}; }
 }
-const {isCallback, completion: callbackCompletion} = beginCallback();
+const {isCallback, forwarded, completion: callbackCompletion} = beginCallback();
 
 // The account-hosted document owns its own login lifecycle; public bearer auth
 // must never register on the same page or emit its sign-out event.
@@ -449,7 +489,7 @@ if (validConfig && section && signIn && signOut && status) {
   const canLeaveForSignIn = () => (!token && interactivePage?.canLeaveAfterLoss?.()) ||
     interactivePage?.canSwitch?.() !== false;
   signIn.addEventListener('click', () => {
-    if (signIn.disabled || !canLeaveForSignIn()) return;
+    if (signIn.disabled || reauthenticateTerminal?.() || !canLeaveForSignIn()) return;
     if (window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) clearResume();
     signIn.disabled = true;
     show('account.authStarting');
@@ -499,7 +539,8 @@ if (validConfig && section && signIn && signOut && status) {
   }
 }
 
-if (isCallback && config?.enabled === true && !hosted) {
+if (forwarded && !window.opener) show('account.authFailed');
+if (isCallback && !forwarded && config?.enabled === true && !hosted) {
   if (callbackCompletion) {
     void callbackCompletion.then(signedIn, () => validConfig ? signedOut('account.authFailed') : show('account.authFailed'));
   } else if (validConfig) signedOut('account.authFailed');

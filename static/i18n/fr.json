@@ -379,6 +379,7 @@
   "account.runnerFollowUnavailable": "Connexion annulée ou appairage indisponible. Vérifiez le runner choisi et son appairage.",
   "account.runnerStarting": "Ouverture du terminal {session}…",
   "account.runnerReconnecting": "Réseau interrompu. Reconnexion au même terminal…",
+  "account.authReopenFailed": "La connexion au compte n’a pas pu être renouvelée. Le terminal et le brouillon restent ouverts. Réessayez de vous connecter.",
   "account.runnerHistory": "Chargement de l’historique de {session}…",
   "account.runnerOpening": "Ouverture de {session}… Vérifie la demande de contrôle sur le PC du runner.",
   "account.runnerSessions": "Sessions du runner ({count})",

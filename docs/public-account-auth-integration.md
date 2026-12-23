@@ -155,3 +155,10 @@ A previously established direct terminal has an independent runner authorization
 channel remains open until explicit sign-out, runner disconnect, transport loss or
 expiry of its local grant. An explicit discovery refusal closes both lifetimes. No
 terminal awaiting verification or control can survive the initial account timeout.
+
+When a verified paired terminal is still connected, select **Sign in** to renew
+account access in a separate window. The application keeps the terminal and
+unsent input in the original tab. It adopts the new access grant only after
+the issuer confirms the same pairing account for that exact runner and
+registration. Close the window or retry if sign-in is blocked or uses a
+different account. The existing terminal authorization continues to apply.

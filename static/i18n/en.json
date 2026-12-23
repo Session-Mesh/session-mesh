@@ -379,6 +379,7 @@
   "account.runnerFollowUnavailable": "Connection cancelled or pairing unavailable. Check the selected runner and its pairing.",
   "account.runnerStarting": "Opening terminal {session}…",
   "account.runnerReconnecting": "Network interrupted. Reconnecting to the same terminal…",
+  "account.authReopenFailed": "Sign-in could not be renewed. Your terminal and draft are still open. Try signing in again.",
   "account.runnerHistory": "Loading history for {session}…",
   "account.runnerOpening": "Opening {session}… Check the control prompt on the runner computer.",
   "account.runnerSessions": "Runner sessions ({count})",

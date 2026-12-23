@@ -12,6 +12,135 @@ import {fileURLToPath} from 'node:url';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+test('paired terminal sign-in renews only the same account and keeps a mobile draft in the opener', {skip}, async () => {
+  const {build} = await import('esbuild');
+  const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
+  const bootstrap = await readFile(new URL('../static/public-account-callback-bootstrap.js', import.meta.url));
+  const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts',
+    contents: source + `
+      if (location.pathname === '/app/terminal') signedIn({accessToken: 'original', tokenType: 'Bearer', expiresAt: Date.now()+300000});
+    `}, bundle: true, write: false, plugins: [{name: 'terminal-fixture', setup(b) {
+      b.onLoad({filter: /public-account-paired-selection\.ts$/}, () => ({contents: `
+        export function createPublicPairedRunnerSelection(_fetcher, bridge) {
+          return async (runner, signal) => {
+            await bridge.attachTransport({connection: {verifiedApprovalEnvelope:'fixture', session:{name:'same',created:1}}},
+              runner, signal, 'A'.repeat(43));
+            bridge.followState(runner, 'connected', signal);
+            return 'pending';
+          };
+        }`}));
+      b.onLoad({filter: /public-interactive-mesh\.ts$/}, () => ({contents: `
+        export const startVerifiedPublicMesh = (_paired,_runner,_account,_signal,start) => start({});
+      `}));
+    }}]});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  const app = 'https://app.example.test';
+  const issuer = 'https://identity.example.test';
+  const callbackUri = `${app}/app/callback.html`;
+  const csp = `default-src 'none'; script-src 'self'; connect-src 'self' ${issuer}; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'`;
+  const context = await browser.newContext({viewport:{width:390,height:844}, isMobile:true, hasTouch:true});
+  const pairingChecks: {authorization: string | undefined; binding: unknown}[] = [];
+  let tokenExchanges = 0;
+  try {
+    await context.addInitScript(config => {
+      window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
+      const fixture = window as Window & {blockPopup?: boolean; disposed?: boolean; sent?: string[];
+        login?: {selectRegistration: (runner: {runnerId:string;registrationId:string}, signal: AbortSignal) => Promise<string>;
+          readDiscovery: (signal: AbortSignal) => Promise<Response>}};
+      const open = window.open.bind(window);
+      window.open = (...args) => fixture.blockPopup ? null : open(...args);
+      window.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true, resolve: async () => null};
+      window.MeshUI = {selectRunnerSession: async () => null,
+        start: async () => ({canSwitch: () => false, dispose: () => { fixture.disposed = true; }})};
+      fixture.sent = [];
+      window.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && event.target instanceof HTMLTextAreaElement) fixture.sent!.push(event.target.value);
+      });
+      window.addEventListener('mesh-login-ready', event => { fixture.login = (event as CustomEvent).detail; });
+    }, {enabled:true,issuer,clientId:'mesh-web',redirectUri:callbackUri});
+    await context.route(`${app}/**`, route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/entry.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text});
+      if (path === '/bootstrap.js') return route.fulfill({contentType:'text/javascript',body:bootstrap});
+      return route.fulfill({contentType: 'text/html', headers:{'content-security-policy':csp}, body:`<!doctype html>
+        <meta name="mesh-public-runner-app" content="v1">
+        ${path === '/app/callback.html' ? '<script src="/bootstrap.js"></script>' : ''}
+        <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
+        <button id="account-public-sign-out" hidden>Sign out</button><p id="account-public-auth-status"></p>
+        <div id="account-remote-discovery" hidden></div></section><textarea id="draft"></textarea>
+        <script type="module" src="/entry.js"></script>`});
+    });
+    await context.route(`${issuer}/app-auth/authorize**`, route => route.fulfill({contentType: 'text/html', body:'<!doctype html><title>Sign in</title>'}));
+    const cors = {'access-control-allow-origin':app, 'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'POST', 'cache-control':'no-store'};
+    await context.route(`${issuer}/app-auth/token`, route => {
+      const {code} = route.request().postDataJSON();
+      tokenExchanges++;
+      return route.fulfill({headers:cors,json:{access_token:code,token_type:'Bearer',expires_in:300}});
+    });
+    await context.route(`${issuer}/coordination/v1/pairing-context`, route => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({status:204, headers:cors});
+      const authorization = route.request().headers().authorization;
+      pairingChecks.push({authorization,binding:route.request().postDataJSON()});
+      return route.fulfill({headers:cors,json:{pairing_account_id:(authorization === 'Bearer same-account' ? 'A' : 'E').repeat(43)}});
+    });
+    await context.route(`${issuer}/discovery`, route => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+      assert.equal(route.request().headers().authorization, 'Bearer same-account');
+      return route.fulfill({headers:cors,json:[]});
+    });
+    const page = await context.newPage();
+    await page.clock.install();
+    const terminalUrl = `${app}/app/terminal`;
+    const draft = page.locator('#draft');
+    const signIn = page.getByRole('button',{name:'Sign in'});
+    const status = (key: string) => page.waitForFunction(value => document.querySelector<HTMLElement>('#account-public-auth-status')?.dataset.i18n === value,
+      key, {timeout:5000});
+    await page.goto(terminalUrl);
+    await status('account.authSignedInRemote');
+    await page.evaluate(() => (window as any).login.selectRegistration({runnerId:'runner',registrationId:'registration'}, new AbortController().signal));
+    await draft.fill('unsent line');
+    await page.clock.fastForward(301000);
+    await status('account.authTerminalOnly');
+
+    await page.evaluate(() => { (window as any).blockPopup = true; });
+    await signIn.click();
+    await status('account.authReopenFailed');
+    await page.evaluate(() => { (window as any).blockPopup = false; });
+
+    async function openSignIn() {
+      const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
+      await popup.waitForURL(`${issuer}/app-auth/authorize?**`);
+      return popup;
+    }
+    const closed = await openSignIn();
+    await closed.close();
+    await status('account.authReopenFailed');
+    assert.equal(tokenExchanges, 0);
+
+    async function callback(code: string) {
+      const popup = await openSignIn();
+      const state = new URL(popup.url()).searchParams.get('state');
+      assert.ok(state);
+      await popup.goto(`${callbackUri}#code=${code}&state=${state}&iss=${encodeURIComponent(issuer)}`, {waitUntil:'commit'});
+    }
+    await callback('other-account');
+    await status('account.authReopenFailed');
+    assert.equal(await page.evaluate(() => (window as any).login.readDiscovery(new AbortController().signal)
+      .then(() => 'available', (error: Error) => error.message)), 'public_account_token_expired');
+    await callback('same-account');
+    await status('account.authSignedInRemote');
+    assert.equal(await page.evaluate(async () => (await (window as any).login.readDiscovery(new AbortController().signal)).status), 200);
+    assert.equal(page.url(), terminalUrl);
+    assert.equal(await draft.inputValue(), 'unsent line');
+    assert.deepEqual(await page.evaluate(() => [(window as any).disposed ?? false, (window as any).sent]), [false,[]]);
+    await draft.press('Enter');
+    assert.deepEqual(await page.evaluate(() => (window as any).sent), ['unsent line']);
+    assert.deepEqual(pairingChecks, ['other-account','same-account'].map(account => ({authorization:`Bearer ${account}`,
+      binding:{registration_id:'registration',runner_id:'runner'}})));
+  } finally { await context.close(); await browser.close(); }
+});
+
 test('public Account sign-in stays disabled without config and is explicit on desktop and phone', {skip}, async () => {
   const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
   const server = createServer((request, response) => {
