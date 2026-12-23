@@ -756,7 +756,13 @@ describe('the public CI as committed', () => {
     assert.ok(text.includes('@xterm/$name@beta'));
     assert.ok(text.includes('static/vendor/$name.min.js'));
     assert.ok(text.includes('static/vendor/xterm.css'));
-    assert.ok(text.includes('scripts/test-local.sh test-node "${files[@]}"'));
+    // test-node exports MESH_PTYHOST_CMD alone. Projects needs the explicit
+    // native host to exercise terminal focus and scrollback across view changes.
+    assert.ok(text.includes([
+      '          native_bin=$(opam var bin)',
+      '          export MESH_NATIVE_PTYHOST="$native_bin/mesh-ptyhost" MESH_REQUIRE_NATIVE_PROJECTS=1',
+      '          scripts/test-local.sh test-node "${files[@]}" | tee "$report" || status=$?',
+    ].join('\n')));
     assert.ok(text.includes('::warning::'));
   });
 
