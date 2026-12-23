@@ -53,11 +53,12 @@ declare var Terminal: new (options: Record<string, unknown>) => {
     cursorY: number;
     length: number;
     getLine(row: number): {
+      length: number;
       isWrapped: boolean;
       getCell(col: number): { getChars(): string; getWidth(): number } | undefined;
       translateToString(trim?: boolean, start?: number, end?: number): string;
     } | undefined;
-  } };
+  }; onBufferChange(handler: () => void): TerminalSubscription };
   readonly parser: {
     registerOscHandler(id: number, handler: (data: string) => boolean): TerminalSubscription;
   };

@@ -103,6 +103,18 @@ Only files under the home directory, `/tmp` and, on macOS, the user's private te
 are served, minus a fixed list of well-known credential locations; that list does not cover every
 secret.
 
+### Link to another Mesh session
+
+Print `mesh://<session-id>` as a separate word, replacing `<session-id>` with the exact Mesh
+session name, for example `mesh://mesh-pr-watch-572`. Preserve the case and use the session
+name even if the sidebar shows a custom label. A bare name such as `mesh-pr-watch-572` also
+becomes a link when it matches exactly one active Mesh session. Inactive, unknown or ambiguous
+bare names stay plain text.
+
+Mesh records the session name and creation time when it resolves a link. If the session stops
+and another starts with the same name, clicking the old link cannot open the replacement.
+Mesh can report that the target is unavailable when you follow an explicit URI.
+
 ### Open a document in a panel: `mesh-open`
 
 ```sh
