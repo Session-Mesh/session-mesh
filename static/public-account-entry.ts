@@ -127,6 +127,11 @@ function signedIn(access: PublicAccessToken) {
   let connected: AbortSignal | null = null;
   let replacement: AbortSignal | null = null;
   const currentLifetime = lifetime.signal;
+  // Final page teardown reports transport failure synchronously. Keep the
+  // one-shot navigation hint for the next document. Sign-out still clears it.
+  let leaving = false;
+  window.addEventListener('mesh-runner-page-disposing', () => { leaving = true; },
+    {once: true, signal: currentLifetime});
   const hint = (() => {
     if (window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) { clearResume(); return null; }
     try { return takeResumeHint(authTransactionStorage(window)!); } catch { return null; }
@@ -255,7 +260,7 @@ function signedIn(access: PublicAccessToken) {
             connected = attemptSignal;
             if (activeTarget) void remember(activeTarget);
           } else if (connected === attemptSignal && state === 'failed') {
-            clearResume();
+            if (!leaving) clearResume();
             connected = null;
             if (!token && interactivePage) { signedOut('account.authExpired'); return; }
           }
@@ -315,6 +320,9 @@ function signedIn(access: PublicAccessToken) {
       },
       canResumeSwitch: () => {
         if (redirecting) return 'redirecting' as const;
+        if (switching && !currentLifetime.aborted && delayedRecovery && token &&
+            token.expiresAt > Date.now() + 30_000 && interactivePage?.canResumeDraft?.(delayedRecovery[3]))
+          return true;
         if (!switching || currentLifetime.aborted || !interactivePage?.canLeaveAfterLoss?.()) {
           if (delayedRecovery) clearResume();
           delayedRecovery = undefined;
@@ -331,7 +339,10 @@ function signedIn(access: PublicAccessToken) {
       },
       beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => {
         const page = interactivePage;
-        if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
+        const recoverDraft = recoveryDelay !== undefined && !!target && !!activeTarget &&
+          target.name === activeTarget[3].name && target.created === activeTarget[3].created &&
+          !!token && token.expiresAt > Date.now() + 30_000 + recoveryDelay;
+        if (!page?.canSwitch?.(recoverDraft) || !page.suspendForSwitch || !page.replaceForSwitch ||
             currentLifetime.aborted || switching || redirecting || connected !== signal || signal.aborted) return false;
         // Switching needs a fresh coordinator selection. Keep the current terminal
         // intact until navigation and match the requested incarnation on return.

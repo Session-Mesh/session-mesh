@@ -192,3 +192,52 @@ test('foreground recovery notices missed ICE events without restarting a healthy
     }
   }
 });
+
+test('offline and ICE share the grace period without retiring a healthy peer', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const end of ['healthy', 'recovered', 'logout', 'disconnected', 'online']) {
+    const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+    const lifetime = new AbortController();
+    const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+      iceConnectionState: 'connected' as RTCIceConnectionState});
+    const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+    view.dispatchEvent(new Event('offline'));
+    t.mock.timers.tick(5000);
+    if (end === 'online') view.dispatchEvent(new Event('online'));
+    if (end !== 'healthy') peer.iceConnectionState = 'disconnected';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    t.mock.timers.tick(2999);
+    assert.equal(loss.aborted, false);
+    if (end === 'recovered') peer.iceConnectionState = 'connected';
+    if (end === 'logout') lifetime.abort();
+    t.mock.timers.tick(1);
+    assert.equal(loss.aborted, end === 'disconnected', end);
+    lifetime.abort();
+  }
+});
+
+test('going offline during initial ICE gathering does not retire the first connection', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+  const lifetime = new AbortController();
+  const peer = Object.assign(new EventTarget(), {connectionState: 'new' as RTCPeerConnectionState,
+    iceConnectionState: 'new' as RTCIceConnectionState});
+  const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+  view.dispatchEvent(new Event('offline'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  peer.connectionState = 'connecting';
+  peer.iceConnectionState = 'checking';
+  view.dispatchEvent(new Event('offline'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  view.dispatchEvent(new Event('online'));
+  peer.connectionState = 'connected';
+  peer.iceConnectionState = 'connected';
+  peer.dispatchEvent(new Event('iceconnectionstatechange'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  lifetime.abort();
+});
