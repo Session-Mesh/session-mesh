@@ -10,9 +10,24 @@
 // placeholder in an answer's JSON text is replaced by the path it stands for in this run.
 import fs from 'node:fs';
 import path from 'node:path';
+import assert from 'node:assert/strict';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 export const GOLDEN_DIR = path.join(REPO, 'tests', 'fixtures', 'golden');
+
+/** The Markdown viewer changed to progressive loading. Keep the recorded
+ * escaped title, nonce and JSON source, and substitute them once into the
+ * current template; do not rewrite the historic oracle. The caller supplies
+ * the template in the same character encoding as the recorded body. */
+export function renderRecordedMarkdown(body: string, template: string): string {
+  const title = /<title>([^]*?)<\/title>/.exec(body);
+  const nonce = /<script nonce="([^"]+)" src="\/viewlib\/marked\.min\.js">/.exec(body);
+  const src = /<script type="application\/json" id="src">([^]*?)<\/script>/.exec(body);
+  assert.ok(title && nonce && src, 'the recorded Markdown page contains all template substitutions');
+  const substitutions = {title: title[1], nonce: nonce[1], src: src[1]};
+  return template.replace(/\{\{(title|nonce|src)\}\}/g,
+    (_, name: keyof typeof substitutions) => substitutions[name]);
+}
 
 /** A value computed from a string that holds run-specific paths, recorded as `<name(argument)>` with the argument's
  * paths as placeholders: [compute] computes it again from the argument. */

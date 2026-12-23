@@ -21,8 +21,8 @@ import net from 'node:net';
 import path from 'node:path';
 import test, {after} from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
-import {GOLDEN_DIR} from './helpers/golden.ts';
-import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {GOLDEN_DIR, renderRecordedMarkdown} from './helpers/golden.ts';
+import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, fakePtyHost, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g3.json');
@@ -115,6 +115,27 @@ function checkoutTime(name: string, value: string): string {
 const ANSWERS: Record<string, unknown> = WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
 after(() => { if (WRITE) fs.writeFileSync(GOLDEN, `${JSON.stringify(ANSWERS, null, 1)}\n`); });
 
+const markdownTemplate = fs.readFileSync(path.join(REPO, 'static', 'markdown.html'), 'latin1');
+function markdownAnswer(answer: Answer, page = answer.body): Answer {
+  const body = renderRecordedMarkdown(page, markdownTemplate);
+  return {...answer, body: answer.body ? body : '', headers: answer.headers.map(([name, value]) =>
+    [name, name === 'content-length' ? String(Buffer.byteLength(body, 'latin1')) : value])};
+}
+
+// Preserve the HTTP oracle's status, security headers and all other answers.
+// The Markdown template changes only that page's body and corresponding length.
+function expectedAnswer(label: string): unknown {
+  const expected = ANSWERS[label];
+  if (label === 'view page: HEAD markdown')
+    return markdownAnswer(expected as Answer, (ANSWERS['view page: markdown'] as Answer).body);
+  const update = (value: unknown) => {
+    const answer = value as Answer;
+    return typeof answer?.body === 'string' && answer.body.includes('/viewlib/marked.min.js')
+      ? markdownAnswer(answer) : value;
+  };
+  return Array.isArray(expected) ? expected.map(update) : update(expected);
+}
+
 /** The answers of one test, under their labels, with the documents folder and its parent, the home, the scratch
  * folder and the token replaced by placeholders. When a placeholder or a replacement above changed the body, the length recorded is the
  * recorded body's, once the length sent was checked against the body sent. A body over 64 KiB is recorded as its
@@ -159,8 +180,11 @@ class Recorded {
     this.seen.add(label);
     const hidden = this.hide(answer);
     if (WRITE) ANSWERS[label] = hidden;
-    else if (!isDeepStrictEqual(hidden, ANSWERS[label]))
-      this.failures.push(`${label}:\n  recorded ${JSON.stringify(ANSWERS[label]).slice(0, 900)}\n  mesh-web ${JSON.stringify(hidden).slice(0, 900)}`);
+    else {
+      const expected = expectedAnswer(label);
+      if (!isDeepStrictEqual(hidden, expected))
+        this.failures.push(`${label}:\n  recorded ${JSON.stringify(expected).slice(0, 900)}\n  mesh-web ${JSON.stringify(hidden).slice(0, 900)}`);
+    }
   }
 
   /** Every recorded label that [mine] selects was answered. */
@@ -669,7 +693,9 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
 
       const scripts = Array.from(body.toString('utf8').matchAll(/<script\b[^>]*>/gi), ([tag]) => tag);
       const executable = scripts.filter(tag => !/\stype\s*=\s*(["'])application\/json\1(?=\s|>)/i.test(tag));
-      assert.ok(executable.length >= 5, 'the Markdown page has its library and renderer scripts');
+      assert.equal(executable.length, 3, 'the Markdown page has only the parser, sanitizer and renderer scripts');
+      assert.deepEqual(executable.flatMap(tag => /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? []),
+        ['/viewlib/marked.min.js', '/viewlib/purify.min.js']);
       for (const tag of executable) {
         const tagNonces = Array.from(tag.matchAll(/\snonce\s*=\s*(?:"([^"]*)"|'([^']*)')(?=\s|>)/gi),
           ([, doubleQuoted, singleQuoted]) => doubleQuoted ?? singleQuoted);
