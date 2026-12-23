@@ -595,7 +595,10 @@ let control_delivery () =
   Eio.Switch.run @@ fun sw ->
   let clock = Eio.Stdenv.clock env in
   let opens = ref [] in
-  let control = Control_events.start ~sw ~clock (fun () -> [ "opens", `List !opens ]) in
+  let blocked, unblock = Eio.Promise.create () in
+  let control = Control_events.start ~sw ~clock
+      [ "opens", (fun () -> Some (`List !opens));
+        "agentMailConsent", (fun () -> Eio.Promise.await blocked; Some (`List [])) ] in
   let subscribe () =
     let server, client = Eio_unix.Net.socketpair_stream ~sw () in
     Eio.Fiber.fork ~sw (fun () ->
@@ -607,7 +610,7 @@ let control_delivery () =
     client, Eio.Buf_read.of_flow ~max_size:1024 client
   in
   let instance = ref None in
-  let next reader =
+  let next_field reader name expected =
     Alcotest.(check char) "text frame" (Char.chr 129) (Eio.Buf_read.any_char reader);
     let len = Char.code (Eio.Buf_read.any_char reader) in
     let snapshot = Yojson.Safe.from_string (Eio.Buf_read.take len reader) in
@@ -617,8 +620,9 @@ let control_delivery () =
     Option.iter (fun expected -> Alcotest.(check string) "same instance" expected id) !instance;
     instance := Some id;
     Alcotest.(check string) "control snapshot" "control" (Yojson.Safe.Util.to_string (field "type"));
-    Alcotest.(check bool) "current open queue" true (field "opens" = `List !opens)
+    Alcotest.(check bool) ("current " ^ name) true (field name = expected)
   in
+  let next reader = next_field reader "opens" (`List !opens) in
   Eio.Time.with_timeout_exn clock 5. (fun () ->
     let socket1, first = subscribe () in
     next first;
@@ -626,6 +630,7 @@ let control_delivery () =
     next second;
     opens := [ `Int 7 ];
     Control_events.notify control;
+    (* The mail reader is still waiting. Both pages must get the new open. *)
     next first;
     next second;
     (* A withdrawal made outside the HTTP write handlers is reconciled for
@@ -633,6 +638,9 @@ let control_delivery () =
     opens := [];
     next first;
     next second;
+    Eio.Promise.resolve unblock ();
+    next_field first "agentMailConsent" (`List []);
+    next_field second "agentMailConsent" (`List []);
     Eio.Flow.shutdown socket1 `Send;
     Eio.Flow.shutdown socket2 `Send)
 

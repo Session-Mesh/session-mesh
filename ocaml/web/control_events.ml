@@ -5,10 +5,9 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* One producer per front. A slow page holds one previous frame and observes
-   the newest projection once its bounded WebSocket send queue drains. *)
-type t = {
-  instance : string;
+(* One independently scheduled reader per field, shared by every page.
+   A slow page observes the latest value once its bounded send queue drains. *)
+type source = {
   dirty : Eio.Condition.t;
   published : Eio.Condition.t;
   mutable pending : bool;
@@ -19,11 +18,15 @@ type t = {
   mutable latest : ((string * Yojson.Safe.t) list * Ws_frame.Out.data Ws_frame.Out.t) option;
 }
 
-let notify t =
+type t = source list
+
+let wake t =
   t.pending <- true;
   Eio.Condition.broadcast t.dirty
 
-let snapshot t ~fresh_clock ~now fields =
+let notify sources = List.iter wake sources
+
+let snapshot t ~instance ~fresh_clock ~now fields =
   match t.latest with
   | Some (previous, frame) when previous = fields && not fresh_clock ->
       Some (previous, frame)
@@ -33,14 +36,13 @@ let snapshot t ~fresh_clock ~now fields =
       let fields = match previous with
         | Some (old, _) when old = fields -> old
         | _ -> fields in
-      let json = `Assoc (("type", `String "control") :: ("instance", `String t.instance) ::
+      let json = `Assoc (("type", `String "control") :: ("instance", `String instance) ::
                          ("now", `Float now) :: fields) in
       Option.map (fun frame -> fields, frame)
         (Result.to_option (Ws_frame.Out.text (Yojson.Safe.to_string json)))
 
-let start ~sw ~clock read =
+let start_source ~sw ~clock ~instance (name, read) =
   let t = {
-    instance = Cstruct.to_hex_string (Cstruct.of_string (Front_state_effects.random_bytes 16));
     dirty = Eio.Condition.create ();
     published = Eio.Condition.create ();
     pending = false;
@@ -61,14 +63,14 @@ let start ~sw ~clock read =
       t.fresh_clock <- false;
       (* The browser estimates its server clock offset from this timestamp.
          Read the stores first so their latency does not shift its replay cutoff. *)
-      t.latest <- (try
-        let fields = read () in
-        snapshot t ~fresh_clock ~now:(Wall_clock.now ()) fields
+      let fields = (try
+        match read () with Some value -> [ name, value ] | None -> []
       with
         | Eio.Cancel.Cancelled _ as cancelled -> raise cancelled
         | exn ->
             prerr_endline ("control events: " ^ Printexc.to_string exn);
-            None);
+            []) in
+      t.latest <- snapshot t ~instance ~fresh_clock ~now:(Wall_clock.now ()) fields;
       t.sequence <- t.sequence + 1;
       Eio.Condition.broadcast t.published)
     else (
@@ -79,16 +81,16 @@ let start ~sw ~clock read =
   Eio.Fiber.fork_daemon ~sw run;
   t
 
-let serve t ws =
-  let initial = t.started in
-  t.fresh_clock <- true;
-  t.subscribers <- t.subscribers + 1;
-  notify t;
+let start ~sw ~clock readers =
+  let instance = Cstruct.to_hex_string (Cstruct.of_string (Front_state_effects.random_bytes 16)) in
+  List.map (start_source ~sw ~clock ~instance) readers
+
+let deliver t ws initial =
   let rec deliver last sequence =
     while sequence >= t.sequence do Eio.Condition.await_no_mutex t.published done;
     let current = t.sequence in
     match t.latest with
-    | None -> Ws_close.Internal_error
+    | None -> deliver last current
     | Some (fields, _) when Option.fold ~none:false ~some:((==) fields) last ->
         deliver last current
     | Some (fields, frame) ->
@@ -96,18 +98,29 @@ let serve t ws =
         | Error _ -> Ws_close.Normal
         | Ok () -> deliver (Some fields) current
   in
+  deliver None initial
+
+let serve sources ws =
+  let subscriptions = List.map (fun t ->
+    let initial = t.started in
+    t.fresh_clock <- true;
+    t.subscribers <- t.subscribers + 1;
+    wake t;
+    t, initial) sources in
   Fun.protect ~finally:(fun () ->
-      t.subscribers <- t.subscribers - 1;
-      if t.subscribers = 0 then notify t)
-    (fun () -> Eio.Fiber.first (fun () -> deliver None initial)
-       (fun () -> match Ws_conn.receive ws with
-         | Ok _ -> Ws_close.Protocol_error | Error _ -> Ws_close.Normal))
+      List.iter (fun (t, _) ->
+        t.subscribers <- t.subscribers - 1;
+        if t.subscribers = 0 then wake t) subscriptions)
+    (fun () -> Eio.Fiber.any
+      ((fun () -> match Ws_conn.receive ws with
+        | Ok _ -> Ws_close.Protocol_error | Error _ -> Ws_close.Normal) ::
+       List.map (fun (t, initial) () -> deliver t ws initial) subscriptions))
 
 let after_write t request response =
   match response, Http.Request.meth request with
   | `Response (head, _), (`POST | `PUT | `DELETE | `PATCH) ->
       let status = Http.Status.to_int (Http.Response.status head) in
-      if status >= 200 && status < 300 && t.subscribers > 0 then (
+      if status >= 200 && status < 300 && List.exists (fun source -> source.subscribers > 0) t then (
         match Request_target.parse (Http.Request.resource request) with
         | Error `Bad_target -> ()
         | Ok target ->

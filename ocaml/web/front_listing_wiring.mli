@@ -26,7 +26,7 @@
 
 type wired = {
   hub : Front_state.t;
-  control_fields : unit -> (string * Yojson.Safe.t) list;
+  control_fields : (string * (unit -> Yojson.Safe.t option)) list;
   routes : Route_handler.native list;
       (** [GET /api/sessions], [POST /api/event], the portfolio diff *)
   describe : prune:bool -> Yojson.Safe.t list -> Yojson.Safe.t list;

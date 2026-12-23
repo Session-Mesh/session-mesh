@@ -6,14 +6,16 @@
 (******************************************************************************)
 
 (** Current open and approval projections, shared by the connected owner pages.
-    A connection waits for a read started after it subscribed. Reads are
-    serialized, and a mutation during a read schedules another read. *)
+    Each field is read independently; a slow store cannot block another field.
+    A connection waits for a read started after it subscribed to each field.
+    Reads of the same field are serialized, and a mutation during a read
+    schedules another read. An unavailable field may be omitted. *)
 
 type t
 
 val start :
   sw:Eio.Switch.t -> clock:_ Eio.Time.clock ->
-  (unit -> (string * Yojson.Safe.t) list) -> t
+  (string * (unit -> Yojson.Safe.t option)) list -> t
 
 val notify : t -> unit
 val after_write : t -> Http.Request.t -> Ws_http.response_action -> unit
