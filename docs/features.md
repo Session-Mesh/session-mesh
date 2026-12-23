@@ -1559,6 +1559,11 @@ settings, the view links to the existing agent profiles and confirmation setting
 signup and self-service runner pairing are unavailable in the ordinary local page; the runner
 control stays disabled and explains why. With valid public Account configuration, the signed-out
 page explains the operator invitation, passkey enrollment, sign-in and registered-runner steps.
+If the app reloads because your sign-in expired, it focuses **Sign in to Mesh**
+and hides the invitation guide. Sign in with the same account and browser profile
+to use a pairing that is still valid. Reconnecting to the network alone does
+not start sign-in after an explicit refusal.
+
 An account-hosted page can list registered runners. With an independently provisioned browser
 certificate and runner pairing, it can request a direct,
 read-only connection, choose one exact session on that runner and show the result in Account.
