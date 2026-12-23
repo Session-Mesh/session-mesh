@@ -185,9 +185,16 @@ describe('progressive session list', {skip}, () => {
       await page.locator('#list .item[data-id="beta"] .name').dblclick();
       const input = page.locator('#list .item[data-id="beta"] input.rename');
       await input.fill('renamed synthetic session');
-      await input.press('Enter');
-      await page.waitForFunction(() => document.querySelector('#list input.rename') === null);
-      await page.waitForTimeout(500);
+      // The editor closes before save starts. Observe the response and the rendered
+      // receipt while the stale inventory is still held, even on a busy runner.
+      await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST'
+          && new URL(response.url()).pathname === '/api/organize', {timeout: 5000}),
+        input.press('Enter'),
+      ]);
+      await page.waitForFunction(() => document.querySelector('#list input.rename') === null
+        && document.querySelector('#list .item[data-id="beta"] .name')?.textContent === 'renamed synthetic session'
+        && (window as unknown as {renameTicks: number[]}).renameTicks.length >= 2, undefined, {timeout: 5000});
       assert.ok(postStarted && postFinished, 'organize completed while the inventory is held');
       assert.equal(postStatus,200,'organize succeeded');
       const heartbeat = await page.evaluate(() => {
