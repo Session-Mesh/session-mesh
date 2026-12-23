@@ -24,7 +24,7 @@ const FILES: string[] = [
   'static/flow.css', 'static/folder-state.js', 'static/history-state.js', 'static/i18n.js',
   'static/local-entry.js', 'static/mesh-frame-history.js',
   'static/pane-actions.js', 'static/project-catalog.js', 'static/projects.js',
-  'static/session-activity.js', 'static/sessions-progress.js', 'static/shortcuts.js',
+  'static/session-activity.js', 'static/session-ui-links.js', 'static/sessions-progress.js', 'static/shortcuts.js',
   'static/style.css', 'static/terminal-links.js', 'static/themes.css',
   'static/themes.js', 'static/update-notice.js', 'static/work-view.js', 'static/workspace-spec.js',
   'static/vendor/addon-fit.min.js', 'static/vendor/xterm.css', 'static/vendor/xterm.min.js',
