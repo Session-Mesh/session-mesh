@@ -442,6 +442,12 @@ if (validConfig && section && signIn && signOut && status) {
   const expired = !isCallback && window.location.hash === '#sign-in-expired';
   if (expired) window.history.replaceState(null, '', window.location.pathname);
   show(isCallback ? 'account.authCompleting' : expired ? 'account.authExpired' : 'account.authSignedOut');
+  if (expired) {
+    // The old document closed on refusal. Bring the explicit sign-in action
+    // into view even on a phone where the account card is below the fold.
+    window.dispatchEvent(new Event('mesh-account-expired'));
+    signIn.focus();
+  }
   window.addEventListener('mesh-runner-ui-unavailable', () => {
     if (interactiveClaimed && token) showInteractiveRecovery();
     else if (interactivePage && !token) signedOut('account.authExpired');
@@ -462,7 +468,7 @@ if (validConfig && section && signIn && signOut && status) {
   signOut.addEventListener('click', () => signedOut());
   // An OS-discarded tab has lost all in-memory access. Start a fresh account
   // transaction only for this top-level tab, never for a new link or scan.
-  if (!isCallback && !hosted && !window.location.hash && !window.location.search &&
+  if (!isCallback && !expired && !hosted && !window.location.hash && !window.location.search &&
       window.top === window && window.MESH_PUBLIC_RUNNER_PAIRING_V1?.interactiveMesh &&
       !window.MESH_PUBLIC_RUNNER_PAIRING_V1.hasScan?.() &&
       ((document as Document & {wasDiscarded?: boolean}).wasDiscarded ||

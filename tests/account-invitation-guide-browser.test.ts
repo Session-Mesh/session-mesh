@@ -56,6 +56,12 @@ test('Account explains invitation sign-in on desktop and phone only when enabled
           'the guide fits the Account card at this viewport');
         await page.evaluate(() => { document.querySelector<HTMLButtonElement>('#account-public-sign-out')!.hidden = false; });
         assert.equal(await guide.isVisible(), false, 'signed-in state hides the onboarding guide');
+        await page.evaluate(() => history.replaceState(null, '', '#sign-in-expired'));
+        await page.reload();
+        await page.evaluate(() => { document.querySelector<HTMLElement>('#account')!.hidden = false; });
+        await page.locator('#account-public-auth-status[data-i18n="account.authExpired"]').waitFor({state: 'attached', timeout: 3000});
+        assert.equal(await guide.isVisible(), false, 'returning users do not need a new invitation');
+        assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
       } finally { await page.close(); }
     }
   } finally {
