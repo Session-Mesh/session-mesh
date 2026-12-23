@@ -7706,6 +7706,7 @@ function configTranslate(key, params) {
 }
 
 // A document uses one terminal implementation throughout its lifetime.
+/** @type {TerminalPreview | null} */
 let terminalPreview = null;
 let previewFailed = false;
 async function loadTerminalPreview() {
@@ -7720,15 +7721,17 @@ async function loadTerminalPreview() {
       link.onerror = reject;
       document.head.append(link);
     });
+    /** @type {Promise<never>} */
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 5000); });
     const [{Terminal}, {FitAddon}] = await Promise.race([
       Promise.all([import("/static/vendor/xterm-beta.js?v=6.1.0-beta.340"),
         import("/static/vendor/addon-fit-beta.js?v=0.12.0-beta.336"), css]),
-      new Promise((_, reject) => { timer = setTimeout(reject, 5000); }),
+      timeout,
     ]);
     if (typeof Terminal !== "function" || typeof FitAddon !== "function" || meshStopped || meshTransportUnavailable)
       throw new Error("preview unavailable");
     const stable = document.querySelector('link[href*="/static/vendor/xterm.css"]');
-    if (stable) stable.disabled = true;
+    if (stable instanceof HTMLLinkElement) stable.disabled = true;
     link.media = "all";
     terminalPreview = {Terminal, FitAddon};
   } catch {
