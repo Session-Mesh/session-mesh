@@ -13,6 +13,7 @@ function fixture() {
   const clearedTimers: unknown[] = [];
   const context = vm.createContext({paneTargets: targets, localMeshEffectsAllowed: () => !context.meshPageSuspended,
     meshPageFinal: false, meshStopped: false, meshPageSuspended: false, meshPageCache: null,
+    controlRetryDelay: 500, stopControlEvents() {}, startControlEvents() {},
     meshCacheFocusRevision: 0, meshPageEpoch: 0, meshContext: {}, panes: [] as any[], document: {activeElement: null},
     renameReceipts: new Map(), renameStates: new Map(), clearTimeout: (timer: unknown) => clearedTimers.push(timer),
     forgeConfiguration: null, $: () => ({open: false, close() {}}),
@@ -45,20 +46,30 @@ function fixture() {
   return {context, pane, listing, clearedTimers};
 }
 
-test('suspension closes account and Flow controllers; resumption restarts them once', async () => {
+test('suspension closes control, account and Flow controllers; resumption restarts them once', async () => {
   const f = fixture(), calls: string[] = [];
   f.context.flowing = true;
   f.context.flowController = {close() {calls.push('flow-close');}};
+  f.context.controlRetryDelay = 30000;
+  f.context.stopControlEvents = () => {
+    assert.equal(f.context.meshPageSuspended, true);
+    calls.push('control-close');
+  };
+  f.context.startControlEvents = () => {
+    assert.equal(f.context.meshPageSuspended, false);
+    assert.equal(f.context.controlRetryDelay, 500);
+    calls.push('control-start');
+  };
   f.context.disposeBackendAccountSettings = () => calls.push('accounts-close');
   f.context.startBackendAccountSettings = () => calls.push('accounts-start');
   f.context.syncPins = () => calls.push('pins-sync');
   f.context.setFlow = (enabled: boolean) => calls.push(`flow-${enabled}`);
   f.context.suspendLocalPage();
-  assert.deepEqual(calls, ['accounts-close', 'flow-close']);
+  assert.deepEqual(calls, ['control-close', 'accounts-close', 'flow-close']);
   await f.context.resumeLocalPage();
-  assert.deepEqual(calls, ['accounts-close', 'flow-close', 'pins-sync', 'accounts-start', 'flow-true']);
+  assert.deepEqual(calls, ['control-close', 'accounts-close', 'flow-close', 'control-start', 'pins-sync', 'accounts-start', 'flow-true']);
   await f.context.resumeLocalPage();
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 7);
 });
 
 test('suspension saves the phone draft before closing the forge controller and its configuration dialog', () => {
