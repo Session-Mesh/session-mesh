@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { REPO, TerminalMesh, skip as noBrowser, typeLine, waitForRow } from './terminal-browser-lib.ts';
+import { REPO, TerminalMesh, skip as noBrowser, settle, typeLine, waitForInputAdmission, waitForRow } from './terminal-browser-lib.ts';
 
 const READER = process.env.MESH_WORK_READ_CMD || path.join(REPO, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
 const skip = noBrowser || (!process.env.MESH_PTYHOST_CMD && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_PTYHOST_CMD is required' : false)
@@ -82,18 +82,30 @@ after(async () => {
 });
 after(() => { assert.deepEqual(errors, [], 'no error in the pages'); });
 
-type Link = { text: string; kind: string; start: [number, number]; end: [number, number] };
+type SessionTarget = { name: string; created: number };
+type ListingRow = SessionTarget & { id: string; kind: string; provisional?: boolean; ready?: boolean };
+type Link = { text: string; kind: string; start: [number, number]; end: [number, number]; session?: SessionTarget | null };
 type Buffer = { length: number; getLine(y: number): { translateToString(trim: boolean): string } | undefined };
 // app.js script-scope bindings, read inside page functions.
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {
-  term: { cols: number; rows: number; buffer: { active: Buffer & { viewportY: number } }; element: HTMLElement };
+  id: string;
+  term: { cols: number; rows: number; buffer: { active: Buffer & { viewportY: number } }; element: HTMLElement;
+    modes: { mouseTrackingMode: string } };
   termEl: HTMLElement;
 } | null;
 declare const references: { lookup(id: string): unknown } | null;
 declare const projecting: boolean;
+declare let data: { mesh: ListingRow[]; external: unknown[] };
+declare let inventoryObserved: boolean;
+declare const panes: { id: string }[];
+declare function addPane(id: string): void;
+declare function openSession(id: string): void;
 declare function terminalLinksOnRow(buffer: unknown, y: number, cols: number): Link[];
+declare function followLink(kind: string, text: string, event: MouseEvent, pane: NonNullable<typeof active>, session?: SessionTarget | null): void;
+declare function refresh(): Promise<unknown>;
+declare function find(id: string): (SessionTarget & { kind: string }) | undefined;
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); }
@@ -163,6 +175,261 @@ async function hoverAround(page: Page, y: number, sent: { op: string }[]): Promi
 }
 
 describe('tracker references in the terminal', { skip }, () => {
+  test('a bare session identifier and a mesh URI navigate to active sessions', { timeout: 600_000 }, async () => {
+    await mesh.newShell('qa-session-link');
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(() => find('qa-session-link')?.kind === 'mesh');
+      const output = 'open qa-session-link or qa-missing-link or mesh://qa-missing-link';
+      const y = await printIds(page, String.raw`printf 'open qa-%s or qa-%s or mesh://qa-%s\n' session-link missing-link missing-link`, output);
+      const links = (await linksOn(page, y)).sort((a, b) => a.start[1] - b.start[1]);
+      const target = await page.evaluate(() => find('qa-session-link')!.created);
+      assert.deepEqual(links.map(link => [link.kind, link.text, link.session ?? null]), [
+        ['session', 'qa-session-link', { name: 'qa-session-link', created: target }],
+        ['session', 'mesh://qa-missing-link', null],
+      ], 'the unique active session is linked, the unknown bare name is text, and the explicit unknown URI can explain its failure');
+      const missing = await cellPoint(page, y, output.indexOf('mesh://') + 3);
+      await page.mouse.move(missing.x, missing.y);
+      await page.mouse.click(missing.x, missing.y);
+      await page.locator('#flash').filter({ hasText: /qa-missing-link.*unavailable or no longer active/ }).waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
+      const point = await cellPoint(page, y, output.indexOf('qa-session-link') + 2);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.click(point.x, point.y);
+      await page.waitForFunction(() => active?.id === 'qa-session-link');
+      await settle(page);
+      await waitForInputAdmission(page);
+
+      const returnText = 'return mesh://qa-refs';
+      const returnRow = await printIds(page, String.raw`printf 'return mesh://qa-%s\n' refs`, returnText);
+      const returnLinks = await linksOn(page, returnRow);
+      assert.deepEqual(returnLinks.map(link => [link.kind, link.text]), [['session', 'mesh://qa-refs']]);
+      const returnPoint = await cellPoint(page, returnRow, returnText.indexOf('mesh://') + 3);
+      await page.mouse.move(returnPoint.x, returnPoint.y);
+      await page.mouse.click(returnPoint.x, returnPoint.y);
+      await page.waitForFunction(() => active?.id === 'qa-refs');
+    } finally { await page.context().close(); }
+  });
+
+  test('a link to a session displayed in another column activates that column', { timeout: 600_000 }, async () => {
+    const name = 'qa-other-column';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      await page.evaluate(id => { addPane(id); openSession('qa-refs'); }, name);
+      await settle(page);
+      await waitForInputAdmission(page);
+      const y = await printIds(page, String.raw`printf 'open qa-%s\n' other-column`, `open ${name}`);
+      const point = await cellPoint(page, y, 'open '.length + 2);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.click(point.x, point.y);
+      await page.waitForFunction(id => active?.id === id, name);
+      assert.deepEqual(await page.evaluate(() => panes.map(pane => pane.id).sort()), [name, 'qa-refs']);
+    } finally { await page.context().close(); }
+  });
+
+  test('a mesh URI wrapped by xterm navigates when clicked on its continuation row', { timeout: 600_000 }, async () => {
+    const name = 'qa-wrapped-link';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      const cols = await page.evaluate(() => active!.term.cols);
+      const lead = 'w'.repeat(cols - ' mesh://qa-'.length);
+      const y = await printIds(page, String.raw`printf '%s mesh://qa-%s\n' ${lead} wrapped-link`, `${lead} mesh://qa-`);
+      await waitForRow(page, 'wrapped-link');
+      const expected = { text: `mesh://${name}`, kind: 'session' };
+      for (const row of [y, y + 1])
+        assert.deepEqual((await linksOn(page, row)).map(({text, kind}) => ({text, kind})), [expected]);
+      const point = await cellPoint(page, y + 1, 2);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.click(point.x, point.y);
+      await page.waitForFunction(id => active?.id === id, name);
+    } finally { await page.context().close(); }
+  });
+
+  test('provisional, unobserved, non-Mesh and ambiguous session rows cannot become navigation targets', { timeout: 600_000 }, async () => {
+    const name = 'qa-listing-link';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      const y = await printIds(page, String.raw`printf 'open qa-%s\n' listing-link`, `open ${name}`);
+      const [original] = await linksOn(page, y);
+      assert.equal(original?.session?.name, name);
+      const results = await page.evaluate(({ name, y, original }) => {
+        const saved = data, observed = inventoryObserved;
+        const target = saved.mesh.find(row => row.name === name)!;
+        const others = saved.mesh.filter(row => row.name !== name);
+        const cases = [
+          { rows: [{ ...target, provisional: true }], observed: true },
+          { rows: [target], observed: false },
+          { rows: [{ ...target, ready: false }], observed: true },
+          { rows: [{ ...target, kind: 'external' }], observed: true },
+          { rows: [target, { ...target, id: 'another-id', created: target.created + 1 }], observed: true },
+        ];
+        try {
+          return cases.map(({ rows, observed }) => {
+            data = { ...saved, mesh: [...others, ...rows] };
+            inventoryObserved = observed;
+            const links = terminalLinksOnRow(active!.term.buffer.active, y, active!.term.cols);
+            followLink(original.kind, original.text, new MouseEvent('click'), active!, original.session);
+            return { links, selected: active?.id };
+          });
+        } finally { data = saved; inventoryObserved = observed; }
+      }, { name, y, original: original! });
+      assert.deepEqual(results, Array.from({ length: 5 }, () => ({ links: [], selected: 'qa-refs' })));
+    } finally { await page.context().close(); }
+  });
+
+  test('a hovered link in a terminal tracking the mouse cannot navigate to a same-name replacement', { timeout: 600_000 }, async () => {
+    const name = 'qa-restarted-link';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      await typeLine(page, String.raw`printf '\033[?1000h'`);
+      await page.waitForFunction(() => active!.term.modes.mouseTrackingMode !== 'none');
+      const y = await printIds(page, String.raw`printf 'open mesh://qa-%s\n' restarted-link`, `open mesh://${name}`);
+      const [link] = await linksOn(page, y);
+      assert.equal(link?.kind, 'session');
+      assert.equal(link?.text, `mesh://${name}`);
+      assert.equal(link?.session?.name, name);
+      const original = link?.session?.created;
+      assert.ok(Number.isFinite(original));
+      const point = await cellPoint(page, y, 'open '.length + 3);
+      await page.mouse.move(point.x, point.y);
+      await page.waitForFunction(() => active!.termEl.classList.contains('over-link'));
+      const response = await fetch(`${mesh.base}/api/kill/${name}`, { method: 'POST',
+        headers: { Authorization: `Bearer ${mesh.token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ created: original }) });
+      assert.equal(response.status, 200, await response.text());
+      await mesh.newShell(name);
+      await page.waitForFunction(async ({ name, original, y }) => {
+        await refresh();
+        return terminalLinksOnRow(active!.term.buffer.active, y, active!.term.cols)
+          .some(link => link.session?.name === name && link.session.created !== original);
+      }, { name, original, y }, { polling: 250, timeout: 30_000 });
+
+      // The mouse has stayed over the original link while the listing changed.
+      // A real click must activate that offer, even though a new lookup would
+      // now see the replacement.
+      await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
+      await page.locator('#flash').filter({ hasText: `Mesh session ${name} is unavailable or no longer active.` }).waitFor({ state: 'visible' });
+      // A fresh lookup can now refer to the current incarnation, using a distinct creation time.
+      const [current] = await linksOn(page, y);
+      assert.equal(current?.session?.name, name);
+      assert.notEqual(current?.session?.created, original);
+      await typeLine(page, String.raw`printf '\033[?1000l'`);
+      await page.waitForFunction(() => active!.term.modes.mouseTrackingMode === 'none');
+    } finally { await page.context().close(); }
+  });
+
+  test('a click waits for a new observation when the browser still lists a restarted session', { timeout: 600_000 }, async () => {
+    const name = 'qa-stale-listing-link';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    let release!: () => void;
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      const y = await printIds(page, String.raw`printf 'open mesh://qa-%s\n' stale-listing-link`, `open mesh://${name}`);
+      const [link] = await linksOn(page, y);
+      const original = link?.session?.created;
+      assert.ok(Number.isFinite(original));
+      const point = await cellPoint(page, y, 'open '.length + 3);
+      await page.mouse.move(point.x, point.y);
+
+      let held = false, captured!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const ready = new Promise<void>(resolve => { captured = resolve; });
+      await page.route('**/api/sessions*', async route => {
+        if (held) return route.continue();
+        held = true;
+        const response = await route.fetch();
+        captured();
+        await gate;
+        await route.fulfill({response});
+      });
+      // The response in flight now contains the old incarnation. A request
+      // made by the click must await the next observation after this one.
+      void page.evaluate(() => refresh());
+      await ready;
+      const response = await fetch(`${mesh.base}/api/kill/${name}`, { method: 'POST',
+        headers: { Authorization: `Bearer ${mesh.token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ created: original }) });
+      assert.equal(response.status, 200, await response.text());
+      await mesh.newShell(name);
+      assert.equal(await page.evaluate(id => find(id)?.created, name), original);
+      await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs', 'a listing in flight cannot authorize navigation');
+      release();
+      await page.locator('#flash').filter({ hasText: `Mesh session ${name} is unavailable or no longer active.` }).waitFor({ state: 'visible' });
+      assert.notEqual(await page.evaluate(id => find(id)?.created, name), original);
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
+    } finally { release?.(); await page.context().close(); }
+  });
+
+  test('a link cannot navigate on a failed fresh inventory read', { timeout: 600_000 }, async () => {
+    const name = 'qa-failed-listing-link';
+    await mesh.newShell(name);
+    const page = await openWide(watch([]));
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      const y = await printIds(page, String.raw`printf 'open qa-%s\n' failed-listing-link`, `open ${name}`);
+      const point = await cellPoint(page, y, 'open '.length + 2);
+      await page.mouse.move(point.x, point.y);
+      await page.route('**/api/sessions*', route => route.fulfill({status: 503}));
+      await page.mouse.click(point.x, point.y);
+      await page.locator('#flash').filter({ hasText: `Mesh session ${name} is unavailable or no longer active.` }).waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => active?.id), 'qa-refs');
+    } finally { await page.context().close(); }
+  });
+
+  test('a first terminal connection awaiting confirmation never follows a replacement', { timeout: 600_000 }, async () => {
+    const name = 'qa-pending-link';
+    await mesh.newShell(name);
+    const attempts: string[] = [];
+    let attempted!: () => void;
+    const firstAttempt = new Promise<void>(resolve => { attempted = resolve; });
+    const page = await mesh.openPage('qa-refs', {width: 1440, height: 900}, undefined, watch([]), {
+      routes: page => page.routeWebSocket(new RegExp(`/ws/${name}\\?`), socket => {
+        // Hold the first socket before the server admits and binds it.
+        attempts.push(socket.url());
+        socket.onMessage(() => {});
+        attempted();
+      }),
+    });
+    try {
+      await page.waitForFunction(id => find(id)?.kind === 'mesh', name);
+      const y = await printIds(page, String.raw`printf 'open qa-%s\n' pending-link`, `open ${name}`);
+      const [link] = await linksOn(page, y);
+      const original = link?.session?.created;
+      assert.ok(Number.isFinite(original));
+      const point = await cellPoint(page, y, 'open '.length + 2);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.click(point.x, point.y);
+      await page.waitForFunction(id => active?.id === id, name, {timeout: 30_000});
+      await Promise.race([firstAttempt, new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('the link did not open a terminal socket')), 15_000).unref();
+      })]);
+      assert.equal(new URL(attempts[0]!).searchParams.get('created'), String(original));
+      const response = await fetch(`${mesh.base}/api/kill/${name}`, { method: 'POST',
+        headers: { Authorization: `Bearer ${mesh.token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ created: original }) });
+      assert.equal(response.status, 200, await response.text());
+      await mesh.newShell(name);
+      await page.waitForFunction(async ({ name, original }) => {
+        await refresh();
+        return find(name)?.created !== original;
+      }, { name, original }, { polling: 250, timeout: 30_000 });
+      await page.locator('#flash').filter({ hasText: `Mesh session ${name} is unavailable or no longer active.` }).waitFor({ state: 'visible' });
+      assert.notEqual(await page.evaluate(() => active?.id), name);
+      assert.equal(attempts.length, 1, 'a pending link cannot initiate another attachment to the replacement');
+    } finally { await page.context().close(); }
+  });
+
   test('at 1440 px: only known ids are links, a hover shows the title, no request storm', { timeout: 600_000 }, async () => {
     const sent: { op: string; at: number }[] = [];
     const page = await openWide(watch(sent));

@@ -2556,6 +2556,7 @@
   "terminal.reference.task": "Task {id}: {title}",
   "terminal.reference.project": "Project {id}: {title}",
   "terminal.reference.question": "Question {id}: {title}",
+  "terminal.sessionUnavailable": "Mesh session {session} is unavailable or no longer active.",
   "work.refresh": "Refresh",
   "work.autoRefreshUnavailable": "Updates unavailable. Try Refresh.",
   "work.sheetUpdatesPending": "Updates available. Finish editing and leave the task controls to refresh.",

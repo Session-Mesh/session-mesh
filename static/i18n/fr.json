@@ -2571,6 +2571,7 @@
   "terminal.reference.task": "Tâche {id} : {title}",
   "terminal.reference.project": "Projet {id} : {title}",
   "terminal.reference.question": "Question {id} : {title}",
+  "terminal.sessionUnavailable": "La session Mesh {session} est indisponible ou n’est plus active.",
   "work.refresh": "Actualiser",
   "work.autoRefreshUnavailable": "Actualisation indisponible. Réessayez avec Actualiser.",
   "work.sheetUpdatesPending": "Mise à jour disponible. Terminez votre saisie et quittez les commandes de la tâche pour l’afficher.",

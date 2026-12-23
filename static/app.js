@@ -93,6 +93,7 @@ function localActionUnavailable() {
 let workModule = null;
 let sessionMarker = null;
 // The known tracker ids behind the T-, P- and N- references of the terminals (see tickReferences).
+/** @type {import("./work-references.ts").ReferencesController | null} */
 let references = null;
 // The local session extension's state for the owner (GET /api/local-clients, static/local-clients-panel.ts):
 // null until read, or when the server has no such route.
@@ -908,6 +909,10 @@ function sessionInfoRows(body) {
   });
 }
 
+// A terminal opened through a session link must bind to its selected
+// incarnation before ordinary pane reconnection can follow a replacement.
+const pendingSessionLinks = new WeakSet();
+
 class Pane {
   constructor() {
     this.el = $("#pane-tpl").content.firstElementChild.cloneNode(true);
@@ -1114,11 +1119,12 @@ class Pane {
     t.registerLinkProvider({
       provideLinks: (y, cb) => {
         const links = [];
-        for (const { text: path, start, end, kind } of terminalLinksOnRow(t.buffer.active, y - 1, t.cols)) {
+        for (const link of terminalLinksOnRow(t.buffer.active, y - 1, t.cols)) {
+          const { text: path, start, end, kind } = link;
           links.push({
             range: { start: { x: start[1] + 1, y: start[0] + 1 }, end: { x: end[1] + 1, y: end[0] + 1 } },
             text: path,
-            activate: (e) => followLink(kind, path, e, this),
+            activate: (/** @type {MouseEvent} */ e) => followLink(kind, path, e, this, link.session),
             ...(kind === "ref" ? { hover: () => this.showReferenceTitle(path), leave: () => this.showReferenceTitle(null) } : {}),
           });
         }
@@ -1128,14 +1134,17 @@ class Pane {
     // Programs that track the mouse (fullscreen claude, codex) receive every
     // click, so xterm never activates a link. Look for a document path or URL
     // under the pointer ourselves; any other click still goes to the program.
+    /** @type {import("./terminal-links.ts").TerminalLink | null} */
+    let offeredSession = null;
+    let offeredConnection = this.conn;
     this.termEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || t.modes.mouseTrackingMode === "none") return;
       if (MeshTerminalLinks.forcesSelection(e, shortcutPlatform)) return;   // Shift (Option on macOS)+drag forces a text selection: let it
-      const link = this.linkAt(e);
+      const link = this.linkAt(e, offeredConnection === this.conn ? offeredSession : null);
       if (!link) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      followLink(link.kind, link.text, e, this);
+      followLink(link.kind, link.text, e, this, link.session);
     }, true);
     // A URL has an explicit system-browser action.  Paths retain their older
     // source-view shortcut, so local documents never turn into browser opens.
@@ -1166,10 +1175,19 @@ class Pane {
     }
     this.wireToBottom();
     this.termEl.addEventListener("mousemove", (e) => {
-      if (t.modes.mouseTrackingMode === "none") return void this.termEl.classList.remove("over-link");
-      const link = this.linkAt(e);
+      if (t.modes.mouseTrackingMode === "none") {
+        offeredSession = null;
+        return void this.termEl.classList.remove("over-link");
+      }
+      const link = this.linkAt(e, offeredConnection === this.conn ? offeredSession : null);
+      offeredSession = link?.kind === "session" ? link : null;
+      offeredConnection = this.conn;
       this.termEl.classList.toggle("over-link", !!link);
       this.showReferenceTitle(link?.kind === "ref" ? link.text : null);
+    });
+    this.termEl.addEventListener("mouseleave", () => {
+      offeredSession = null;
+      this.termEl.classList.remove("over-link");
     });
     // Mouse reports in xterm's default encoding come here, not through onData: dropped, as
     // there, while a replay (or a previous session's output) is parsed, since the modes
@@ -1633,6 +1651,7 @@ class Pane {
 
   reconnectRetainedInput(key, entry) {
     const c = this.conn, session = c && find(c.name);
+    if (c && pendingSessionLinks.has(c)) return false;
     if (!localMeshEffectsAllowed() || !c || c.closed || c.ended || !session ||
         !rowAuthoritative(session) || session.created !== c.created || listedInputVersion(session) !== 2 ||
         c.replaying || c.replayPending || c.draining || c.activeHumanInput || c.flushingHumanInput ||
@@ -2279,8 +2298,13 @@ class Pane {
     this.focusReported = focused;
   }
 
-  // The document path or URL under a mouse event, from the visible buffer text.
-  linkAt(e) {
+  // The link under a mouse event, from the visible buffer text. In mouse
+  // reporting mode retain a session link's original target while the pointer
+  // remains over that same piece of text, just as xterm's link provider does.
+  /** @param {MouseEvent} e
+   * @param {import("./terminal-links.ts").TerminalLink | null} [offeredSession]
+   */
+  linkAt(e, offeredSession = null) {
     const t = this.term, box = $(".xterm-screen", this.termEl)?.getBoundingClientRect();
     if (!box || !box.width) return null;
     const col = Math.floor((e.clientX - box.left) / (box.width / t.cols));
@@ -2289,6 +2313,16 @@ class Pane {
     const y = t.buffer.active.viewportY + row;
     const hit = terminalLinksOnRow(t.buffer.active, y, t.cols)
       .find((l) => MeshTerminalLinks.cellIn([y, col], l.start, l.end));
+    if (offeredSession && MeshTerminalLinks.cellIn([y, col], offeredSession.start, offeredSession.end)) {
+      // The listing may have lost the session entirely. Check whether its
+      // original bare name still occupies the same cells before activating.
+      const candidate = hit ?? MeshTerminalLinks.sessionLinksOnRow(t.buffer.active, y,
+        offeredSession.session ? [offeredSession.session] : [])
+        .find((l) => MeshTerminalLinks.cellIn([y, col], l.start, l.end));
+      if (candidate?.kind === "session" && candidate.text === offeredSession.text &&
+          candidate.start[0] === offeredSession.start[0] && candidate.start[1] === offeredSession.start[1] &&
+          candidate.end[0] === offeredSession.end[0] && candidate.end[1] === offeredSession.end[1]) return offeredSession;
+    }
     return hit || null;
   }
 
@@ -3651,10 +3685,22 @@ class Pane {
     this.setConn(t("conn.cachedUnconfirmed"), true);
   }
 
+  /** @param {{name: string}} c */
+  cancelSessionLink(c) {
+    if (this.conn !== c || !pendingSessionLinks.has(c)) return;
+    this.clear();
+    flash(t("terminal.sessionUnavailable", { session: c.name }));
+  }
+
   attach(name, opts = {}) {
     if (localActionUnavailable()) return;
     const session = find(name);
     const previousConnection = this.conn;
+    const pending = previousConnection && previousConnection.name === name && pendingSessionLinks.has(previousConnection);
+    if (previousConnection && pending && session?.created !== previousConnection.created) {
+      this.cancelSessionLink(previousConnection);
+      return;
+    }
     if (this === active && previousConnection && previousConnection.name === name &&
         Number.isFinite(previousConnection.created) && Number.isFinite(session?.created) &&
         previousConnection.created !== session.created) {
@@ -3692,6 +3738,7 @@ class Pane {
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, focusRevision: meshCacheFocusRevision, draining: true };
     this.conn = c;
+    if (pending || (/** @type {{sessionLink?: boolean}} */ (opts)).sessionLink === true) pendingSessionLinks.add(c);
     // The old draft belongs to the previous connection; re-evaluate it only
     // after the new incarnation is known, including a legacy/no-ACK terminal.
     this.renderRetainedInput();
@@ -3852,6 +3899,13 @@ class Pane {
           if (_terminal.limited) c.limitedGeometry = geometry;
         },
         protocol: (_terminal, limited) => {
+          if (pendingSessionLinks.has(c)) {
+            if (!_terminal.isBound(name, c.created)) {
+              this.cancelSessionLink(c);
+              return;
+            }
+            pendingSessionLinks.delete(c);
+          }
           this.limitedBanner.hidden = !limited;
           this.limitedKeyboard.hidden = !limited || !touch;
           if (!limited) {
@@ -3866,6 +3920,10 @@ class Pane {
           this.applyPtySize(c, initialClaim);
         },
         bytes: (terminal, bytes) => {
+          if (pendingSessionLinks.has(c) && !terminal.isBound(name, c.created)) {
+            this.cancelSessionLink(c);
+            return;
+          }
           // A closing browser socket may already have a replay frame queued.
           // The handle's current guard rejects frames for a replacement pane.
           if (c.history === "loading") this.historyBlock(c, bytes, () => current(terminal));
@@ -3913,11 +3971,15 @@ class Pane {
             if (current(terminal)) this.setConn(t("conn.disconnected"), true);
             return;
           }
-          await refresh();
+          const listing = await refresh();
           // refresh yields to the browser. The pane may have been detached or
           // reattached while it was in flight; recheck before changing or retrying.
           if (!current(terminal)) return;
           if (c.cacheRestore) { this.cancelCachedRestore(c); return; }
+          if (pendingSessionLinks.has(c) && (!listing?.observedInventory || !activeTerminalSession(c))) {
+            this.cancelSessionLink(c);
+            return;
+          }
           if (missingV2Capability && !info.opened && !c.v2Refused &&
               (inventoryPoller?.state().failures ?? 0) === 0) {
             // One extra attempt after a healthy listing permits a server that
@@ -4113,13 +4175,43 @@ function sessionBases(id) {
 
 // A clicked path in a terminal: a directory opens the file tree, anything else
 // the side panel (Ctrl/Cmd: a new tab).
-function followLink(kind, text, e, pane) {
+/**
+ * @param {import("./terminal-links.ts").TerminalLink["kind"]} kind
+ * @param {string} text
+ * @param {MouseEvent} e
+ * @param {Pane} pane
+ * @param {{name: string, created: number} | null} [sessionTarget]
+ */
+function followLink(kind, text, e, pane, sessionTarget = null) {
+  if (kind === "session") {
+    return followSessionLink(text, pane, sessionTarget);
+  }
   if (kind === "ref") return openReference(text);
   if (kind === "url") return openExternalTab(text);
   const base = sessionBases(pane.id);
   if (kind === "dir") return openTree(text, base);
   if (e.ctrlKey || e.metaKey) openDocumentTab(text, base);
   else openWeb(text, base);
+}
+
+/** @param {string} text
+ * @param {Pane} pane
+ * @param {{name: string, created: number} | null} target
+ */
+async function followSessionLink(text, pane, target) {
+  const unavailable = () => flash(t("terminal.sessionUnavailable", { session: target?.name ?? text }));
+  if (!target || !activeTerminalSession(target)) return unavailable();
+  if (localActionUnavailable()) return;
+  const source = pane.conn, view = pane.actionView, activation = activeSeq, epoch = meshPageEpoch;
+  // A requested inventory read starts after this click, including when a
+  // background poll is already in flight. Its failure is not an observation.
+  const listing = await refresh();
+  if (epoch !== meshPageEpoch || !localMeshEffectsAllowed() || pane.conn !== source ||
+      pane.actionView !== view || pane.actionDisposed ||
+      (activeSeq !== activation && !pane.el.classList.contains("active"))) return;
+  const current = listing?.observedInventory && activeTerminalSession(target);
+  if (!current || find(current.id) !== current) return unavailable();
+  openSession(current.id, {sessionLink: true});
 }
 
 function isExternalUrl(url) {
@@ -6709,6 +6801,7 @@ $("#hlist").addEventListener("click", onListClick);
 // it without giving the terminal the keyboard (a request from a document).
 function openSession(id, opts = {}) {
   const focus = opts.focus !== false;
+  const sessionLink = (/** @type {{sessionLink?: boolean}} */ (opts)).sessionLink === true;
   if (isHist(id)) {
     const [, agent, sid] = id.split(":");
     const live = liveOf(sid, agent);
@@ -6724,9 +6817,12 @@ function openSession(id, opts = {}) {
     setActive(there, true);
     if (!localMeshEffectsAllowed()) return;
     const session = find(id);
-    if (!there.conn && session?.kind === "mesh" && rowAuthoritative(session)) {
+    if (sessionLink && there.conn && there.conn.created === session?.created &&
+        there.conn.name === session?.name && !there.conn.ended) {
+      if (!there.conn.terminal?.isBound(session.name, session.created)) pendingSessionLinks.add(there.conn);
+    } else if ((!there.conn || sessionLink) && session?.kind === "mesh" && rowAuthoritative(session)) {
       there.cachedTerminalMoveBlockedId = null;
-      there.attach(id, {focusTerminal: focus});
+      there.attach(id, {focusTerminal: focus, sessionLink});
     }
     if (isHist(id)) {
       if (there.hist?.key !== id) there.showHist(id);
@@ -6739,7 +6835,7 @@ function openSession(id, opts = {}) {
   const target = active || panes[0];
   if (!target) return flash(t("pane.noneAvailable"));
   if (!active) setActive(target);
-  target.show(id, false, { focusTerminal: focus });
+  target.show(id, false, { focusTerminal: focus, sessionLink });
 }
 
 // Drag & drop: a session onto a folder (files it), onto another session
@@ -8254,7 +8350,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
     tickSessionMarker();
     tickReferences();
   }
-  return { portfolio: data.portfolio };
+  return { portfolio: next.portfolio, observedInventory };
 }
 
 // Requests to open a pane (the listing's `opens`) are handled once the saved panes are restored: met
@@ -8277,6 +8373,9 @@ function syncPanesWithListing(observedInventory, catalogueChanged) {
   for (const p of panes) {
     // Retained input of a session or incarnation that is gone settles from the listing.
     if (observedInventory && p.inputAcks?.size) p.scheduleRetainedInputResolution();
+    if (observedInventory && p.conn && pendingSessionLinks.has(p.conn) && !activeTerminalSession(p.conn)) {
+      p.cancelSessionLink(p.conn); continue;
+    }
     const connectionIdentity = p.conn && JSON.stringify([p.conn.name, p.conn.created]);
     const listedReplacement = p.conn && p.id && find(p.id);
     const replacedIncarnation = listedReplacement?.kind === "mesh" && listedReplacement.name === p.conn.name &&
@@ -8288,7 +8387,8 @@ function syncPanesWithListing(observedInventory, catalogueChanged) {
     if (!p.id || isAdjacentPane(p.id)) { p.header(); continue; }
     const moved = data.moved?.[p.id];
     if (moved && find(moved)) {
-      if (p.conn?.cacheRestore) p.cancelCachedRestore(p.conn);
+      if (p.conn && pendingSessionLinks.has(p.conn)) p.cancelSessionLink(p.conn);
+      else if (p.conn?.cacheRestore) p.cancelCachedRestore(p.conn);
       else if (p.cachedTerminalMoveBlockedId !== p.id) p.show(moved);
       continue;
     }
@@ -8316,7 +8416,7 @@ function syncPanesWithListing(observedInventory, catalogueChanged) {
               ![...p.inputAcks.values()].some((entry) => entry.input.pendingBytes || entry.lease?.dirty)));
           if (p.conn?.ended || refreshBinding) {
             const focusTerminal = active === p && p.conn?.name === p.id && p.conn?.focusRequested === true;
-            p.attach(p.id, { focusTerminal, refreshBinding });
+            p.attach(p.id, { focusTerminal, refreshBinding, sessionLink: pendingSessionLinks.has(p.conn) });
           }
         }
       }
@@ -9509,18 +9609,33 @@ function tickReferences() {
   importWorkModule().then((module) => {
     // The credential may have been refused while the module loaded (forgetKnownSessions): no cache, no read.
     if (!localMeshEffectsAllowed() || knownForgotten) return;
-    references ||= module.mountReferences({ request: requestLocal, visible: () => document.visibilityState === "visible" });
+    references ||= /** @type {import("./work-references.ts").ReferencesController} */ (module.mountReferences({ request: requestLocal, visible: () => document.visibilityState === "visible" }));
     references.tick();
   }, () => { referencesRetryAt = Date.now() + 60_000; }).finally(() => { referencesLoading = false; });
 }
 const knownReference = (id) => references?.lookup(id) ?? null;
-// Paths, URLs and directories first (MeshTerminalLinks.linksOnRow), then the known references that overlap none.
+// Only the observed, actionable Mesh rows can supply an incarnation for a link.
+function activeTerminalSessions() {
+  if (!inventoryObserved || Progress.pending(data) || Progress.hostSilent(data)) return [];
+  return (/** @type {{name: string, created: number | null, id: string, kind: string, provisional?: boolean}[]} */ (data.mesh))
+    .filter((s) => s.kind === "mesh" && rowAuthoritative(s));
+}
+/** @param {{name: string, created: number}} target */
+function activeTerminalSession(target) {
+  const matches = activeTerminalSessions().filter((s) => s.name === target.name);
+  return matches.length === 1 && matches[0]?.created === target.created ? matches[0] : null;
+}
+// Start with URLs and paths, then add session links and known tracker references that don't overlap earlier links.
 function terminalLinksOnRow(buf, y, cols) {
-  const { linksOnRow, referencesOnRow, cellIn } = MeshTerminalLinks;
+  const { linksOnRow, referencesOnRow, sessionLinksOnRow, cellIn } = MeshTerminalLinks;
   const links = linksOnRow(buf, y, cols);
-  if (!references) return links;
-  for (const ref of referencesOnRow(buf, y, (id) => knownReference(id) !== null)) {
-    if (!links.some((l) => cellIn(ref.start, l.start, l.end) || cellIn(l.start, ref.start, ref.end))) links.push(ref);
+  const sessions = activeTerminalSessions();
+  const additions = [
+    ...sessionLinksOnRow(buf, y, sessions),
+    ...(references ? referencesOnRow(buf, y, (id) => knownReference(id) !== null) : []),
+  ];
+  for (const link of additions) {
+    if (!links.some((existing) => cellIn(link.start, existing.start, existing.end) || cellIn(existing.start, link.start, link.end))) links.push(link);
   }
   return links;
 }
