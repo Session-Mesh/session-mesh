@@ -11,3 +11,9 @@ again. The test checks that the new channel received no input frames.
 These captures show the editor with a test adapter. They do not measure network recovery time.
 The draft stays in the page. A different session or a new session with the same name cannot
 claim it. Closing the page discards the in-memory draft.
+
+If the sign-in expires during suspension, the phone offers a local copy of the
+unsent text. Close keeps the draft available in Account. Discard removes it
+so the user can sign in again. The synthetic test uses no account data.
+
+![Expired sign-in with local draft recovery](expired.png)

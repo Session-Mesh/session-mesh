@@ -367,6 +367,8 @@ body.managing #panes, body.managing #keys, body.managing #line { display: none !
 .btn.icon { padding: 4px 9px; font-size: 15px; }
 
 dialog { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(460px, calc(100vw - 32px)); }
+#expired-phone-draft textarea { width: 100%; padding: 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; font: inherit; }
+#expired-phone-draft .btn { margin: 4px; }
 dialog::backdrop { background: #0008; backdrop-filter: blur(2px); }
 dialog h2 { margin: 0 0 14px; font-size: 15px; }
 dialog label { display: block; margin-bottom: 12px; color: var(--mute); font-size: 12px; }

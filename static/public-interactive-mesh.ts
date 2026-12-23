@@ -8,6 +8,7 @@ import {prepareInteractiveRunnerTransport} from './runner-interactive-transport.
 
 type Options = Readonly<{transport: MeshTransport; storagePrefix: string; unauthenticated: null}>;
 export type Started = Readonly<{dispose(): void; canSwitch?(recoverPhoneDraft?: boolean): boolean; canLeaveAfterLoss?(): boolean;
+  offerExpiredDraft?(target: Readonly<{name: string; created: number}>): void;
   canResumeDraft?(target: Readonly<{name: string; created: number}>): boolean;
   suspendForSwitch?(): void; replaceForSwitch?(options: Options): Promise<void>}>;
 type Start = (options: Options) => Promise<Started>;
