@@ -16,6 +16,7 @@ let client_files =
     "pane-actions.js";
     "workspace-spec.js";
     "terminal-links.js";
+    "session-ui-links.js";
     "shortcuts.js";
     "update-notice.js";
     "claude-config-notice.js";

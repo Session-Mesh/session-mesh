@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
-// Opt-in integration test: real, digest-pinned historical web sources and PTY hosts,
-// then this tree's web server and selected native host, in a disposable HOME only.
+// Opt-in integration test: real, digest-pinned historical source releases and PTY hosts,
+// then the selected native host, using this tree's web server in a disposable HOME only.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync, type ChildProcess} from 'node:child_process';
@@ -57,7 +57,8 @@ for (const version of versions) test(`${version.tag} real snapshot survives upgr
     if (process.env.MESH_CANDIDATE_PTYHOST_SHA256) assert.equal(candidateDigest, process.env.MESH_CANDIDATE_PTYHOST_SHA256);
     console.log(`candidate PTY host sha256:${candidateDigest}`);
     host = startTestPtyhost([oldCopy], {cwd:source, env:hostEnv, stdio:'ignore'}, socket); await host.ready;
-    const prior = await runServer(where, source); assert.ok(prior.result.listened, prior.output()); server = prior.child;
+    // Both phases run the candidate mesh-web with its matching static assets.
+    const prior = await runServer(where, REPO); assert.ok(prior.result.listened, prior.output()); server = prior.child;
     const token = fs.readFileSync(path.join(where.confDir,'token'),'utf8').trim();
     const headers = {Authorization:`Bearer ${token}`, Origin:`http://127.0.0.1:${where.port}`, 'Content-Type':'application/json'};
     const url = `http://127.0.0.1:${where.port}`;
@@ -70,7 +71,8 @@ for (const version of versions) test(`${version.tag} real snapshot survives upgr
     }
     const snapshot = path.join(where.confDir,'sessions-snapshot.json');
     await waitFor('historical snapshot',15000,async () => {
-      await fetch(`${url}/api/sessions`,{headers, signal:requestSignal()});
+      const response = await fetch(`${url}/api/sessions`,{headers, signal:requestSignal()});
+      assert.equal(response.status,200,await response.text());
       if (!fs.existsSync(snapshot)) return false;
       return JSON.parse(fs.readFileSync(snapshot,'utf8')).live?.length === 2;
     });
@@ -81,7 +83,8 @@ for (const version of versions) test(`${version.tag} real snapshot survives upgr
     await stopServer(server); server = undefined; await host.stop(); host = undefined;
     where.env.MESH_MESH_HISTORY_CMD = candidateHistory;
     const next = await runServer(where, REPO); assert.ok(next.result.listened, next.output()); server = next.child;
-    await fetch(`${url}/api/sessions`,{headers, signal:requestSignal()});
+    const unavailable = await fetch(`${url}/api/sessions`,{headers, signal:requestSignal()});
+    assert.equal(unavailable.status,200,await unavailable.text());
     assert.deepEqual(fs.readFileSync(snapshot), before, 'unavailable host must not overwrite historical snapshot');
     host = startTestPtyhost([candidate], {cwd:REPO, env:hostEnv, stdio:'ignore'}, socket); await host.ready;
     let offers: any[] = [];

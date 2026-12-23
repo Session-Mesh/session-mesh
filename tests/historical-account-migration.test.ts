@@ -83,7 +83,9 @@ for (const removeAlias of [false,true]) test(`previous nightly account ${removeA
       MESH_SESSIONS_WAIT:'60', MESH_TEST_SESSIONS_COMPLETE:'1', MESH_MESH_PLATFORM_CMD:oldPlatformCopy,
       MESH_MESH_HISTORY_CMD: oldHistory ?? candidateHistory};
     host = startTestPtyhost([oldHostCopy],{cwd:source,env:hostEnv,stdio:'ignore'},socket); await host.ready;
-    const prior = await runServer(where,source); assert.ok(prior.result.listened,prior.output()); server = prior.child;
+    // Both phases run the candidate mesh-web, whose client version requires
+    // matching static assets. The release host and helpers above stay historical.
+    const prior = await runServer(where,REPO); assert.ok(prior.result.listened,prior.output()); server = prior.child;
     stopCurrentServer = onceAsync(() => stopServer(prior.child));
     const token = fs.readFileSync(path.join(where.confDir,'token'),'utf8').trim();
     const url = `http://127.0.0.1:${where.port}`;
@@ -93,7 +95,9 @@ for (const removeAlias of [false,true]) test(`previous nightly account ${removeA
     const snapshot = path.join(where.confDir,'sessions-snapshot.json');
     let sid = '', agentPid = 0;
     await waitFor('historical account session',20000,async () => {
-      const rows = (await (await fetch(`${url}/api/sessions`,{headers,signal:requestSignal()})).json()).mesh ?? [];
+      const response = await fetch(`${url}/api/sessions`,{headers,signal:requestSignal()});
+      assert.equal(response.status,200,await response.clone().text());
+      const rows = (await response.json()).mesh ?? [];
       const row = rows.find((item:{name:string}) => item.name === 'alias-session');
       sid = row?.agent?.session_id ?? ''; agentPid = row?.agent?.pid ?? 0;
       return !!sid && agentPid > 0 && fs.existsSync(snapshot) && JSON.parse(fs.readFileSync(snapshot,'utf8')).live?.[0]?.agent?.session_id === sid;

@@ -261,7 +261,11 @@ install.
   the login cookie, drive the terminals or call the mesh's API. Its script cannot use `fetch`, XHR,
   WebSocket or beacons, cannot submit forms, open windows or dialogs, and cannot load remote images,
   styles, fonts or scripts. This does not stop every way out: see
-  [Documents that send data out](#documents-that-send-data-out).
+  [Documents that send data out](#documents-that-send-data-out). The trusted rendered Markdown
+  viewer can offer session references to the parent. The parent matches the exact frame and load
+  token, answers with opaque references (no active inventory), and opens a session only on a user
+  gesture with the frame focused and the captured incarnation still valid. HTML and source viewers
+  do not receive this capability.
 - **Well-known credential files.** The document panel and the file tree never show, sign a link for
   or serve the mesh's own configuration directory (`~/.config/session-mesh`, or `MESH_CONF_DIR`),
   nor these files and directories, whether reached by their name, through a symbolic link or
@@ -344,8 +348,9 @@ install.
 - **Messages between agents** are stored as untrusted data and their text is never typed into a
   terminal; an agent has to ask to read its inbox. You can read the retained messages of a
   session in that pane's mailbox, with your browser's sign-in only: no agent credential reaches
-  that route, the text is shown as plain text (no markup, no link), and reading it grants the
-  agent nothing. Depositing a message or reply asks for your approval in the page, unless you
+  that route, the message is rendered as text with only session references offered as navigation, and
+  reading it grants the agent nothing. A reference can open only its captured active session
+  incarnation. Depositing a message or reply asks for your approval in the page, unless you
   already allowed that exact sender-to-recipient direction. Only approved messages can trigger
   a wake. What the mesh does type, into Claude Code, OpenCode, Gemini CLI and Mistral Vibe only,
   is a fixed notice that messages are waiting, followed by `Enter`. An `Enter` that reached an

@@ -45,6 +45,8 @@ export const outputs: Output[] = [
     input: 'static/shortcuts.ts', output: 'static/shortcuts.js' },
   { ...classic, group: 'terminal-links', scope: 'terminal-links', globalName: 'MeshTerminalLinks',
     input: 'static/terminal-links.ts', output: 'static/terminal-links.js' },
+  { ...classic, group: 'terminal-links', scope: 'terminal-links', globalName: 'MeshSessionUILinks',
+    input: 'static/session-ui-links.ts', output: 'static/session-ui-links.js' },
   { ...classic, group: 'themes', scope: 'themes', globalName: 'MeshThemes',
     input: 'static/themes.ts', output: 'static/themes.js' },
   { ...classic, group: 'update-notice', scope: 'update-notice', globalName: 'MeshUpdateNotice',

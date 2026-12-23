@@ -460,6 +460,7 @@ const flashLong = (msg) => flash(msg, Math.min(60000, Math.max(8000, 1600 + 70 *
 // card for an outside terminal, or a placeholder. The active pane receives
 // sidebar clicks, the phone key bar, the composer and file uploads.
 
+/** @type {any[]} */
 const panes = [];
 // A workspace is only a browser-local arrangement.  A Pane remains the owner
 // of its terminal/iframe: a group merely reparents already mounted panes and
@@ -4089,7 +4090,13 @@ class Pane {
 
   renderDetail(s) {
     const a = s.agent;
-    $(".detail", this.el).innerHTML = `<div class="card">
+    const detail = $(".detail", this.el);
+    // Inventory refresh redraws external metadata. Keep the existing prompt
+    // controls when the same view still presents exactly the same prose.
+    const identity = JSON.stringify([s.id, s.host, s.pid, s.tty, s.created, a?.type, a?.session_id]);
+    const priorQuote = detail.dataset.externalIdentity === identity && detail.dataset.externalView === String(this.actionView)
+      ? $(".quote", detail) : null;
+    detail.innerHTML = `<div class="card">
       <h2>${esc(label(s))}</h2>
       <div class="mute">${esc(s.host)} · ${esc(s.tty)} · ${esc(t("detail.pid", { pid: s.pid }))}</div>
       <dl>
@@ -4111,6 +4118,9 @@ class Pane {
              <br><b>${esc(t("detail.nowHintLead"))}</b> ${esc(t("detail.nowHintRest"))}</div>`}
       </div>
     </div>`;
+    detail.dataset.externalIdentity = identity;
+    detail.dataset.externalView = String(this.actionView);
+    if (priorQuote && priorQuote.textContent === a?.last) $(".quote", detail)?.replaceWith(priorQuote);
   }
 
   async adopt(mode, btn) {
@@ -4199,19 +4209,32 @@ function followLink(kind, text, e, pane, sessionTarget = null) {
  * @param {{name: string, created: number} | null} target
  */
 async function followSessionLink(text, pane, target) {
-  const unavailable = () => flash(t("terminal.sessionUnavailable", { session: target?.name ?? text }));
+  const source = pane.conn, view = pane.actionView, activation = activeSeq;
+  return activateSessionReference(text, target, () => pane.conn === source &&
+    pane.actionView === view && !pane.actionDisposed &&
+    (activeSeq === activation || pane.el.classList.contains("active")));
+}
+
+/** A terminal, app-rendered reference or document frame offers the already captured incarnation.
+ * @param {string} text
+ * @param {{name: string, created: number} | null} target
+ * @param {() => boolean} currentView
+ * @param {(id: string) => void} [show]
+ * @param {(message: string) => void} [notify]
+ */
+async function activateSessionReference(text, target, currentView, show = id => openSession(id, {sessionLink: true}), notify = flash) {
+  if (!currentView()) return;
+  const unavailable = () => notify(t("terminal.sessionUnavailable", { session: target?.name ?? text }));
   if (!target || !activeTerminalSession(target)) return unavailable();
   if (localActionUnavailable()) return;
-  const source = pane.conn, view = pane.actionView, activation = activeSeq, epoch = meshPageEpoch;
+  const epoch = meshPageEpoch;
   // A requested inventory read starts after this click, including when a
   // background poll is already in flight. Its failure is not an observation.
   const listing = await refresh();
-  if (epoch !== meshPageEpoch || !localMeshEffectsAllowed() || pane.conn !== source ||
-      pane.actionView !== view || pane.actionDisposed ||
-      (activeSeq !== activation && !pane.el.classList.contains("active"))) return;
+  if (epoch !== meshPageEpoch || !localMeshEffectsAllowed() || !currentView()) return;
   const current = listing?.observedInventory && activeTerminalSession(target);
   if (!current || find(current.id) !== current) return unavailable();
-  openSession(current.id, {sessionLink: true});
+  show(current.id);
 }
 
 function isExternalUrl(url) {
@@ -4903,12 +4926,72 @@ function frameHistoryUrl(value, frame) {
 
 // Bound requests to at most one per pane per second. Browser activation can
 // last longer than this gap; this does not enforce one request per gesture.
+/** Show a referenced session beside the document when room permits, using normal
+ * session navigation and the first-connection incarnation guard.
+ * @param {any} p
+ * @param {string} id
+ * @param {string} target
+ * @param {boolean} sessionLink
+ */
+function openBesideDocument(p, id, target, sessionLink) {
+  const allPanes = /** @type {any[]} */ (panes);
+  if (allPanes.some(q => q.id === target)) return openSession(id, {focus: false, sessionLink});
+  let q = null;
+  if (workspaceGroups.length < MAX_PANES && !narrow()) {
+    const next = workspaceGroups[workspaceGroups.indexOf(p.group) + 1];
+    q = addPane(null, next ? allPanes.indexOf(next.tabs[0]) : allPanes.length);
+  } else {
+    q = allPanes.filter(o => o.group !== p.group).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))[0] || null;
+  }
+  q ||= addTab(p.group, null);
+  if (q) { setActive(q); openSession(id, {focus: false, sessionLink}); }
+}
+
 const GOTO_GAP_MS = 1000;
-window.addEventListener("message", (e) => {
+/** @type {Map<HTMLIFrameElement, MessageEvent>} */
+const pendingSessionFrameOffers = new Map();
+document.addEventListener("load", event => {
+  if (event.target instanceof HTMLIFrameElement) {
+    MeshSessionUILinks.resetFrameSessionLinks(event.target);
+    pendingSessionFrameOffers.delete(event.target);
+  }
+}, true);
+/** @param {MessageEvent} e */
+function handleFrameMessage(e) {
   const p = panes.find((q) => $(".web", q.el)?.contentWindow === e.source);
   const w = p && find(p.id);
   const frame = p && $(".web", p.el);
   const historyEvent = e.data?.smesh;
+  if (historyEvent === "session-links-offer" || historyEvent === "session-link-open") {
+    if (!localMeshEffectsAllowed()) return;
+    if (p && w?.kind === "web" && w.opensLinks && /^(?:\.md|\.markdown)$/i.test(w.ext ?? "") &&
+        frame instanceof HTMLIFrameElement && frame.dataset.token) {
+      const token = frame.dataset.token, view = p.actionView, activation = activeSeq;
+      const current = () => p.actionView === view && p.id === w.id && frame.dataset.token === token &&
+        frame.isConnected;
+      if (!inventoryObserved && historyEvent === "session-links-offer") {
+        if (e.data.token === token && pendingSessionFrameOffers.size < 32) pendingSessionFrameOffers.set(frame, e);
+        return;
+      }
+      MeshSessionUILinks.receiveFrameSessionLinks(e, frame, token, activeTerminalSessions(), current,
+        (link, stillCurrent) => void activateSessionReference(link.text, link.target, () => stillCurrent() && !projecting && !frame.hidden && activeSeq === activation,
+          id => openBesideDocument(p, id, id, true)));
+    } else {
+      const projectFrame = document.querySelector("#work-root iframe.work-doc-frame[data-mesh-session-token]");
+      if (!(projectFrame instanceof HTMLIFrameElement) || !projectFrame.dataset.meshSessionToken || projectFrame.contentWindow !== e.source) return;
+      const token = projectFrame.dataset.meshSessionToken;
+      const generation = workGeneration, activation = activeSeq;
+      const current = () => projecting && workGeneration === generation && projectFrame.isConnected &&
+        projectFrame.dataset.meshSessionToken === token && projectFrame.getClientRects().length > 0;
+      if (!inventoryObserved && historyEvent === "session-links-offer") {
+        if (e.data.token === token && pendingSessionFrameOffers.size < 32) pendingSessionFrameOffers.set(projectFrame, e);
+        return;
+      }
+      MeshSessionUILinks.receiveFrameSessionLinks(e, projectFrame, token, activeTerminalSessions(), current,
+        (link, stillCurrent) => void activateSessionReference(link.text, link.target, () => stillCurrent() && activeSeq === activation));
+    }
+    return;
+  }
   if (historyEvent === "frame-history-push" || historyEvent === "frame-history-ready") {
     if (w?.kind !== "web" || typeof e.data?.token !== "string" || e.data.token !== frame?.dataset.token
         || (historyEvent === "frame-history-push"
@@ -4934,7 +5017,7 @@ window.addEventListener("message", (e) => {
     if (!w?.opensSessions || typeof e.data.token !== "string" || e.data.token !== frame?.dataset.token) return;
     const keys = Object.keys(e.data).sort().join(",");
     if (historyEvent === "hello") {
-      if (keys === "smesh,token") e.source.postMessage({ smesh: "caps", sessions: true }, "*");
+      if (keys === "smesh,token") frame?.contentWindow?.postMessage({ smesh: "caps", sessions: true }, "*");
       return;
     }
     const { agent, id } = e.data;
@@ -4944,23 +5027,9 @@ window.addEventListener("message", (e) => {
     const now = performance.now();
     if (now - (p.gotoAt ?? -Infinity) < GOTO_GAP_MS) return;
     p.gotoAt = now;
-    // what openSession would show: the mesh terminal running it, else its card
-    const live = liveOf(id, agent);
+    const live = /** @type {any} */ (liveOf(id, /** @type {any} */ (agent)));
     const target = live?.kind === "mesh" ? live.id : hid;
-    if (panes.some((q) => q.id === target)) { openSession(hid, { focus: false }); return; }   // activates that pane
-    // else a new column right of the document's, so the document stays visible (the columns
-    // are laid out again: framed documents, this one included, reload); with no room for one
-    // (MAX_PANES, one-pane layout) the most recently active pane in another group is taken over, and
-    // with no other group at all a new tab of the document's column
-    let q = null;
-    if (workspaceGroups.length < MAX_PANES && !narrow()) {
-      const next = workspaceGroups[workspaceGroups.indexOf(p.group) + 1];
-      q = addPane(null, next ? panes.indexOf(next.tabs[0]) : panes.length);
-    } else {
-      q = panes.filter((o) => o.group !== p.group).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0))[0] || null;
-    }
-    q ||= addTab(p.group, null);
-    if (q) { setActive(q); openSession(hid, { focus: false }); }
+    openBesideDocument(p, hid, target, false);
     return;
   }
   if (!(w?.opensLinks || w?.keepsScroll) || typeof e.data?.token !== "string" || e.data.token !== $(".web", p.el).dataset.token) return;
@@ -4982,7 +5051,8 @@ window.addEventListener("message", (e) => {
   if (typeof url !== "string") return;
   if (!/^https?:\/\//i.test(url) || !navigator.userActivation?.isActive) return;
   window.open(url, "_blank", "noopener,noreferrer");
-});
+}
+window.addEventListener("message", handleFrameMessage);
 
 let activeSeq = 0;   // orders panes by how recently they were active (Pane.activeAt)
 function setActive(p, persist = false) {
@@ -8337,6 +8407,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
   consumeOpens();
   syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
+  if (observedInventory) refreshSessionTextLinks();
   if (observedInventory) restorePhoneLine();
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
@@ -9300,7 +9371,7 @@ function histCardHtml(d, live) {
       <span>${esc(short(d.cwd))}</span><span>· ${esc(ago(d.updated))}</span>${d.name && d.title ? `<span>· ${esc(d.title)}</span>` : ""}</div>
     ${live ? `<div class="warn">${esc(live.kind === "mesh" ? t("history.card.runningInMesh") : t("history.card.runningIn", { host: live.host }))}</div>` : ""}
     ${pinnedSessions().some(p => pinGuessed(p) && p.agent === d.agent && p.id === d.id) ? `<div class="warn">${esc(t("history.card.pinGuessed"))}</div>` : ""}
-    ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div>${esc(d.recap)}</div>` : ""}
+    ${d.recap ? `<div class="recap"><div class="lbl">${esc(t("history.card.recap"))}</div><span class="recap-text">${esc(d.recap)}</span></div>` : ""}
     <div class="cols">
       <div><div class="lbl">${esc(t("history.card.session"))}</div><dl>
         <dt>${esc(t("history.card.id"))}</dt><dd>${esc(d.id)}</dd>
@@ -9322,8 +9393,8 @@ function histCardHtml(d, live) {
       </dl></div>
     </div>
     ${d.last_user || d.last_assistant ? `<div class="lbl">${esc(t("history.card.lastExchanges"))}</div>
-      ${d.last_user ? `<div class="msg"><b>${esc(t("history.card.you"))}</b> · ${esc(d.last_user)}</div>` : ""}
-      ${d.last_assistant ? `<div class="msg"><b>${esc(d.agent)}</b> · ${esc(d.last_assistant)}</div>` : ""}` : ""}
+      ${d.last_user ? `<div class="msg"><b>${esc(t("history.card.you"))}</b> · <span class="msg-text">${esc(d.last_user)}</span></div>` : ""}
+      ${d.last_assistant ? `<div class="msg"><b>${esc(d.agent)}</b> · <span class="msg-text">${esc(d.last_assistant)}</span></div>` : ""}` : ""}
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
       ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
@@ -9639,6 +9710,52 @@ function terminalLinksOnRow(buf, y, cols) {
   }
   return links;
 }
+// App-owned read-only data, including both Projects renderers, history cards,
+// mail and request descriptions. Terminal output and sandboxed frames use
+// their own link providers.
+const sessionTextScope = "#work-root,#projects-root,#project-sidebar-list,#work-rail,#ex-rows .ex-sub,#hlist,.card.hist .recap-text,.card.hist .msg-text,.card.hist details pre,.detail .card .quote,#mailbox-body,.session-artifacts";
+let sessionTextInventory = "";
+const scanSessionTextLinks = MeshSessionUILinks.observeSessionText(document, sessionTextScope, () => inventoryObserved ? activeTerminalSessions() : null, (link, source) => {
+  const view = source.closest(sessionTextScope);
+  const dialog = source.closest("dialog");
+  const sourcePane = panes.find(pane => pane.el.contains(source));
+  const paneView = sourcePane?.actionView, paneId = sourcePane?.id;
+  const activation = activeSeq, selection = active;
+  const generation = projecting ? legacyProjects() ? projectsGeneration : workGeneration : null;
+  const current = () => source.isConnected && view?.isConnected === true && source.getClientRects().length > 0 &&
+    !source.closest("details:not([open])") && activeSeq === activation && active === selection &&
+    (!sourcePane || (!sourcePane.actionDisposed && sourcePane.actionView === paneView && sourcePane.id === paneId)) &&
+    (!dialog || dialog.open) && (generation === null || (projecting &&
+      generation === (legacyProjects() ? projectsGeneration : workGeneration)));
+  const notify = dialog?.id === "dlg-mailbox" ? (/** @type {string} */ message) => {
+    // A modal dialog is above the page toast. Keep the error beside the
+    // activated reference and announce it without closing the mailbox.
+    dialog.querySelector(".mesh-session-link-error")?.remove();
+    const status = document.createElement("span");
+    status.className = "mesh-session-link-error";
+    status.setAttribute("role", "alert");
+    status.textContent = message;
+    source.after(status);
+  } : flash;
+  void activateSessionReference(link.text, link.target, current, id => {
+    if (dialog?.id === "dlg-mailbox") dialog.close();
+    if (sourcePane && active !== sourcePane) setActive(sourcePane);
+    openSession(id, {sessionLink: true});
+  }, notify);
+});
+function refreshSessionTextLinks() {
+  // Offers emitted by early restored documents wait for the first observed
+  // listing. They do not issue inventory reads of their own.
+  for (const [frame, event] of pendingSessionFrameOffers) {
+    if (frame.isConnected) handleFrameMessage(event);
+  }
+  pendingSessionFrameOffers.clear();
+  const inventory = JSON.stringify(activeTerminalSessions().map(row => [row.name, row.created]).sort());
+  if (inventory === sessionTextInventory) return;
+  sessionTextInventory = inventory;
+  scanSessionTextLinks();
+}
+
 // The hover text of a reference: its kind, id and title, as text; empty when the id is not known.
 function referenceLabel(id) {
   const entry = knownReference(id);

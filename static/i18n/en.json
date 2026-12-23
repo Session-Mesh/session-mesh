@@ -1991,7 +1991,7 @@
   "projectCockpit.activityScope": "Published source history and recorded observations, without live activity.",
   "projectCockpit.observeFirst": "Project context is loading. Refresh if this section remains unavailable.",
   "mailbox.session": "Session “{name}” ({agent})",
-  "mailbox.notice": "Messages between agents, shown as plain text: nothing in them is run, and links are not clickable. Reading here gives the agent no permission.",
+  "mailbox.notice": "Messages between agents. Only Mesh session references can be opened here. Reading here gives the agent no permission.",
   "mailbox.unavailable": "No mailbox for this session: it is not a messaging agent session, or it has ended.",
   "mailbox.loadFailed": "The mailbox could not be loaded. Close and reopen this panel to try again.",
   "mailbox.actionFailed": "The decision could not be saved; the list was reloaded.",

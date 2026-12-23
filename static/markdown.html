@@ -22,6 +22,7 @@
   h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--line); margin-top: .4em; }
   h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
   a { color: var(--link); }
+  .mesh-session-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
   p, ul, ol, table, pre, blockquote { margin: 0 0 1em; }
   code { font: 0.88em ui-monospace, "JetBrains Mono", Menlo, monospace; background: var(--code); padding: .15em .35em; border-radius: 5px; }
   pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
@@ -47,6 +48,7 @@
 <script type="application/json" id="src">{{src}}</script>
 <script nonce="{{nonce}}" src="/viewlib/marked.min.js"></script>
 <script nonce="{{nonce}}" src="/viewlib/purify.min.js"></script>
+<script nonce="{{nonce}}" src="/viewlib/session-ui-links.js"></script>
 <script nonce="{{nonce}}">
   const md = JSON.parse(document.getElementById("src").textContent);
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
@@ -54,7 +56,8 @@
   const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // the document's own HTML never runs: no script (the CSP allows only this
   // page's nonce), and no forms, frames, refresh, base, styles or overlays
-  const PURIFY = { FORBID_TAGS: ["style", "form", "iframe", "frame", "object", "embed", "meta", "link", "base"], FORBID_ATTR: ["style"] };
+  const sessionLinks = typeof MeshSessionUILinks === "undefined" ? null : MeshSessionUILinks;
+  const PURIFY = { FORBID_TAGS: ["style", "form", "iframe", "frame", "object", "embed", "meta", "link", "base"], FORBID_ATTR: ["style", "data-mesh-session-reference"], ALLOW_DATA_ATTR: true, ...(sessionLinks ? { ALLOWED_URI_REGEXP: sessionLinks.MARKDOWN_URI } : {}) };
   const renderer = new marked.Renderer();
   const blocks = [];
   // Only the code renderer creates enhancement targets. A document's own raw
@@ -78,6 +81,7 @@
   // Every link leaving this document's origin goes through the mesh, judged on the
   // resolved URL (so //host and HTTPS:// are caught); other schemes are inert.
   for (const a of document.querySelectorAll("#doc a[href]")) {
+    if (sessionLinks?.inertMarkdownSessionAnchor(a)) continue;
     let url;
     try { url = new URL(a.getAttribute("href"), location.href); } catch { continue; }
     // (the sandbox makes location.origin "null": compare the URL's own scheme and host)
@@ -112,6 +116,7 @@
       if (/^https?:$/.test(url.protocol)) window.parent.postMessage({ smesh: "open", url: url.href, token: MESH_TOKEN }, "*");
     });
   }
+  sessionLinks?.offerMarkdownSessionLinks(document.getElementById("doc"), MESH_TOKEN);
   // The mesh's panel reloads this page when the file changes (mesh-open --watch): report
   // the scroll position, and take back the one the mesh remembers. Numbers only, and the
   // mesh is the only sender listened to.

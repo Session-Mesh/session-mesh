@@ -693,9 +693,9 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
 
       const scripts = Array.from(body.toString('utf8').matchAll(/<script\b[^>]*>/gi), ([tag]) => tag);
       const executable = scripts.filter(tag => !/\stype\s*=\s*(["'])application\/json\1(?=\s|>)/i.test(tag));
-      assert.equal(executable.length, 3, 'the Markdown page has only the parser, sanitizer and renderer scripts');
+      assert.equal(executable.length, 4, 'the Markdown page has only the parser, sanitizer, session-link helper and renderer scripts');
       assert.deepEqual(executable.flatMap(tag => /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? []),
-        ['/viewlib/marked.min.js', '/viewlib/purify.min.js']);
+        ['/viewlib/marked.min.js', '/viewlib/purify.min.js', '/viewlib/session-ui-links.js']);
       for (const tag of executable) {
         const tagNonces = Array.from(tag.matchAll(/\snonce\s*=\s*(?:"([^"]*)"|'([^']*)')(?=\s|>)/gi),
           ([, doubleQuoted, singleQuoted]) => doubleQuoted ?? singleQuoted);

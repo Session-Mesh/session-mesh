@@ -10,6 +10,7 @@ declare var MeshPaneActions: typeof import('./pane-actions.ts');
 declare var MeshSessionsProgress: typeof import('./sessions-progress.ts');
 declare var MeshShortcuts: typeof import('./shortcuts.ts');
 declare var MeshTerminalLinks: typeof import('./terminal-links.ts');
+declare var MeshSessionUILinks: typeof import('./session-ui-links.ts');
 declare var MeshThemes: typeof import('./themes.ts');
 declare var MeshUpdateNotice: typeof import('./update-notice.ts');
 declare var MeshWorkspaceSpec: typeof import('./workspace-spec.ts');

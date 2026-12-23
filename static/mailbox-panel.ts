@@ -6,7 +6,7 @@
 // so it adds no served file.
 //
 // Everything an agent wrote (a message text, a session name) reaches the DOM through
-// `textContent` only: no markup is parsed, no link is made, nothing is run. Control characters
+// `textContent` only: no markup is parsed or run. The app can offer session links in message prose. Control characters
 // and bidirectional overrides are shown as visible `<U+XXXX>` marks, so a text cannot reorder
 // what the owner reads. Reading here grants the agent nothing: the decision and the revocation
 // go through the existing owner routes.

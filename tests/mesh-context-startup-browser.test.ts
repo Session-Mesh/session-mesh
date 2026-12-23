@@ -23,7 +23,7 @@ const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not
 const ASSETS = new Set(['index.html', 'style.css', 'themes.css', 'themes.js', 'vendor/xterm.css',
   'vendor/xterm.min.js', 'vendor/addon-fit.min.js',
   'folder-state.js', 'history-state.js', 'session-activity.js', 'demo-catalog.js',
-  'pane-actions.js', 'workspace-spec.js', 'terminal-links.js', 'shortcuts.js', 'sessions-progress.js', 'app.js',
+  'pane-actions.js', 'workspace-spec.js', 'terminal-links.js', 'session-ui-links.js', 'shortcuts.js', 'sessions-progress.js', 'app.js',
   'local-entry.js', 'i18n.js', 'i18n/languages.json', 'i18n/en.json',
   'i18n/fr.json', 'i18n/server-messages.json']);
 

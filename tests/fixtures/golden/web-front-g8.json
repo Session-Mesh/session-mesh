@@ -19,7 +19,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ by bearer [bearer]": {
@@ -42,7 +42,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ HEAD [cookie]": {
@@ -88,7 +88,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ for a browser [cookie]": {
@@ -111,7 +111,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ same origin [cookie]": {
@@ -134,7 +134,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ foreign origin [cookie]": {
@@ -157,7 +157,7 @@
     "text/html; charset=utf-8"
    ]
   ],
-  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+  "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
   "rest": ""
  },
  "/ no credential [none]": {
@@ -2811,7 +2811,7 @@
      "text/html; charset=utf-8"
     ]
    ],
-   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
    "rest": ""
   },
   {
@@ -2994,7 +2994,7 @@
      "text/html; charset=utf-8"
     ]
    ],
-   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
+   "body": "<static/index.html, the client version, stamped: app.js backend-account-panel.css demo-catalog.js flow.css folder-state.js history-state.js local-entry.js pane-actions.js session-activity.js session-ui-links.js shortcuts.js style.css terminal-links.js themes.css themes.js workspace-spec.js>",
    "rest": ""
   },
   {

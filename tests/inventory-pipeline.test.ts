@@ -43,6 +43,7 @@ function page(inventory: (page: Page) => Loader): Page {
     active: null, sessionInfoInventoryReady: false,
     dictation: null, inlineDictation: null, inlineDictationView: null,
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
+    refreshSessionTextLinks: () => {},
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     inventoryObserved: false, pendingSessionLinks: new WeakSet(),
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
