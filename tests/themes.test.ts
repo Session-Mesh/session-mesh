@@ -316,6 +316,23 @@ describe('runtime', () => {
     assert.equal(page.vars.get('--bg'), '#1d2021', 'reset restores the theme value');
   });
 
+  test('workspace theme renders independently of the general palette and storage', () => {
+    const storage = new MemoryStorage();
+    const page = fakePage();
+    const runtime = createRuntime(page, storage);
+    runtime.use('nord');
+    runtime.setPalette({'--bg': '#234567'});
+    runtime.override('light');
+    assert.equal(page.dataset['theme'], 'light');
+    assert.deepEqual(runtime.palette(), {});
+    assert.notEqual(page.vars.get('--bg'), '#234567');
+    runtime.reload();
+    assert.equal(page.dataset['theme'], 'light');
+    runtime.override(null);
+    assert.equal(page.dataset['theme'], 'nord');
+    assert.equal(page.vars.get('--bg'), '#234567');
+  });
+
   test('data-palette marks a custom palette, so themes.css routes the default theme through it', () => {
     const page = fakePage();
     const runtime = createRuntime(page, new MemoryStorage());

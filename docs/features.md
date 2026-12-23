@@ -12,6 +12,7 @@ Interface labels are quoted as they appear in the English interface.
 
 - [Keyboard and mouse shortcuts](#keyboard-and-mouse-shortcuts)
 - [Starting and finding sessions](#starting-and-finding-sessions)
+- [Project workspaces](#project-workspaces)
 - [The Projects view and the project tracker](#the-projects-view-and-the-project-tracker)
 - [Projects and recorded Roster state](#projects-and-recorded-roster-state)
 - [Organising the sidebar](#organising-the-sidebar)
@@ -591,6 +592,37 @@ same account.
 - **Session menu.** Right-click a session (long press on a phone) for "Rename", "Move to ›",
   "Open in a new column", "Redraw the terminal", "Reset mouse/focus modes" and "Close the
   session…", which kills its processes after a confirmation.
+
+## Project workspaces
+
+Select the logo or title at the top of the Sessions sidebar to switch workspaces. The last menu
+entry, **+ Create a workspace**, opens the creation form in the Workspaces section of Configuration.
+Create a workspace for any product or project from the hierarchy in the Projects view. A product covers its child products
+and tasks. Work's recorded sessions are matched against the live session list using the agent and its
+conversation identity. Current Mesh session names also match records dated within that incarnation.
+Ambiguous matches, unavailable reads and incomplete results are reported in the workspace.
+
+The Mesh instance saves each workspace’s name, logo, theme, terminal size behavior, default launch
+account reference and session associations. Configuration marks these definitions **Shared on this
+instance**. Connected windows read them at startup and refresh them when you return to the window
+or open its Workspaces settings. A conflicting save leaves the draft open for review.
+
+Each tab remembers only its selected workspace ID across reloads. New windows start in **All
+sessions**. Within a window, switching back to a workspace restores the last selected session if
+the same incarnation is still available. A temporary outage leaves the selection in place. If the
+workspace disappears, the window explains the switch to **All sessions** and keeps open terminals
+and drafts. Each front applies the selected terminal size behavior locally. **All sessions** uses
+the device setting.
+
+Use the session menu or membership editor to include or exclude an exact live session. A launch
+links the confirmed creation receipt to the initiating workspace, even if you have switched since.
+If the link fails, retry the link without launching again. Workspace changes leave Work tasks and
+events untouched. Native project scopes retain their registry identities and membership behavior.
+Choose a Work scope explicitly when editing a native profile to copy its exact links.
+
+Workspaces filter the sessions already available to the connected front. Pending requests remain
+accessible in every workspace. A transport limited to a session inventory cannot read instance
+configuration.
 
 ## Observed directories
 

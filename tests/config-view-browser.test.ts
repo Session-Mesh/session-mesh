@@ -128,10 +128,13 @@ describe('the Configuration dialog', {skip}, () => {
       await eachSection(page, async id => {
         assert.equal(await dialog.locator('button, a, input, select, textarea').evaluateAll(
           nodes => nodes.filter(node => !node.matches('.config-copy, .config-edit, [data-close-dialog], .config-nav-button, .config-back')
-            && !node.closest('.config-operator, .config-size-takeover, .forge-config')).length), 0,
+            && !node.closest('.config-operator, .config-size-takeover, .forge-config, #workspace-config')).length), 0,
           `unexpected configuration control while showing ${id}`);
         await fits(page);
       });
+      await showSection(page, 'workspaces');
+      assert.equal(await dialog.locator('#workspace-select').inputValue(), '');
+      assert.equal(await dialog.locator('#workspace-config button:enabled').count(), 1, 'with All sessions selected only Create is enabled');
       assert.deepEqual(renewalRequests, [], 'browsing configuration never reads or changes forge credentials');
       assert.deepEqual(problems, []);
     });

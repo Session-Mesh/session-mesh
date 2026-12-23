@@ -46,7 +46,8 @@ function page(inventory: (page: Page) => Loader): Page {
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
     renameReceipts: new Map(),
-    restoringWorkspace: false,
+    restoringWorkspace: false, sessionWorkspaces: null,
+    workspaceRestore: false, workspacePendingSelection: null, workspaceLaunchToOpen: null,
     managing: false, panes: [], active: null, location: {href: '/'},
     localMeshEffectsAllowed: () => context.meshContext !== null && !context.meshStopped,
     sessionRequestGate: {consider: () => calls.push('session-actions')},
@@ -74,6 +75,11 @@ function page(inventory: (page: Page) => Loader): Page {
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
+  // This inventory fixture starts in All sessions, with no pending workspace action.
+  // Run the real early-return branches of the hooks that consume an applied listing.
+  vm.runInContext(region('function restoreWorkspaceSession() {', 'function updateWorkspaceScope('), context);
+  vm.runInContext(region('function settleWorkspaceSelection() {', 'function startSessionWorkspaces('), context);
+  vm.runInContext(region('function openWorkspaceLaunchWhenListed() {', 'function showCreatedSession('), context);
   // The local start's 401 hook (MeshUI.start in app.js): leave for the sign-in page.
   vm.runInContext(region('function signedOut() {', 'function localActionUnavailable() {'), context);
   context.meshContext = Object.freeze({inventory: inventory(context), transport: context.localTransport, unauthenticated: context.leaveForLogin});

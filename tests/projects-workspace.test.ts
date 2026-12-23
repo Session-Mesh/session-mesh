@@ -675,7 +675,14 @@ for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_
     await page.locator('[data-cockpit-tab="sources"]').click();
     assert.equal(await page.locator('.project-context-settings').isVisible(), true);
     await page.locator('[data-cockpit-tab="sessions"]').click();
-    await page.locator('.cockpit-panel').getByText('No participating sessions reported in this snapshot.', { exact: true }).waitFor();
+    const membership = page.locator('.cockpit-panel .project-membership');
+    await membership.getByRole('heading', { name: 'Project sessions', exact: true }).waitFor();
+    for (const label of ['Recorded participations · 0', 'Session references · 0']) {
+      const field = membership.locator('.project-membership-group').filter({ has: page.getByRole('heading', { name: label, exact: true }) });
+      await field.getByText('This field was supplied with no records.', { exact: true }).waitFor();
+    }
+    assert.equal(await membership.locator('.project-membership-warning').count(), 0, 'the native membership projection is complete');
+    assert.ok(requests.some(value => value.op === 'project_read' && value.memberships === true), 'the browser asks the native host for authoritative membership');
     if (REAL_ROSTER) {
       await page.locator('[data-cockpit-tab="roster"]').click();
       assert.equal(await page.locator('.cockpit-panel .cockpit-work-row').count(), 17, 'all actual board tasks remain available through Roster');

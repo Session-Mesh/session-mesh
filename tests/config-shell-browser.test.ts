@@ -128,6 +128,10 @@ describe('the Configuration dialog layout', {skip}, () => {
       await page.locator('#flash[role=status]').filter({hasText: 'Opening configuration in English'}).waitFor({timeout: 6000});
       await page.locator('#dlg-config[open] .config-shell').waitFor();
       assert.equal((await page.locator('.config-nav-button').allInnerTexts())[0], 'Appearance');
+      await showSection(page, 'workspaces');
+      assert.equal(await page.locator('.config-panel-title').textContent(), 'Workspaces');
+      await page.locator('#workspace-select').waitFor();
+      assert.equal(await page.locator('#workspace-config').innerText().then(text => text.includes('Active workspace')), true);
       await page.locator('.config-nav-button').filter({hasText: 'System'}).click();
       assert.equal(await page.locator('.config-nav-button[aria-current]').innerText(), 'System');
       await page.locator('#dlg-config [data-close-dialog]').click();
@@ -141,8 +145,11 @@ describe('the Configuration dialog layout', {skip}, () => {
   });
   test('offline configuration strings match the English catalog', async () => {
     const source = fs.readFileSync(path.join(REPO, 'static/i18n/en.json'), 'utf8');
-    const expected = Object.fromEntries(Object.entries(JSON.parse(source)).filter(([key]) => key.startsWith('config.') || key.startsWith('common.') || key.startsWith('forgeConfig.')
-      || key.startsWith('forgeRenew.') || key === 'forgeWatch.createGitLabToken'));
+    const workspaceChoices = new Set(['new.accountDefault', 'new.accountGoneOption', 'theme.select',
+      'theme.default', 'theme.light', 'theme.solarizedDark', 'theme.solarizedLight', 'theme.gruvboxDark', 'theme.nord']);
+    const expected = Object.fromEntries(Object.entries(JSON.parse(source)).filter(([key]) =>
+      key.startsWith('config.') || key.startsWith('common.') || key.startsWith('workspaces.') || workspaceChoices.has(key)
+      || key.startsWith('forgeConfig.') || key.startsWith('forgeRenew.') || key === 'forgeWatch.createGitLabToken'));
     const {page} = await signedIn('en-US', 900);
     const actual = await page.evaluate(() => (window as unknown as {MeshConfigFallback: unknown}).MeshConfigFallback);
     assert.deepEqual(actual, expected);
@@ -200,6 +207,45 @@ describe('the Configuration dialog layout', {skip}, () => {
       });
     }
   }
+
+  for (const width of [1440, 390]) test(`Workspaces is a single Configuration section at ${width}px`, async () => {
+    const {page, problems} = await signedIn('fr-FR', width, 844);
+    const downloads: string[] = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/static/projects.js') downloads.push(request.url());
+    });
+    await openConfig(page, width);
+    const root = page.locator('#workspace-config');
+    const entry = page.locator('.config-nav-button[data-section-id="workspaces"]');
+    assert.equal(await entry.count(), 1);
+    assert.equal(await entry.textContent(), 'Espaces de travail');
+    assert.equal(await root.count(), 0, 'unselected sections are not mounted above Configuration');
+    assert.deepEqual(downloads, [], 'opening unrelated settings does not import Projects');
+    await showSection(page, 'workspaces');
+    await page.locator('#workspace-select').waitFor();
+    assert.equal(await page.locator('.config-panel-title').textContent(), 'Espaces de travail');
+    assert.equal(await page.locator('.config-cards > #workspace-config').count(), 1);
+    assert.equal(await root.count(), 1, 'there is only one Workspace controls panel');
+    await root.getByText('Partagé sur cette instance', {exact:true}).waitFor();
+    assert.equal(await visible(page, '.config-nav'), width !== 390, 'phone opens the section from its navigation list');
+    assert.equal(downloads.length, 1);
+    await fits(page);
+    const controlsFit = await root.evaluate(section => {
+      const bounds = section.getBoundingClientRect();
+      return [...section.querySelectorAll('button')].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right;
+      });
+    });
+    assert.ok(controlsFit, 'all Workspace actions fit inside their card');
+    await shot(page, `config-${width}-fr-workspaces`);
+    await showSection(page, 'terminal');
+    assert.equal(await root.count(), 0);
+    await showSection(page, 'workspaces');
+    assert.equal(await root.count(), 1);
+    assert.equal(downloads.length, 1, 'switching sections reuses the loaded workspace controller');
+    assert.deepEqual(problems, []);
+  });
 
   test('lays the cards of a section out as a grid of at least two columns at 1440px', async () => {
     const {page} = await signedIn('en-US', 1440);

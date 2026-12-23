@@ -63,12 +63,18 @@ export class Desk {
   /** `prepare` runs before the server reads anything (files it must find at start). */
   static async start(browser: Browser, prepare?: (where: {home: string; confDir: string}) => void): Promise<Desk> {
     const mesh = await retryBindCollision(() => startMesh('b3-',
-      {MESH_PROJECT_HOOKS: '0', MESH_TEST_INSTANCE: '1', SHELL: '/bin/bash'}, where => prepare?.(where)));
+      {MESH_PROJECT_HOOKS: '0', MESH_TEST_INSTANCE: '1', SHELL: '/bin/bash'}, where => {
+        where.env.MESH_RUNTIME_DIR = path.join(where.home, 'run');
+        where.env.WL_HOME = path.join(where.home, 'worklog-data');
+        delete where.env.MESH_WORK_INSTANCE_REGISTRATION;
+        prepare?.(where);
+      }));
     const runtime = path.join(mesh.home, 'run');
     const [command, ...args] = nativePtyhost();
     const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
     const host = startTestPtyhost([command!, ...args], {cwd: REPO, stdio: 'ignore',
-      env: {PATH: process.env.PATH, HOME: mesh.home, XDG_RUNTIME_DIR: runtime, LANG: 'C.UTF-8', SHELL: '/bin/bash'}}, socket);
+      env: {PATH: process.env.PATH, HOME: mesh.home, MESH_CONF_DIR: mesh.confDir,
+        XDG_RUNTIME_DIR: runtime, MESH_RUNTIME_DIR: runtime, LANG: 'C.UTF-8', SHELL: '/bin/bash'}}, socket);
     try {
       await host.ready;
     } catch (error) {

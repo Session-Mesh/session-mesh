@@ -56,3 +56,5 @@ export async function readProjectCatalog(path: string, request: Request, signal:
 }
 
 export function mountProjects(options: ProjectOptions) { return new ProjectCatalogController(options, readProjectCatalog); }
+
+export { mountSessionWorkspaces, workspaceLogoUrl } from './project-session-workspaces.ts';

@@ -276,23 +276,23 @@ let patch_repository original value =
          if value = `Null then rest else (key, value) :: rest)
        previous repository)
 
+let same_epoch a b =
+  match (a, b) with
+  | `Int a, `Int b -> a = b
+  | `Float a, `Float b -> a = b
+  | `Int n, `Float f | `Float f, `Int n ->
+      Float.is_integer f && f >= 0.
+      && f <= float_of_int max_int
+      && Int64.of_float f = Int64.of_int n
+  | _ -> false
+
 let same_session a b =
   let a = obj a and b = obj b in
-  let same_epoch a b =
-    match (a, b) with
-    | `Int a, `Int b -> a = b
-    | `Float a, `Float b -> a = b
-    | `Int n, `Float f | `Float f, `Int n ->
-        Float.is_integer f && f >= 0.
-        && f <= float_of_int max_int
-        && Int64.of_float f = Int64.of_int n
-    | _ -> false
-  in
   get a "name" = get b "name"
   && List.assoc_opt "machine_id" a = List.assoc_opt "machine_id" b
   && same_epoch (get a "created") (get b "created")
 
-let patch_sessions original value =
+let patch_direct_sessions original value =
   let previous =
     match List.assoc_opt "sessions" original with
     | Some (`List xs) -> xs
@@ -318,7 +318,71 @@ let patch_sessions original value =
          else sessions @ [ reference ])
        previous changes)
 
-let patch_field original fields (key, value) =
+let session_identity machine value =
+  let fields = obj value in
+  (get fields "name", get fields "created",
+   Option.value ~default:machine (List.assoc_opt "machine_id" fields))
+
+let same_identity (name_a, epoch_a, machine_a) (name_b, epoch_b, machine_b) =
+  name_a = name_b && machine_a = machine_b && same_epoch epoch_a epoch_b
+
+let patch_membership_sessions machine fields value =
+  let rows key =
+    match List.assoc_opt key fields with Some (`List rows) -> rows | _ -> []
+  in
+  let changes =
+    list 100 (fun value ->
+        let fields = obj value in
+        keys fields [ "session"; "linked" ];
+        let target = get fields "session" in
+        session target;
+        ignore (opaque 240 (get (obj target) "name"));
+        let linked = match get fields "linked" with
+          | `Bool linked -> linked
+          | _ -> fail "invalid-request"
+        in
+        (session_identity machine target, target, linked)) value
+  in
+  if changes = [] then fail "invalid-request";
+  let identities = List.map (fun (identity, _, _) -> identity) changes in
+  let rec check_unique = function
+    | [] -> ()
+    | identity :: rest ->
+        if List.exists (same_identity identity) rest then fail "invalid-request";
+        check_unique rest
+  in
+  check_unique identities;
+  let change (sessions, participations) (identity, target, linked) =
+    let matches row = same_identity (session_identity machine row) identity in
+    let participation_matches row =
+      let target = get (obj row) "target" in
+      get (obj target) "kind" = `String "mesh" && matches target
+    in
+    if linked then
+      if List.exists matches sessions || List.exists participation_matches participations
+      then (sessions, participations)
+      else
+        let fields = obj target in
+        let reference =
+          `Assoc
+            (if List.mem_assoc "machine_id" fields then fields
+             else ("machine_id", machine) :: fields)
+        in
+        (sessions @ [ reference ], participations)
+    else
+      (List.filter (fun row -> not (matches row)) sessions,
+       List.filter (fun row -> not (participation_matches row)) participations)
+  in
+  let sessions = rows "sessions" and participations = rows "participations" in
+  let new_sessions, new_participations = List.fold_left change (sessions, participations) changes in
+  let set_if_changed fields (key, old_rows, new_rows) =
+    if old_rows = new_rows then fields
+    else (key, `List new_rows) :: List.remove_assoc key fields
+  in
+  List.fold_left set_if_changed fields
+    [ ("sessions", sessions, new_sessions); ("participations", participations, new_participations) ]
+
+let patch_field ~machine original fields (key, value) =
   let set value = (key, value) :: List.remove_assoc key fields in
   match (key, value) with
   | "title", value ->
@@ -339,11 +403,18 @@ let patch_field original fields (key, value) =
       ("sources", patch_sources original value)
       :: List.remove_assoc "sources" fields
   | "session_changes", value ->
-      ("sessions", patch_sessions original value)
-      :: List.remove_assoc "sessions" fields
+      (* The direct tools contract only edits explicit session references.
+         Membership changes can also remove matching participations. Each
+         parser rejects a batch mixing the two closed record shapes. *)
+      (match value with
+      | `List (first :: _) when List.mem_assoc "linked" (obj first) ->
+          patch_membership_sessions machine fields value
+      | _ ->
+          ("sessions", patch_direct_sessions original value)
+          :: List.remove_assoc "sessions" fields)
   | _ -> fail "invalid-request"
 
-let patch original value =
+let patch ~machine original value =
   let changes = obj value and original = obj original in
   keys changes
     [
@@ -357,7 +428,7 @@ let patch original value =
     ];
   if changes = [] then fail "invalid-request";
   let result =
-    `Assoc (List.fold_left (patch_field original) original changes)
+    `Assoc (List.fold_left (patch_field ~machine original) original changes)
   in
   project ~modern:true ~workspace:true result;
   result

@@ -44,6 +44,7 @@
   config_host
   config_report
   shared_pins
+  shared_workspaces
   config_routes
   history_accounts
   history_routes
@@ -142,6 +143,7 @@
   ptime
   ptime.clock.os
   yojson
+  base64
   digestif
   cohttp-eio
   http

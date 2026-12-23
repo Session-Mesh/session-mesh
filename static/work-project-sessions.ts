@@ -8,9 +8,9 @@ import { isObj, text } from './work-parse.ts';
 
 export type RecordedSessions = Readonly<{ sessions: readonly Readonly<{ name: string; agent: string; last: string | null }>[]; total: number; omitted: number; partial: boolean }>;
 
-export function parseRecordedSessions(value: unknown, project: string): RecordedSessions | null {
+export function parseRecordedSessions(value: unknown, id: string, kind: 'product' | 'project' = 'project'): RecordedSessions | null {
   if (!isObj(value) || value.schema !== 1 || value.command !== 'sessions-of' || typeof value.truncated !== 'boolean'
-      || !isObj(value.scope) || value.scope.kind !== 'project' || value.scope.id !== project
+      || !isObj(value.scope) || value.scope.kind !== kind || value.scope.id !== id
       || !Array.isArray(value.sessions) || value.sessions.length > 100 || !Number.isSafeInteger(value.total) || (value.total as number) < 0) return null;
   const sessions: { name: string; agent: string; last: string | null }[] = [];
   for (const row of value.sessions) {
