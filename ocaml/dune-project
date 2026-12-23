@@ -83,6 +83,7 @@
   (eio_posix
    (>= 1.4))
   mtime
+  (ppxlib :with-test)
   (alcotest :with-test)
   (qcheck-core :with-test)
   (quint-connect

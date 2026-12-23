@@ -208,14 +208,18 @@ let refresh_now t =
          })
   end
 
-let refresh t =
+let refresh_traced _trace t =
   (* one at a time; an exception leaves the lock usable and is raised again,
      and the next refresh starts over *)
-  Front_config.with_accounts_refresh t.hub (fun () -> refresh_now t);
-  let file = (Front_config.call t.hub Front_config.Accounts).file in
+  (Front_config.with_accounts_refresh t.hub (fun () ->
+      (refresh_now t [@mesh.profile (_trace, "accounts.lock_held")]))
+   [@mesh.profile (_trace, "accounts.lock_total")]);
+  let file = (Front_config.call t.hub Front_config.Accounts [@mesh.profile (_trace, "accounts.state")]).file in
   if native_mode t && file <> Front_config.Read_whole then
     Error `Protection_unavailable
   else Ok ()
+
+let refresh t = refresh_traced (None [@mesh.profile.trace]) t
 
 let accounts t = Front_config.call t.hub Front_config.Accounts
 let aliases_for_wake t =

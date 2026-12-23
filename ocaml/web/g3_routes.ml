@@ -65,19 +65,24 @@ let create ~policy ~token ~accounts ~static_dir ~files ~fs =
     lock = Eio.Mutex.create ();
   }
 
-let with_policy t f =
-  (* an exception leaves the lock usable (use_rw would disable it for good,
-     and every later view request would fail): raised again once released *)
+let with_policy_traced _trace t f =
+  (* An exception leaves the lock usable, and is raised once released. *)
   match
-    Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
-        match
-          Eio_unix.run_in_systhread ~label:"view-policy" (fun () -> f t.policy)
+    (Eio.Mutex.use_rw ~protect:true t.lock (fun () ->
+       (match
+          (Eio_unix.run_in_systhread ~label:"view-policy" (fun () ->
+             (f t.policy [@mesh.profile (_trace, "policy.execute")]))
+           [@mesh.profile (_trace, "policy.worker")])
         with
         | v -> Ok v
         | exception e -> Error e)
+       [@mesh.profile (_trace, "policy.lock_held")])
+     [@mesh.profile (_trace, "policy.lock_total")])
   with
   | Ok v -> v
   | Error e -> raise e
+
+let with_policy t f = with_policy_traced (None [@mesh.profile.trace]) t f
 
 (* ------------------------------------------------------------ replies *)
 
@@ -400,7 +405,8 @@ let view_expired = "Link expired: reopen the document from the mesh"
 
 let view t (proof : Auth.unauthenticated Auth.request)
     (ctx : Route_handler.context) =
-  let request = ctx.request in
+  let _trace = (None [@mesh.profile.trace]) in
+  (let request = ctx.request in
   let target = Request_view.target (Auth.view proof) in
   let path = Request_view.path (Auth.view proof) in
   let prefix = "/view/" in
@@ -421,17 +427,18 @@ let view t (proof : Auth.unauthenticated Auth.request)
   | Ok cap -> (
       let capability = view_capability t cap in
       match
-        with_policy t (fun p ->
-            View_policy.guard (fun () -> View_policy.admit p capability ~rest))
+        with_policy_traced _trace t (fun p ->
+            (View_policy.guard (fun () -> View_policy.admit p capability ~rest) [@mesh.profile (_trace, "view.admit")]))
       with
       | Error e -> policy_refusal request e
       | Ok admitted -> (
-          match View_accounts.refresh t.accounts with
+          match View_accounts.refresh_traced _trace t.accounts with
           | Error `Protection_unavailable ->
               refusal request 503 (Some View_accounts.unavailable_text)
           | Ok () -> (
               let opened =
-                with_policy t (fun p -> View_policy.open_admitted p admitted)
+                with_policy_traced _trace t (fun p ->
+                    (View_policy.open_admitted p admitted [@mesh.profile (_trace, "view.open")]))
               in
               match opened with
               | Error e -> policy_refusal request e
@@ -444,11 +451,12 @@ let view t (proof : Auth.unauthenticated Auth.request)
                       closed := true;
                       try Unix.close opened.fd with Unix.Unix_error _ -> ())
                   in
-                  match respond t request target opened ~close with
+                  match (respond t request target opened ~close [@mesh.profile (_trace, "view.respond")]) with
                   | response -> response
                   | exception exn ->
                       close ();
                       raise exn))))
+  ) [@mesh.profile (_trace, "view.total")]
 
 (* ------------------------------------------------------------ /viewlib *)
 
@@ -513,31 +521,34 @@ let describe_document t target bases =
           | Ok _ | Error _ -> Error `Out_of_scope)
 
 let api_view t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
-  read_json ctx (function
+  let _trace = (None [@mesh.profile.trace]) in
+  (read_json ctx (function
     | Some (`Assoc _ as body) -> (
-        match View_accounts.refresh t.accounts with
+        match View_accounts.refresh_traced _trace t.accounts with
         | Error `Protection_unavailable ->
             Json_api.respond (Json_api.text 503 View_accounts.unavailable_text)
         | Ok () -> (
             match
-              with_policy t (fun p ->
-                  View_policy.reload_file_scope p;
+              with_policy_traced _trace t (fun p ->
+                  (View_policy.reload_file_scope p [@mesh.profile (_trace, "api_view.reload_scope")]);
                   View_policy.guard (fun () ->
-                      View_policy.describe_request p (signer t) body))
+                      (View_policy.describe_request p (signer t) body [@mesh.profile (_trace, "api_view.describe")])))
             with
             | Ok description ->
                 json_reply (View_policy.description_json description)
             | Error e -> policy_refusal ctx.request e))
     | Some _ | None ->
         Json_api.respond (Json_api.text 400 "JSON object expected"))
+  ) [@mesh.profile (_trace, "api_view.total")]
 
 let api_ls t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
-  read_json ctx (fun json ->
+  let _trace = (None [@mesh.profile.trace]) in
+  (read_json ctx (fun json ->
       (* browse.api_ls does not refresh: it lists under the folders the last
          refresh protected, which server.py also refreshes in the background.
          The front refreshes them here so that its listings never hide less;
          a failure is not an answer of this route. *)
-      (match View_accounts.refresh t.accounts with
+      (match View_accounts.refresh_traced _trace t.accounts with
       | Ok () | Error `Protection_unavailable -> ()
       | exception (Eio.Cancel.Cancelled _ as cancelled) -> raise cancelled
       | exception exn ->
@@ -545,12 +556,12 @@ let api_ls t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
             ("mesh-web: account protection: " ^ Printexc.to_string exn));
       let body = match json with Some j -> j | None -> `Null in
       match
-        with_policy t (fun p ->
+        with_policy_traced _trace t (fun p ->
             View_policy.guard (fun () -> View_browse.request p body))
       with
       | Ok listing -> json_reply (View_browse.listing_json listing)
       | Error e -> policy_refusal ctx.request e)
-
+  ) [@mesh.profile (_trace, "api_ls.total")]
 
 (* ------------------------------------------------------------ /api/open, /api/stat *)
 
@@ -595,8 +606,8 @@ let caller_session = function
         (Session_token.Session_name.to_string
            (Session_token.live_session (Auth.agent_session agent)))
 
-let protected_then t ctx k =
-  match View_accounts.refresh t.accounts with
+let protected_then ?(trace = (None [@mesh.profile.trace])) t ctx k =
+  match View_accounts.refresh_traced trace t.accounts with
   | Error `Protection_unavailable ->
       Json_api.respond (Json_api.text 503 View_accounts.unavailable_text)
   | Ok () -> k ()
@@ -607,12 +618,13 @@ let is_true fields key = List.assoc_opt key fields = Some (`Bool true)
 
 (* [api_open]: the description, the session's file scope, the queue entry *)
 let api_open t opens caller (ctx : Route_handler.context) =
-  read_opens_object ctx (fun body ->
-      protected_then t ctx (fun () ->
+  let _trace = (None [@mesh.profile.trace]) in
+  (read_opens_object ctx (fun body ->
+      protected_then ~trace:_trace t ctx (fun () ->
           let session = caller_session caller in
           let field key = List.assoc_opt key body in
           let outcome =
-            with_policy t (fun p ->
+            with_policy_traced _trace t (fun p ->
                 View_policy.reload_file_scope p;
                 match
                   View_policy.guard (fun () ->
@@ -689,6 +701,8 @@ let api_open t opens caller (ctx : Route_handler.context) =
                 | None -> View_policy.description_json d)))
 
 (* [_stat_targets] *)
+  ) [@mesh.profile (_trace, "api_open.total")]
+
 let stat_targets body =
   match List.assoc_opt "targets" body with
   | Some (`List targets) when List.length targets <= 20 ->
@@ -701,19 +715,20 @@ let stat_targets body =
 (* [api_stat]: the mtime of each target; a session only learns about the
    documents it opened itself *)
 let api_stat t opens caller (ctx : Route_handler.context) =
-  read_opens_object ctx (fun body ->
+  let _trace = (None [@mesh.profile.trace]) in
+  (read_opens_object ctx (fun body ->
       match stat_targets body with
       | None ->
           Json_api.respond
             (Json_api.text 400 "targets: list of paths expected")
       | Some targets ->
-          protected_then t ctx (fun () ->
+          protected_then ~trace:_trace t ctx (fun () ->
               let opened =
                 Option.map (fun session -> opens.targets ~session)
                   (caller_session caller)
               in
               let outcome =
-                with_policy t (fun p ->
+                with_policy_traced _trace t (fun p ->
                     List.fold_left
                       (fun acc target ->
                         match acc with
@@ -754,6 +769,7 @@ let api_stat t opens caller (ctx : Route_handler.context) =
                   json_reply
                     (View_json.Object
                        [ ("mtimes", View_json.Object mtimes) ])))
+  ) [@mesh.profile (_trace, "api_stat.total")]
 
 let opens_routes t opens =
   Route_handler.
