@@ -64,12 +64,14 @@ describe('a replay is interpreted at the width it was produced at', {skip}, () =
     await wide.context().close();
 
     const frames: (string | Buffer)[] = [];
-    const narrow = await mesh.openPage('rw', NARROW, undefined, page => page.on('websocket', socket =>
+    const narrow = await mesh.openPage('rw', NARROW, undefined, page => page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname !== '/ws/rw') return;
       socket.on('framereceived', ({payload}) => {
         // Input negotiation precedes conditional identity, geometry and replay.
         if (typeof payload === 'string' && JSON.parse(payload).t === 'input_capability') return;
         if (frames.length < 3) frames.push(payload);
-      })));
+      });
+    }));
     assert.ok(await cols(narrow) < produced, 'the narrow page is narrower than the program');
     const narrowLines = region(await logicalLines(narrow), 'a');
     assert.equal(readText(narrowLines), source, narrowLines.join('\n'));

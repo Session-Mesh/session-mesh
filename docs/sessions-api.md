@@ -34,6 +34,34 @@ A host that does not answer `list` leaves the list and the snapshot as they were
 The fields read beside the list (`update`, `sessionRequests`, `agentMailConsent`, `forgeWatchRequests`) are read beside each
 round, each on its own: one that fails keeps its last value and stops neither the list nor the snapshot.
 
+## Interactive events
+
+The local owner page also connects to `GET /ws/control/events`, one authenticated WebSocket per page.
+It requires the owner credential and a same-origin WebSocket upgrade. Logout-all and server restart
+close these connections along with the terminal sockets. The socket does not accept application
+messages from the browser.
+
+The server sends ordered JSON messages with `type: "control"`, a server `instance`, `now` (seconds)
+and the available projection field (`opens`, `sessionRequests`, `agentMailConsent` or
+`forgeWatchRequests`). Each field has an independently scheduled serial reader shared by every
+connected page. The queue and the approval stores are read independently of the session list and of
+one another. A successful relevant write requests fresh reads. A bounded periodic reconciliation also
+covers changes such as request expiry. An unchanged field is suppressed for existing subscribers.
+A new or reconnecting subscriber receives a fresh read of each field as it becomes available. An
+unreadable store's field is omitted and the page retains its previous value for that field.
+
+Open requests are ordered by `seq`. A session-scoped control open gives its incarnation in `identity`
+(the session creation timestamp). The page handles eligible opens after its start, once the workspace
+is restored, and deduplicates replayed entries. The queue retains at most twenty entries; transient
+commands expire after twelve seconds. Approval decisions and lease claims still go through their
+existing HTTP routes.
+
+The inventory continues to include the legacy control fields. Once the page receives a control field
+on the socket, that field's older inventory projection cannot override it, including during
+reconnection. If a previously established WebSocket remains unavailable while HTTP works, control
+fields await reconnection to obtain fresh values. The session list itself continues on its existing
+polling schedule.
+
 ## Request
 
 | Parameter | Meaning |

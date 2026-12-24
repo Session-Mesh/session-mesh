@@ -32,6 +32,7 @@
   front_state_effects
   portfolio_diff_route
   front_listing_wiring
+  control_events
   front_main
   vibe_sweeper
   py_request

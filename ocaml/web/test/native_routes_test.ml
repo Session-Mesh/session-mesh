@@ -246,6 +246,7 @@ let kept_forwarded =
 
 let own =
   [
+    ("GET /ws/control/events", Front_auth.Control_socket);
     ("GET /ws/{name}", Front_auth.Terminal_socket);
     ("POST /api/logout-all", Front_auth.Forwarded_then_revoke_sockets);
   ]
@@ -261,6 +262,8 @@ let registry_ids =
 let sort = List.sort compare
 
 let every_route_once () =
+  Alcotest.(check bool) "control socket is registered" true
+    (List.mem "GET /ws/control/events" registry_ids);
   with_natives @@ fun natives ->
   let d = dispositions natives in
   Alcotest.(check (list string))
@@ -587,11 +590,66 @@ let json_strings () =
        [ "/a/\xc3\xa9\"x\""; "/b/\xff\xf0\x9f\x98\x80\x7f" ]);
   Alcotest.(check string) "empty" "[]" (G6_routes.json_strings [])
 
+let control_delivery () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio.Stdenv.clock env in
+  let opens = ref [] in
+  let blocked, unblock = Eio.Promise.create () in
+  let control = Control_events.start ~sw ~clock
+      [ "opens", (fun () -> Some (`List !opens));
+        "agentMailConsent", (fun () -> Eio.Promise.await blocked; Some (`List [])) ] in
+  let subscribe () =
+    let server, client = Eio_unix.Net.socketpair_stream ~sw () in
+    Eio.Fiber.fork ~sw (fun () ->
+      Eio.Buf_write.with_flow server (fun output ->
+        ignore (Ws_conn.serve ~clock Ws_conn.default_config
+          ~input:(Eio.Buf_read.of_flow ~max_size:1024 server) ~output
+          ~shutdown:(fun direction -> Eio.Flow.shutdown server
+            (direction :> Eio.Flow.shutdown_command)) (Control_events.serve control))));
+    client, Eio.Buf_read.of_flow ~max_size:1024 client
+  in
+  let instance = ref None in
+  let next_field reader name expected =
+    Alcotest.(check char) "text frame" (Char.chr 129) (Eio.Buf_read.any_char reader);
+    let len = Char.code (Eio.Buf_read.any_char reader) in
+    let snapshot = Yojson.Safe.from_string (Eio.Buf_read.take len reader) in
+    let field k = Yojson.Safe.Util.member k snapshot in
+    let id = Yojson.Safe.Util.to_string (field "instance") in
+    Alcotest.(check int) "128-bit process identifier in hex" 32 (String.length id);
+    Option.iter (fun expected -> Alcotest.(check string) "same instance" expected id) !instance;
+    instance := Some id;
+    Alcotest.(check string) "control snapshot" "control" (Yojson.Safe.Util.to_string (field "type"));
+    Alcotest.(check bool) ("current " ^ name) true (field name = expected)
+  in
+  let next reader = next_field reader "opens" (`List !opens) in
+  Eio.Time.with_timeout_exn clock 5. (fun () ->
+    let socket1, first = subscribe () in
+    next first;
+    let socket2, second = subscribe () in
+    next second;
+    opens := [ `Int 7 ];
+    Control_events.notify control;
+    (* The mail reader is still waiting. Both pages must get the new open. *)
+    next first;
+    next second;
+    (* A withdrawal made outside the HTTP write handlers is reconciled for
+       both pages without an inventory response or another client message. *)
+    opens := [];
+    next first;
+    next second;
+    Eio.Promise.resolve unblock ();
+    next_field first "agentMailConsent" (`List []);
+    next_field second "agentMailConsent" (`List []);
+    Eio.Flow.shutdown socket1 `Send;
+    Eio.Flow.shutdown socket2 `Send)
+
 let () =
   Alcotest.run "native_routes"
     [
       ( "table",
         [
+          Alcotest.test_case "control delivery to current and joining pages" `Quick control_delivery;
           Alcotest.test_case "every registry route once" `Quick every_route_once;
           Alcotest.test_case "native set is the cutover list" `Quick native_set;
           Alcotest.test_case "the rest is forwarded" `Quick rest_forwarded;

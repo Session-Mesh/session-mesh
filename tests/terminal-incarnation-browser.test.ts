@@ -126,7 +126,7 @@ describe('ordinary terminal incarnation recovery without dictation', {skip}, () 
     const name = 'cached-restart', oldInput = await create(name, 'old');
     const page = await mesh.openPage(name, {width: 1200, height: 700});
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     try {
       const original = await saveOriginal(page);
       await type(page, 'unfinished-old');

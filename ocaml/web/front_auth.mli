@@ -73,6 +73,7 @@ type action =
       (** [POST /api/logout-all]: forwarded; once [server.py] answers 2xx, the
           front's terminal sockets are closed with 1008, as [api_logout_all]
           closes its own *)
+  | Control of Auth.owner Auth.request
   | Terminal of Auth.owner Auth.request
       (** [GET /ws/{name}]: served by the front ({!Front_terminal}) *)
   | Static of string
@@ -86,6 +87,7 @@ type action =
 type disposition =
   | Forwarded
   | Forwarded_then_revoke_sockets
+  | Control_socket
   | Terminal_socket
   | Static_file
   | Native_route

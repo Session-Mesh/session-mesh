@@ -222,6 +222,7 @@ val native_only : Route.packed list
     expose: operator restart, forge watch decisions and the local session extension. They are
     included in {!all} for admission. *)
 
+val get_ws_control_events : Auth.owner Auth.request Route.t
 val get_ws_name : Auth.owner Auth.request Route.t
 val get_favicon_svg : Auth.unauthenticated Auth.request Route.t
 val get_static_login_js : Auth.unauthenticated Auth.request Route.t

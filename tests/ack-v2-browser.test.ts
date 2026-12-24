@@ -138,7 +138,7 @@ const installFakeBridge = () => {
   // The page's other sockets still use the real implementation.
   window.WebSocket = class extends BridgeSocket {
     constructor(url: string) {
-      if (!url.includes('/ws/')) return new RealSocket(url) as unknown as InstanceType<typeof BridgeSocket>;
+      if (!/^\/ws\/[^/]+$/.test(new URL(url).pathname)) return new RealSocket(url) as unknown as InstanceType<typeof BridgeSocket>;
       super(url);
     }
   } as unknown as typeof WebSocket;

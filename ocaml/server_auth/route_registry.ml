@@ -683,8 +683,12 @@ let post_api_forge_watch_projects_account =
   make Http_method.Post ~head:false
     (Parts [ Literal "/api/forge-watch/projects/account" ]) Auth.Owner_browser
 
+let get_ws_control_events =
+  make Http_method.Get ~head:false (Parts [ Literal "/ws/control/events" ]) Auth.Owner
+
 let native_only =
   [
+    Route.Route get_ws_control_events;
     Route.Route post_api_session_actions_operator_restart;
     Route.Route get_api_session_artifacts;
     Route.Route post_api_session_notes;

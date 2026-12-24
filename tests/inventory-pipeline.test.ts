@@ -45,6 +45,7 @@ function page(inventory: (page: Page) => Loader): Page {
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
+    controlProjection: {}, controlOpenFresh: false, controlOpenClockOffset: 0,
     renameReceipts: new Map(),
     restoringWorkspace: false,
     managing: false, panes: [], active: null, location: {href: '/'},
@@ -72,6 +73,7 @@ function page(inventory: (page: Page) => Loader): Page {
   context.find = (id: string) => context.data.mesh.find((session: {id: string}) => session.id === id);
   vm.runInContext(region('async function loadLocalInventory(', '// The sessions this page wants described first'), context);
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
+  vm.runInContext(region('function considerInteractiveApprovals(', 'const mailboxPanel ='), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
   // The local start's 401 hook (MeshUI.start in app.js): leave for the sign-in page.

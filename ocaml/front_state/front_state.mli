@@ -271,6 +271,7 @@ type _ request =
     }
       -> unit request
       (** [discard_board_open], [discard_demo_scene_open] *)
+  | Control_opens : Yojson.Safe.t list request
   | Open_snapshot : (string * float) list option -> Yojson.Safe.t list request
       (** [opens.snapshot(live)], for the listing *)
   | Open_document : (int -> Yojson.Safe.t) -> unit request

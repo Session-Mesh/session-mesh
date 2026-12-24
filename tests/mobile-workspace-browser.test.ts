@@ -15,7 +15,7 @@ declare function openWeb(target: string): Promise<void>;
 declare function refresh(): Promise<void>;
 
 declare const phoneDrafts: Map<string, {text: string; start: number; end: number}>;
-declare const lastListing: {transport_session_listing?: unknown};
+declare const data: {transport_session_listing?: unknown};
 declare function restorePhoneLine(): void;
 
 test('a scoped omission keeps a phone draft editable until exact revocation', {skip}, async () => {
@@ -28,7 +28,8 @@ test('a scoped omission keeps a phone draft editable until exact revocation', {s
       const key = JSON.stringify(['mobile-a', 123]);
       phoneDrafts.set(key, {text: 'first draft', start: 0, end: 0});
       const check = (created: number) => {
-        lastListing.transport_session_listing = {version: 1, coverage: {kind: 'scoped', scope: 'b'},
+        // Restore reads the applied UI projection, not the raw inventory used as the next delta base.
+        data.transport_session_listing = {version: 1, coverage: {kind: 'scoped', scope: 'b'},
           revoked: [{name: 'mobile-a', created}]};
         restorePhoneLine();
         return [phoneDrafts.has(key), document.querySelector<HTMLTextAreaElement>('#line-text')!.readOnly];
@@ -172,6 +173,8 @@ test('phone decisions are counted, filterable, and can be reopened immediately a
     for (const name of ['mobile-current', 'mobile-waiting', 'mobile-unread']) await mesh.newShell(name);
     let answered = 0;
     const page = await mesh.openPage('mobile-current', PHONE, undefined, undefined, {phone: true, routes: async page => {
+      // Keep the synthetic approvals in the legacy inventory projection.
+      await page.routeWebSocket('**/ws/control/events', socket => socket.close());
       await page.route('**/api/sessions*', async route => {
         const response = await route.fetch({url: withoutSince(route.request().url())});
         const listing = await response.json();

@@ -675,6 +675,9 @@ let api_open t opens caller (ctx : Route_handler.context) =
                        ("reload", `Bool (watch || is_true body "reload"));
                        ("watch", `Bool watch);
                      ]
+                    @ (match caller with
+                       | `Owner _ -> []
+                       | `Agent a -> [ ("identity", `Float (Session_token.live_created (Auth.agent_session a))) ])
                     @ match mtime with Some m -> [ ("mtime", m) ] | None -> []));
               (* a session token must not be a read capability: no signed URL
                  goes back to it *)
