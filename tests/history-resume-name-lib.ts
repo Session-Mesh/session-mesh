@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {isBindCollision} from './helpers/bind-retry.ts';
@@ -79,14 +80,43 @@ export async function runHistoryServer(where: Scratch): ReturnType<typeof runSer
   }
 }
 
+// Only after a failed request. A fresh, unauthenticated connection tells us whether
+// the server still answers HTTP at diagnosis time. Never repeat the original operation.
+export function historyHttpState(port: number): Promise<'answered' | 'timeout' | 'unreachable'> {
+  return new Promise(resolve => {
+    const probe = http.request({host: '127.0.0.1', port, path: '/login', method: 'HEAD', agent: false});
+    const timer = setTimeout(() => {
+      resolve('timeout');
+      probe.destroy();
+    }, 1000);
+    probe.once('error', () => { clearTimeout(timer); resolve('unreachable'); });
+    probe.once('response', response => {
+      clearTimeout(timer);
+      response.destroy();
+      resolve('answered');
+    });
+    probe.end();
+  });
+}
+
 // Only fixed labels reach the test report. Routes can contain session names or query strings.
 export async function historyStep<T>(step: 'restart' | 'create' | 'discovery' | 'rename' | 'history' | 'resume' | 'request',
-    run: () => Promise<T>): Promise<T> {
+    run: () => Promise<T>, diagnose?: () => Promise<{
+      phase: 'headers' | 'body'; state: 'exited' | Awaited<ReturnType<typeof historyHttpState>>;
+    }>): Promise<T> {
   const started = performance.now();
   try {
     return await run();
   } catch (cause) {
-    throw new Error(`History lab ${step} failed after ${Math.round(performance.now() - started)} ms`, {cause});
+    const elapsed = Math.round(performance.now() - started);
+    let detail = '';
+    if (diagnose) {
+      try {
+        const {phase, state} = await diagnose();
+        detail = ` (waiting for ${phase}, server ${state})`;
+      } catch { detail = ' (diagnosis unavailable)'; }
+    }
+    throw new Error(`History lab ${step} failed after ${elapsed} ms${detail}`, {cause});
   }
 }
 
@@ -216,10 +246,16 @@ export class HistoryLab {
     const step = route === '/api/new' ? 'create' : route === '/api/sessions' ? 'discovery'
       : route === '/api/organize' ? 'rename' : route === '/api/history' ? 'history'
       : route === '/api/history/resume' ? 'resume' : 'request';
+    let phase: 'headers' | 'body' = 'headers';
     const {response, text} = await historyStep(step, async () => {
       const response = await fetch(base + route, {method, headers: {Authorization: `Bearer ${token}`, Origin: base,
         'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)});
+      phase = 'body';
       return {response, text: await response.text()};
+    }, async () => {
+      const exited = this.server.exitCode !== null || this.server.signalCode !== null;
+      const state = exited ? 'exited' : await historyHttpState(this.where.port);
+      return {phase, state};
     });
     let json: any = null;
     try { json = JSON.parse(text); } catch { /* a plain-text refusal */ }
