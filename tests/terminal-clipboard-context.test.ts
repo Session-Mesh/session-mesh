@@ -19,7 +19,7 @@ function fixture(bound = true, acknowledged?: 1 | 2) {
   let reject!: (error: Error) => void;
   const terminal = {state: 'open', isOpen: () => true, isBound: () => state.bound};
   const module = {exports: {} as any};
-  const xterm = vm.createContext({module, exports: module.exports, self: {}, process, setTimeout, clearTimeout});
+  const xterm = vm.createContext({module, exports: module.exports, self: {}, process, performance, structuredClone, queueMicrotask, setTimeout, clearTimeout});
   vm.runInContext(fs.readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
   const term = new module.exports.Terminal();
   term._core.textarea = {value: '', addEventListener() {}};

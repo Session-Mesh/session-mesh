@@ -32,6 +32,18 @@ declare var MeshUI: Readonly<{
   selectRunnerSession: typeof remoteRunnerDiscovery.selectRunnerSession;
 }>;
 
+// The pinned preview exports the same constructor surface Mesh uses from the stable scripts.
+interface TerminalPreview {
+  Terminal: typeof Terminal;
+  FitAddon: typeof FitAddon.FitAddon;
+}
+declare module "*/static/vendor/xterm-beta.js?v=6.1.0-beta.340" {
+  export const Terminal: TerminalPreview["Terminal"];
+}
+declare module "*/static/vendor/addon-fit-beta.js?v=0.12.0-beta.336" {
+  export const FitAddon: TerminalPreview["FitAddon"];
+}
+
 // Vendored browser scripts expose constructors without npm type packages.
 declare var FitAddon: {
   FitAddon: new () => {
@@ -65,6 +77,7 @@ declare var Terminal: new (options: Record<string, unknown>) => {
     coreService?: unknown;
     _inputHandler?: unknown;
     viewport?: { syncScrollArea(): void };
+    _viewport?: { handleTouchScroll?: unknown; scrollLines?(lines: number): void };
   };
   registerMarker(offset?: number): (TerminalSubscription & { line: number; isDisposed: boolean }) | undefined;
   registerLinkProvider(provider: {
@@ -83,10 +96,12 @@ declare var Terminal: new (options: Record<string, unknown>) => {
   open(parent: HTMLElement): void;
   clearSelection(): void;
   getSelection(): string;
+  getSelectionPosition(): { start: { x: number; y: number }; end: { x: number; y: number } } | undefined;
   focus(): void;
   dispose(): void;
   reset(): void;
   resize(cols: number, rows: number): void;
+  scrollLines(lines: number): void;
   scrollToBottom(): void;
   scrollToLine(line: number): void;
   write(data: string | Uint8Array, callback?: () => void): void;

@@ -275,10 +275,10 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
     assert.equal(await page.locator('#line-text').inputValue(),'pending draft');
     if(sameViewport) {
       const viewport = await page.evaluate(`(() => {
-        const element = active.termEl.querySelector('.xterm-viewport');
+        const element = active.term._core._viewport._scrollableElement;
         return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
           rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
-          scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
+          scrollTop: element.getScrollPosition().scrollTop,
           followOutput: active.conn.followOutput, fonts: document.fonts.status};
       })()`);
       assert.equal(viewport.followOutput, false, JSON.stringify(viewport));

@@ -128,7 +128,7 @@ describe('the Configuration dialog', {skip}, () => {
       await eachSection(page, async id => {
         assert.equal(await dialog.locator('button, a, input, select, textarea').evaluateAll(
           nodes => nodes.filter(node => !node.matches('.config-copy, .config-edit, [data-close-dialog], .config-nav-button, .config-back')
-            && !node.closest('.config-operator, .config-size-takeover, .forge-config')).length), 0,
+            && !node.closest('.config-operator, .config-size-takeover, .forge-config, #config-xterm-preview')).length), 0,
           `unexpected configuration control while showing ${id}`);
         await fits(page);
       });

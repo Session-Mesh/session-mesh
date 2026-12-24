@@ -284,3 +284,70 @@ describe('keyboard focus ring of the Configuration size radios', {skip}, () => {
     await page.context().close();
   });
 });
+
+describe('xterm preview', {skip}, () => {
+  const mesh = new TerminalMesh();
+  before(() => mesh.start());
+  after(() => mesh.stop());
+  for (const phone of [false, true]) test(`xterm preview loads only after opt-in and falls back on failure (phone=${phone})`, async () => {
+    const name = phone ? 'beta-mobile' : 'beta-desktop';
+    await mesh.newShell(name);
+    const page = await mesh.openPage(name, phone ? PHONE : DESKTOP, recordControlMessages, undefined, {phone});
+    try {
+      const choice = page.locator('#config-xterm-preview');
+      const status = page.locator('#config-xterm-status');
+      const checkLayout = async () => {
+        await choice.scrollIntoViewIfNeeded();
+        const layout = await choice.evaluate((input: HTMLInputElement) => {
+          const label = input.labels![0]!;
+          const card = label.closest<HTMLElement>('.config-card')!;
+          const text = document.createRange();
+          text.setStartAfter(input);
+          text.setEnd(label, label.childNodes.length);
+          const first = text.getClientRects()[0]!;
+          const box = input.getBoundingClientRect();
+          const bounds = card.getBoundingClientRect();
+          return {
+            beside: box.right < first.left && box.top < first.bottom && first.top < box.bottom,
+            visible: bounds.left >= 0 && bounds.right <= innerWidth && card.scrollWidth <= card.clientWidth &&
+              [...text.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
+          };
+        });
+        assert.deepEqual(layout, {beside: true, visible: true});
+      };
+      const activeBeta = () => page.evaluate(() => active.term.constructor !== (window as unknown as {Terminal: unknown}).Terminal);
+      await openTerminalSettings(page);
+      assert.equal(await choice.isChecked(), false);
+      await checkLayout();
+      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.includes('xterm-beta'))), false);
+      await choice.check();
+      assert.match(await status.innerText(), /Reload/);
+      assert.equal(await activeBeta(), false);
+      await page.reload();
+      await page.waitForFunction(() => !!active?.conn?.terminal);
+      assert.equal(await activeBeta(), true);
+      await openTerminalSettings(page);
+      assert.equal(await choice.isChecked(), true);
+      await choice.uncheck();
+      await page.reload();
+      await page.waitForFunction(() => !!active?.conn?.terminal);
+      assert.equal(await activeBeta(), false);
+      await openTerminalSettings(page);
+      for (const failure of ['network', 'missing constructor']) {
+        await choice.check();
+        await page.route('**/vendor/xterm-beta.js*', route => failure === 'network'
+          ? route.abort()
+          : route.fulfill({contentType: 'text/javascript', body: 'globalThis.missingPreview = true; export const Terminal = null;'}), {times: 1});
+        await page.reload();
+        await page.waitForFunction(() => !!active?.conn?.terminal);
+        assert.equal(await page.evaluate(() => Reflect.get(window, 'missingPreview') === true), failure === 'missing constructor');
+        assert.equal(await activeBeta(), false, failure);
+        await openTerminalSettings(page);
+        assert.equal(await choice.isChecked(), false, failure);
+        assert.match(await status.innerText(), /restored/, failure);
+        assert.equal(await page.locator('link[href*="xterm-beta.css"]').count(), 0, failure);
+        await checkLayout();
+      }
+    } finally { await page.context().close(); }
+  });
+});

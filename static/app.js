@@ -111,6 +111,8 @@ const LONG_PRESS_MS = 500;   // touch selection starts deliberately, never while
 const TOUCH_SLOP_PX = 8;
 // Acceleration: a slow drag follows the finger, a fast flick goes further (up to 4x).
 const swipeGain = (vel) => Math.min(4, 1 + 1.5 * Math.max(0, Math.abs(vel) - 0.4));   // vel in px/ms
+/** @param {number} x */
+const navigationEdge = x => x < 40 ? 'sessions' : x > innerWidth - 40 ? 'panes' : null;
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const enc = new TextEncoder();
 
@@ -121,7 +123,7 @@ const enc = new TextEncoder();
 // the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
 // The local mesh keeps every key in localStorage, as before. Pins and their order are explicit preferences:
 // only their identities persist under custom transports, never labels or other listing metadata.
-const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
+const PREFERENCE_KEYS = new Set(["xtermPreview", "font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
   "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions", "pinOrder.v1"]);
 const pageMemory = new Map();
 const store = {
@@ -985,7 +987,7 @@ class Pane {
     this.frameNavigationTimer = 0;
     this.frameLoadSerial = 0;
     this.frameInitialReady = false;
-    this.term = new Terminal({
+    this.term = new (terminalPreview?.Terminal ?? Terminal)({
       // "Mesh Symbols" (style.css): the bundled symbol font, only for symbols such as U+23F5
       // that the fonts before it lack (no Android font has it).
       fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", Menlo, monospace, "Mesh Symbols"',
@@ -1006,7 +1008,7 @@ class Pane {
         },
       },
     });
-    this.fit = new FitAddon.FitAddon();
+    this.fit = new (terminalPreview?.FitAddon ?? FitAddon.FitAddon)();
     this.term.loadAddon(this.fit);
     this.mounted = false;
     this.actionView = 0;
@@ -1178,7 +1180,15 @@ class Pane {
       if (!localMeshEffectsAllowed() || outputOnlyTerminal() || this.conn?.replaying || this.conn?.draining) return;
       this.sendRaw(Uint8Array.from(d, (c) => c.charCodeAt(0)), true);
     });
-    t.onResize(() => this.sendSize());
+    t.onResize(() => {
+      this.sendSize();
+      // The virtual scrollbar syncs its dimensions after fit. Restore the
+      // reader only if the same attachment and reading anchor still own it.
+      const c = this.conn, anchor = c?.preserveViewport;
+      if (anchor) requestAnimationFrame(() => {
+        if (this.conn === c && c.preserveViewport === anchor) this.restoreReaderViewport(c);
+      });
+    });
     t.textarea.addEventListener("focus", () => { setActive(this); this.retakeSize(); });
     this.wireFocusReports();
     this.wireCopyOnSelect();
@@ -2341,7 +2351,7 @@ class Pane {
       abandon();   // a still-pending copy of the previous click is superseded
       const bar = e.target;
       // a press on the scrollbar selects nothing: no copy
-      if (bar.classList?.contains("xterm-viewport") && e.offsetX >= bar.clientWidth) return;
+      if (bar.closest?.(".xterm :is(.scrollbar, .xterm-scrollbar)")) return;
       forced = MeshTerminalLinks.forcesSelection(e, shortcutPlatform);   // forces a selection past mouse tracking
       window.addEventListener("mouseup", release, true);
       window.addEventListener("blur", abandon);
@@ -2546,9 +2556,10 @@ class Pane {
     const send = () => {
       // A steady cadence is easier for a fullscreen TUI to render than four
       // same-frame wheel bursts, while the queue preserves fast finger moves.
-      const n = Math.min(Math.abs(pending), 2), dir = Math.sign(pending), px = step();
+      // Each synthetic notch is one line. Pixel deltas trigger trackpad scaling in xterm 6.
+      const n = Math.min(Math.abs(pending), 2), dir = Math.sign(pending);
       for (let i = 0; i < n; i++)
-        screen().dispatchEvent(new WheelEvent("wheel", { deltaY: dir * px, deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+        screen().dispatchEvent(new WheelEvent("wheel", { deltaY: dir, deltaMode: WheelEvent.DOM_DELTA_LINE,
           clientX: x, clientY: y, bubbles: true, cancelable: true }));
       pending -= dir * n;
       pump = pending ? requestAnimationFrame(send) : 0;
@@ -2561,17 +2572,19 @@ class Pane {
       if (term.buffer.active.type === "normal" && !piWheel) {   // the scrollback is here, whatever the program tracks: scroll it at once,
         this.noteUserScroll(dy > 0);
         this.holdOutput();   // (xterm re-syncs the viewport on every write: let the output wait)
-        const px = Math.trunc(acc), vp = $(".xterm-viewport", this.termEl);   // to the pixel, like the
-        if (px && vp) {
-          acc -= px;
-          // xterm updates buffer.viewportY from the native scroll event, not
-          // synchronously with scrollTop.  If this actual finger movement
-          // reaches the native end, commit that intent before a touchend/live
-          // packet can advance baseY in the gap.
-          const end = vp.scrollHeight - vp.clientHeight;
-          if (px > 0 && vp.scrollTop + px >= end - 1) this.resumeFollowing();
-          vp.scrollTop += px;
-        }   // native viewport at the right edge (xterm follows its scroll event)
+        // xterm 6 virtualizes the viewport. Only its internal viewport accepts
+        // fractional rows. Keep accumulated distance on the public integer fallback.
+        const height = screen().clientHeight / term.rows;
+        if (!(height > 0)) return;
+        const viewport = term._core?._viewport;
+        if (typeof viewport?.scrollLines === "function") {
+          viewport.scrollLines(acc / height);
+          acc = 0;
+        } else {
+          const rows = Math.trunc(acc / height);
+          if (rows) { acc -= rows * height; term.scrollLines(rows); }
+        }
+        if (dy > 0 && term.buffer.active.viewportY === term.buffer.active.baseY) this.resumeFollowing();
         return;
       }
       const px = step(), n = Math.trunc(acc / px);
@@ -2595,6 +2608,13 @@ class Pane {
       dropTouchTail = true;
     };
     this.stopGlide = stop;
+    // Newer xterm builds also recognize gestures at document level. Mesh owns
+    // screen taps and swipes so a second recognizer must not cancel the click.
+    if (term._core?._viewport?.handleTouchScroll) {
+      this.termEl.addEventListener("touchstart", /** @param {TouchEvent} e */ e => {
+        if (e.target instanceof Element && e.target.closest(".xterm-screen")) e.stopPropagation();
+      }, { passive: true });
+    }
     this.termEl.addEventListener("touchstart", (e) => {
       stop();
       dropTouchTail = false;  // this starts a new gesture, not the cancelled tail
@@ -2649,7 +2669,7 @@ class Pane {
         clearLongPress();
       }
       // Horizontal edge navigation does not become terminal wheel input.
-      if (narrow() && (x0 < 40 || x0 > innerWidth - 40)
+      if (narrow() && navigationEdge(x0)
           && Math.abs(p.clientX - x0) >= 2 * Math.abs(p.clientY - y0)) {
         vel = 0;
         return;
@@ -2756,24 +2776,32 @@ class Pane {
       c.fullscreenScrolledUp = true;
       schedule();
     };
-    const sendAlternateReturn = (c, screen, x, y, deltaY) => {
+    /**
+     * @param {{ closed: boolean }} c
+     * @param {Element} screen
+     * @param {number} x
+     * @param {number} y
+     */
+    const sendAlternateReturn = (c, screen, x, y) => {
       if (this.conn !== c || c.closed || !hasFullscreenWheelView() || !screen.isConnected) {
         cancelAlternateReturn();
         return;
       }
       const count = Math.min(2, alternateReturnRemaining);
       for (let i = 0; i < count; i++) screen.dispatchEvent(new WheelEvent("wheel", {
-        deltaY, deltaMode: WheelEvent.DOM_DELTA_PIXEL, clientX: x, clientY: y, bubbles: true, cancelable: true,
+        deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: x, clientY: y, bubbles: true, cancelable: true,
       }));
       alternateReturnRemaining -= count;
       if (alternateReturnRemaining) alternateReturnFrame = requestAnimationFrame(() => {
-        sendAlternateReturn(c, screen, x, y, deltaY);
+        sendAlternateReturn(c, screen, x, y);
       });
       else {
         alternateReturnFrame = 0;
         refresh();
       }
     };
+    const scrollbar = $(".xterm :is(.scrollbar.vertical, .xterm-scrollbar.xterm-vertical)", this.termEl);
+    let scrollbarGesture = false;
     term.onScroll(() => {
       schedule();
       this.commitFollowAtBottom();
@@ -2783,6 +2811,15 @@ class Pane {
         c.readerScrollIntentUntil = 0;
         this.preserveReaderViewport(c);
       }
+      if (scrollbarGesture) this.noteUserScroll(true);
+      if (!c?.bottomSync || term.buffer.active.viewportY === term.buffer.active.baseY) return;
+      // Let the virtual viewport finish dispatching before correcting stale motion.
+      queueMicrotask(() => {
+        if (this.conn !== c || !c.bottomSync || !c.followOutput || c.closed) return;
+        c.bottomSync = false;
+        const b = term.buffer.active;
+        if (b.type === "normal" && b.viewportY < b.baseY) term.scrollToBottom();
+      });
     });
     term.onWriteParsed(() => {
       this.restoreReaderViewport();
@@ -2801,26 +2838,7 @@ class Pane {
       }
       schedule();
     });
-    const viewport = $(".xterm-viewport", this.termEl);
-    let scrollbarGesture = false;
-    viewport?.addEventListener("scroll", () => {
-      schedule();
-      const c = this.conn, b = term.buffer.active;
-      // scrollToBottom moves xterm's logical viewport synchronously, whereas
-      // the DOM viewport can still deliver an older scrollTop on a later
-      // frame. Retain only an explicit button jump until the native viewport
-      // has acknowledged its bottom position. A later real gesture clears
-      // bottomSync in noteUserScroll(), so this never pins history readers.
-      if (c?.bottomSync) {
-        if (!c.followOutput || b.type !== "normal") c.bottomSync = false;
-        else if (b.viewportY < b.baseY) term.scrollToBottom();
-        else if (viewport.scrollTop >= viewport.scrollHeight - viewport.clientHeight - 1) c.bottomSync = false;
-      }
-      if (scrollbarGesture) this.noteUserScroll(true);
-    }, { passive: true });
-    // A wheel is a history gesture. The viewport's own pointerdown is the
-    // scrollbar track/thumb, not a terminal click; both can intentionally
-    // leave the bottom and both can return to it.
+    // The wheel and the scrollbar can both leave and return to the live end.
     this.termEl.addEventListener("wheel", (e) => {
       if (hasFullscreenWheelView()) {
         // The TUI owns its scroll position, so xterm cannot tell us whether it
@@ -2830,9 +2848,16 @@ class Pane {
         if (e.deltaY < 0) markFullscreenHistory();
       } else this.noteUserScroll(e.deltaY > 0);
     }, { passive: true, capture: true });
-    viewport?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
-    viewport?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
-    viewport?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
+    // xterm jumps on track press before a phone edge swipe has a direction.
+    // Leave touch movement to the pane and edge handlers. Keep thumb drags,
+    // mouse clicks and pen presses on xterm's normal path.
+    scrollbar?.addEventListener("pointerdown", /** @param {PointerEvent} event */ event => {
+      if (event.pointerType === "touch" && narrow() && event.target === scrollbar
+          && navigationEdge(event.clientX)) event.stopImmediatePropagation();
+    }, { capture: true });
+    scrollbar?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
+    scrollbar?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
+    scrollbar?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
     this.termEl.addEventListener("keydown", (e) => {
       if (hasFullscreenWheelView() && ["PageUp", "Home"].includes(e.key)) {
         if (term.buffer.active.type === "normal") this.noteUserScroll();
@@ -2853,8 +2878,7 @@ class Pane {
           alternateReturnRemaining = Math.min(ALT_RETURN_NOTCHES * 4,
             alternateReturnRemaining + ALT_RETURN_NOTCHES);
           if (!alternateReturnFrame) alternateReturnFrame = requestAnimationFrame(() => sendAlternateReturn(c, screen,
-            box.left + box.width / 2, box.top + box.height / 2,
-            SWIPE_ROWS * box.height / Math.max(1, term.rows)));
+            box.left + box.width / 2, box.top + box.height / 2));
         }
         // A recovered fullscreen TUI can also have real xterm normal-buffer
         // history. Return both views when both are available.
@@ -4076,10 +4100,6 @@ class Pane {
     this.invalidateActionView(); this.actionDisposed = true; this.abandonCopyOnSelect?.();
     observePaneActions(this); this.paneMenu.dispose();
     this.resetFrameHistory(); this.detach();
-    // Pinned xterm reset queues viewport syncs that dispose does not cancel.
-    // Retire only this closed viewport before its renderer is destroyed.
-    const viewport = this.term._core?.viewport;
-    if (viewport) viewport.syncScrollArea = () => {};
     this.term.dispose();
     this.inputOrigin?.dispose();
     for (const lease of this.inputLeases.values()) lease.retire();
@@ -7685,8 +7705,49 @@ function configTranslate(key, params) {
     params && Object.hasOwn(params, name) ? String(params[name]) : match);
 }
 
+// A document uses one terminal implementation throughout its lifetime.
+/** @type {TerminalPreview | null} */
+let terminalPreview = null;
+let previewFailed = false;
+async function loadTerminalPreview() {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.media = "not all";
+  link.href = "/static/vendor/xterm-beta.css?v=6.1.0-beta.340";
+  let timer;
+  try {
+    const css = new Promise((resolve, reject) => {
+      link.onload = resolve;
+      link.onerror = reject;
+      document.head.append(link);
+    });
+    /** @type {Promise<never>} */
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 5000); });
+    const [{Terminal}, {FitAddon}] = await Promise.race([
+      Promise.all([import("/static/vendor/xterm-beta.js?v=6.1.0-beta.340"),
+        import("/static/vendor/addon-fit-beta.js?v=0.12.0-beta.336"), css]),
+      timeout,
+    ]);
+    if (typeof Terminal !== "function" || typeof FitAddon !== "function" || meshStopped || meshTransportUnavailable)
+      throw new Error(); // Use the same localized fallback as a failed module import.
+    const stable = document.querySelector('link[href*="/static/vendor/xterm.css"]');
+    if (stable instanceof HTMLLinkElement) stable.disabled = true;
+    link.media = "all";
+    terminalPreview = {Terminal, FitAddon};
+  } catch {
+    link.remove();
+    previewFailed = true;
+    store.set("xtermPreview", false);
+  } finally { clearTimeout(timer); }
+}
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
+  terminalPreview: {
+    active: () => !!terminalPreview,
+    failed: () => previewFailed,
+    selected: () => store.get("xtermPreview", false) === true,
+    save: enabled => store.set("xtermPreview", enabled),
+  },
   t: configTranslate,
   forges: () => {
     if (!forgeCredentialsAllowed()) return null;
@@ -8816,7 +8877,7 @@ syncMobileChrome();
     pointers.add(event.pointerId);
     if (!narrow() || pointers.size !== 1 || !event.isPrimary || excluded(event.target) || selected()) { reset(); return; }
     const open = document.body.classList.contains('drawer');
-    const edge = event.clientX < 40 ? 'sessions' : event.clientX > innerWidth - 40 ? 'panes' : null;
+    const edge = navigationEdge(event.clientX);
     if (!edge && !(open && event.target.closest('#side'))) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), edge, open };
   }, { capture: true });
@@ -10879,7 +10940,7 @@ function createDictationEncoder() {
   let terminal, disposed = false;
   try {
     document.body.append(host);
-    terminal = new Terminal({cols: 80, rows: 2, scrollback: 0});
+    terminal = new (terminalPreview?.Terminal ?? Terminal)({cols: 80, rows: 2, scrollback: 0});
     terminal.open(host);
   } catch (error) {
     try {terminal?.dispose();} finally {host.remove();}
@@ -13027,6 +13088,10 @@ async function startMesh(context) {
   }
   for (const init of translatedInits.splice(0)) init();
   if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError(undefined, failure ?? undefined);
+  if (store.get("xtermPreview", false) === true) {
+    await loadTerminalPreview();
+    if (meshStopped || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
+  }
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);
