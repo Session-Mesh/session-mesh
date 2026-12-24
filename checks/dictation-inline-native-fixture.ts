@@ -131,7 +131,8 @@ exec ${quote(process.execPath)} --experimental-strip-types ${quote(path.join(REP
     };
     const create = (): Promise<number> => createAt(name, oracle);
     const created = await create();
-    server = await runServer(where); assert.equal(server.result.listened, true, server.output());
+    server = await runServer(where);
+    assert.equal(server.result.listened, true, server.output() || server.result.startup || 'no output');
     const token = () => fs.readFileSync(path.join(where!.confDir, 'token'), 'utf8').trim();
     const base = `http://127.0.0.1:${where.port}`;
     const mesh: Mesh = {scratch: where.scratch, home: where.home, confDir: where.confDir, base, port: where.port,

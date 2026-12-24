@@ -10,7 +10,7 @@ import {test} from 'node:test';
 import {isBindCollision, retryBindCollision} from './helpers/bind-retry.ts';
 import {AgentMesh} from './helpers/agent-mail-mesh.ts';
 import {listensLoopbackFrom} from './helpers/listener-owner.ts';
-import {listenerReady, runServer, scratchHome, startMesh, type Scratch} from './mesh-server-lib.ts';
+import {listenerReady, runServer, scratchHome, startMesh, startupState, type Scratch} from './mesh-server-lib.ts';
 
 /** mesh-web's output for a bind on a port another listener holds: Eio's io_uring backend (Linux), or its POSIX one
  * (macOS, EIO_BACKEND=posix). */
@@ -140,6 +140,26 @@ test('normal startMesh still calls prepare once and never retries an explicit po
     assert.equal(where.env.MESH_PORT, '4567');
   }, f.dependencies), /Address already in use/);
   assert.equal(prepares, 1);
+  assert.equal(f.scratches.length, 1);
+  assert.equal(fs.existsSync(f.scratches[0]!), false);
+});
+
+test('startup diagnostics distinguish signal, exit and running before cleanup', () => {
+  assert.equal(startupState({exitCode: null, signalCode: 'SIGTERM'}, 12.6, 1), 'SIGTERM, 13ms, probes=1');
+  assert.equal(startupState({exitCode: 0, signalCode: null}, 15, 0), 'exit 0, 15ms, probes=0');
+  assert.equal(startupState({exitCode: null, signalCode: null}, 19, 2), 'running, 19ms, probes=2');
+});
+
+test('silent startup reports the pre-cleanup state without triggering a bind retry', async () => {
+  const f = fixture(['']);
+  const startup = 'running, 20011ms, probes=400, owned=true, connected=false';
+  const run: typeof runServer = async (...args) => {
+    const server = await f.dependencies.runServer(...args);
+    server.result.startup = startup;
+    return server;
+  };
+  await assert.rejects(retryBindCollision(() => startMesh('silent-', {}, undefined,
+    {...f.dependencies, runServer: run})), {message: 'mesh-web did not listen:\n' + startup});
   assert.equal(f.scratches.length, 1);
   assert.equal(fs.existsSync(f.scratches[0]!), false);
 });

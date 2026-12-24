@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {isBindCollision} from './helpers/bind-retry.ts';
-import {freePort, REPO, type Scratch} from './mesh-server-lib.ts';
+import {freePort, REPO, startupState, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
@@ -150,8 +150,11 @@ export class Side {
       await closed;
     };
     this.server = {stop, kill: () => killed(child)};
+    const start = performance.now();
+    let probes = 0;
     for (let attempt = 0; attempt < 400; attempt += 1) {
       if (child.exitCode !== null) break;
+      probes++;
       if (output.includes('mesh-web on') && await accepts(this.where.port)) return;
       await sleep(25);
     }
@@ -163,8 +166,10 @@ export class Side {
       this.where.env.MESH_PORT = String(this.where.port);
       return this.listen(retries - 1);
     }
+    const startup = startupState(child, performance.now() - start, probes);
+    const phase = output.includes('mesh-web on') ? 'TCP' : 'startup banner';
     await stop();
-    throw new Error(`${this.probe} did not listen:\n${output}`);
+    throw new Error(`${this.probe} did not listen:\n${startup}, waiting for ${phase}\n${output}`);
   }
 
   async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }

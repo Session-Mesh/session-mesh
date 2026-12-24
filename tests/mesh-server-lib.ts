@@ -113,7 +113,13 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
   return where;
 }
 
-export type Exit = {code: number | null; output: string; listened: boolean};
+export type Exit = {code: number | null; output: string; listened: boolean; startup?: string};
+
+// Snapshot before cleanup so our own termination signal cannot look like an early exit.
+export function startupState(child: Pick<ChildProcess, 'exitCode' | 'signalCode'>, elapsed: number, probes: number): string {
+  const state = child.signalCode ?? (child.exitCode === null ? 'running' : 'exit ' + child.exitCode);
+  return [state, Math.round(elapsed) + 'ms', 'probes=' + probes].join(', ');
+}
 
 /** Run mesh-web serving `source`/static (tests/helpers/harness-backend.ts) until it listens or exits; the caller
  * decides which one is expected. The master token file mesh-web only reads is written first. */
@@ -125,11 +131,24 @@ export async function runServer(where: Scratch, source = REPO, owns = listensFro
   const child = spawn(program!, argv, {cwd: source, env: where.env, stdio: ['ignore', 'pipe', 'pipe']});
   child.stdout?.on('data', chunk => { output += chunk; });
   child.stderr?.on('data', chunk => { output += chunk; });
+  const start = performance.now();
+  let probes = 0;
+  let owned = false;
+  let connected = false;
   let exited = false;
   const closed = new Promise<void>(resolve => child.on('close', () => { exited = true; resolve(); }));
   try {
     for (let attempt = 0; attempt < 400 && !exited; attempt += 1) {
-      if (await listenerReady(child, where.port, owns))
+      probes++;
+      if (await listenerReady(child, where.port, (pid, port) => {
+        const current = owns(pid, port);
+        owned ||= current;
+        return current;
+      }, async port => {
+        const current = await accepts(port);
+        connected ||= current;
+        return current;
+      }))
         return {child, result: {code: null, output, listened: true}, output: () => output};
       await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -138,9 +157,11 @@ export async function runServer(where: Scratch, source = REPO, owns = listensFro
     await closed;
     throw error;
   }
+  const startup = [startupState(child, performance.now() - start, probes),
+    'owned=' + owned, 'connected=' + connected].join(', ');
   if (!exited) child.kill('SIGKILL');
   await closed;
-  return {child, result: {code: child.exitCode, output, listened: false}, output: () => output};
+  return {child, result: {code: child.exitCode, output, listened: false, startup}, output: () => output};
 }
 
 export async function stopServer(child: ChildProcess): Promise<void> {
@@ -160,7 +181,7 @@ export async function startMesh(prefix: string, extraEnv: NodeJS.ProcessEnv = {}
   const {child, result, output} = await (options?.runServer ?? runServer)(where, REPO, options?.owns);
   if (!result.listened) {
     removeScratch(where.scratch);
-    throw new Error(`mesh-web did not listen:\n${result.output}`);
+    throw new Error(`mesh-web did not listen:\n${result.output || result.startup || 'no output'}`);
   }
   return {
     scratch: where.scratch, home: where.home, confDir: where.confDir, port: where.port,
