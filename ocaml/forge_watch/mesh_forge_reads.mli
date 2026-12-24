@@ -2,9 +2,10 @@
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
 type target
+type object_kind = Request | Issue | Pipeline
 
-val github : host:string -> owner:string -> repo:string -> int -> target option
-val gitlab : host:string -> project:string -> int -> target option
+val github : ?object_kind:object_kind -> host:string -> owner:string -> repo:string -> int -> target option
+val gitlab : ?object_kind:object_kind -> host:string -> project:string -> int -> target option
 (** The host and repository are selected from host configuration. These
     constructors support HTTPS, including named self-hosted forges. *)
 
