@@ -6,6 +6,11 @@ switch between the terminal and the catalogue of confirmed connector references.
 The catalogue does not copy note contents, scan conversations, fetch share links
 or widen the separate Projects/Roster artifact permissions.
 
+While the panel is visible, it reads the catalogue again every few seconds, so a reference recorded
+in the meantime appears without reopening it. Only operations made through Mesh's own Notes tools
+are recorded: a share minted by a Notes server configured directly in the assistant never reaches
+Mesh and does not appear here.
+
 ## Attach session tools to a Work project
 
 **Tools → Project attachment** lists the same canonical project and product IDs as

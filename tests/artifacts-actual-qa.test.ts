@@ -124,9 +124,11 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     assert.deepEqual(await op('create_note',{path:'unknown.md',content:'synthetic'}),{status:'uncertain'});
     await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await artifacts(page).locator('a').count(),0);await close();
     assert.deepEqual(await op('create_note',{path:'qa.md',content:'synthetic'}),{status:'success',catalogue:'recorded'});
-    await open();await checkLinks(false);await close();
+    // The panel stays open: a share minted while the owner is looking at it must appear in place.
+    await open();await checkLinks(false);
     const minted=await op('mint_share',{path:'qa.md',label:'QA'});
     assert.deepEqual(minted,{status:'success',catalogue:'recorded'});
+    await checkLinks(true);await close();
     const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
     const ownerSessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
     const session=ownerSessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(session);

@@ -227,3 +227,83 @@ test("Repeated share captions have distinct accessible names in English and Fren
     }
   } finally { await browser.close(); }
 });
+
+test("An open Artifacts pane follows the catalogue without disturbing the reader", {
+  timeout: 20000, skip: !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? "MESH_CHROMIUM required" : false,
+}, async () => {
+  const js = await readFile(new URL("../static/pane-actions.js", import.meta.url), "utf8");
+  const en = JSON.parse(await readFile(new URL("../static/i18n/en.json", import.meta.url), "utf8"));
+  const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM || "", ["--no-sandbox"]));
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    await page.clock.install();
+    await page.setContent('<div id="artifact-host"></div>');
+    await page.addScriptTag({content: js});
+    type Fixture = {
+      MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
+      references: unknown[] | null; reads: number; row: Element | null;
+      panel: ReturnType<typeof createSessionArtifactsPanel>;
+    };
+    await page.evaluate(({catalogue, references}) => {
+      const w = window as unknown as Fixture;
+      w.references = references;
+      w.reads = 0;
+      w.panel = w.MeshPaneActions.createSessionArtifactsPanel({
+        host: document.querySelector<HTMLElement>("#artifact-host")!,
+        session: {name: "fixture", created: 1}, current: () => true,
+        translate: key => catalogue[key] ?? key,
+        request: async () => {
+          w.reads++;
+          return w.references ? new Response(JSON.stringify({references: w.references})) : new Response("", {status: 503});
+        },
+      });
+      return w.panel.reload();
+    }, {catalogue: en, references: [{...note, shares: []}] as unknown[]});
+    const panel = page.getByRole("region", {name: "Artifacts", exact: true});
+    const noteLink = panel.getByRole("link", {name: "Open note"});
+    const shareLink = panel.getByRole("link", {name: "Open share"});
+    const reads = () => page.evaluate(() => (window as unknown as Fixture).reads);
+    const serve = (references: unknown[] | null) =>
+      page.evaluate(value => { (window as unknown as Fixture).references = value; }, references);
+    // One inventory answer, `ms` after the previous one, and the read it may start.
+    const tick = async (ms: number) => {
+      await page.clock.fastForward(ms);
+      await page.evaluate(async () => {
+        (window as unknown as Fixture).panel.revalidate();
+        for (let n = 0; n < 20; n++) await Promise.resolve();
+      });
+    };
+    await noteLink.waitFor();
+    await noteLink.focus();
+    await page.evaluate(() => { (window as unknown as Fixture).row = document.querySelector("li"); });
+
+    await tick(1000);
+    assert.equal(await reads(), 1, "a close inventory answer does not read again");
+    await tick(6000);
+    assert.equal(await reads(), 2);
+    assert.equal(await page.evaluate(() => (window as unknown as Fixture).row === document.querySelector("li")), true,
+      "an unchanged catalogue is not drawn again");
+
+    await serve([note]);
+    await tick(6000);
+    await shareLink.waitFor();
+    assert.equal(await shareLink.getAttribute("href"), share.url);
+    assert.equal(await noteLink.evaluate(link => link === document.activeElement), true, "focus stays on the same link");
+
+    await page.evaluate(() => { document.querySelector<HTMLElement>("#artifact-host")!.hidden = true; });
+    const before = await reads();
+    await tick(6000);
+    assert.equal(await reads(), before, "a hidden pane does not read");
+    await page.evaluate(() => { document.querySelector<HTMLElement>("#artifact-host")!.hidden = false; });
+
+    await serve(null);
+    await tick(6000);
+    await panel.getByText("Artifact references unavailable.", {exact: false}).waitFor();
+    assert.equal(await panel.getByRole("link").count(), 0, "an unconfirmed catalogue shows no link");
+    await serve([note]);
+    await tick(6000);
+    await shareLink.waitFor();
+    assert.equal(await panel.getByText("Artifact references unavailable.", {exact: false}).count(), 0);
+  } finally { await browser.close(); }
+});

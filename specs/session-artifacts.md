@@ -13,6 +13,8 @@ As an agent using Mesh tools, I can create a Note and explicitly mint a share, w
 3. Given target_present=false, the share is marked pending-target.
 4. Given upstream success and disk failure, caller receives upstream success and catalogue warning, with no replay.
 
+5. Given a visible Artifacts panel, a later confirmed reference for that exact incarnation appears without reopening it. An unchanged catalogue is not redrawn. A failed read shows the catalogue as unavailable, with no link, until a later read succeeds.
+
 ### US-2: Durable isolated inspection
 
 As the authenticated operator, I can inspect a session's references from Tools after restart or explicit restore.
