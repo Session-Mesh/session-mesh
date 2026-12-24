@@ -51,6 +51,9 @@ export function parseSessionReferences(value: unknown): SessionReference[] {
 
 export type SessionArtifactTarget = Readonly<{ name: string; created: number }>;
 
+/** Shortest time between two background reads of an open panel. */
+const REFRESH_MS = 5000;
+
 export function createSessionArtifactsPanel(ports: {
   host: HTMLElement;
   session: SessionArtifactTarget;
@@ -74,6 +77,10 @@ export function createSessionArtifactsPanel(ports: {
 
   let pending: AbortController | null = null;
   let stale = false;
+  let readAt = 0;
+  let shown: string | null = null;   // the rows on screen, to leave them alone when nothing changed
+  const say = (text: string) => { if (status.textContent !== text) status.textContent = text; };
+  const clear = () => { shown = null; list.replaceChildren(); };
   const cancel = () => {
     pending?.abort();
     pending = null;
@@ -82,8 +89,8 @@ export function createSessionArtifactsPanel(ports: {
     if (ports.current()) return true;
     stale = true;
     cancel();
-    list.replaceChildren();
-    status.textContent = t("artifacts.stale");
+    clear();
+    say(t("artifacts.stale"));
     return false;
   };
   const appendLink = (parent: HTMLElement, url: string, label: string) => {
@@ -100,12 +107,55 @@ export function createSessionArtifactsPanel(ports: {
     return link;
   };
 
-  const reload = async () => {
+  const buildRow = (reference: SessionReference) => {
+    const row = doc.createElement("li");
+    const text = doc.createElement("span");
+    const note = reference.link_kind === "note";
+    const state = note ? "artifacts.state.noteCreated" : `artifacts.state.${reference.availability}`;
+    text.textContent = `${reference.title} — ${reference.connector} / ${reference.kind} — ${t(state)}`;
+    row.append(text);
+    if (reference.url) {
+      appendLink(row, reference.url, note ? "artifacts.openNote" : "artifacts.open");
+    }
+    const shares = reference.shares ?? [];
+    const multipleLinks = shares.filter(share => share.url).length > 1;
+    let position = 0;
+    for (const share of shares) {
+      const item = doc.createElement("div");
+      item.textContent = `${share.title} — ${t(`artifacts.state.${share.availability}`)}`;
+      if (share.url) {
+        const link = appendLink(item, share.url, "artifacts.openShare");
+        if (multipleLinks) {
+          const title = share.title.includes("//") ? "" : share.title.trim();
+          link.setAttribute("aria-label", `${link.textContent} ${++position}${title ? " — " + title : ""}`);
+        }
+      }
+      row.append(item);
+    }
+    return row;
+  };
+
+  const render = (rows: SessionReference[]) => {
+    const next = JSON.stringify(rows);
+    if (next === shown) return;
+    const focused = list.contains(doc.activeElement) ? doc.activeElement as HTMLAnchorElement : null;
+    list.replaceChildren(...rows.map(buildRow));
+    shown = next;
+    if (focused) {
+      const same = [...list.querySelectorAll("a")].find(link => link.href === focused.href);
+      (same ?? root).focus({ preventScroll: true });
+    }
+  };
+
+  // A background read keeps the rows on screen until its answer arrives.
+  const load = async (background: boolean) => {
     cancel();
     if (!validate()) return;
     stale = false;
-    list.replaceChildren();
-    status.textContent = t("artifacts.loading");
+    if (!background) {
+      clear();
+      say(t("artifacts.loading"));
+    }
     const controller = new AbortController();
     pending = controller;
     const query = new URLSearchParams({ session: session.name, created: String(session.created) });
@@ -118,44 +168,34 @@ export function createSessionArtifactsPanel(ports: {
       if (!response.ok) throw new Error("unavailable");
       const rows = parseSessionReferences(await response.json());
       if (pending !== controller || !validate()) return;
-      status.textContent = rows.length ? "" : t("artifacts.empty");
-      for (const reference of rows) {
-        const row = doc.createElement("li");
-        const text = doc.createElement("span");
-        const note = reference.link_kind === "note";
-        const state = note ? "artifacts.state.noteCreated" : `artifacts.state.${reference.availability}`;
-        text.textContent = `${reference.title} — ${reference.connector} / ${reference.kind} — ${t(state)}`;
-        row.append(text);
-        if (reference.url) {
-          appendLink(row, reference.url, note ? "artifacts.openNote" : "artifacts.open");
-        }
-        const shares = reference.shares ?? [];
-        const multipleLinks = shares.filter(share => share.url).length > 1;
-        let position = 0;
-        for (const share of shares) {
-          const item = doc.createElement("div");
-          item.textContent = `${share.title} — ${t(`artifacts.state.${share.availability}`)}`;
-          if (share.url) {
-            const link = appendLink(item, share.url, "artifacts.openShare");
-            if (multipleLinks) {
-              const title = share.title.includes("//") ? "" : share.title.trim();
-              link.setAttribute("aria-label", `${link.textContent} ${++position}${title ? " — " + title : ""}`);
-            }
-          }
-          row.append(item);
-        }
-        list.append(row);
-      }
+      render(rows);
+      say(rows.length ? "" : t("artifacts.empty"));
     } catch {
-      if (pending === controller && validate()) status.textContent = t("artifacts.unavailable");
+      if (pending === controller && validate()) {
+        const focused = list.contains(doc.activeElement);
+        clear();
+        if (focused) root.focus({ preventScroll: true });
+        say(t("artifacts.unavailable"));
+      }
     } finally {
-      if (pending === controller) pending = null;
+      if (pending === controller) {
+        pending = null;
+        readAt = performance.now();
+      }
     }
   };
+  const reload = () => load(false);
 
   return {
     root, reload,
-    revalidate: () => { if (validate() && stale) void reload(); },
+    /** Called on every inventory answer: reads again after a stale session, and otherwise keeps a
+     * visible panel current, so a reference recorded while it is open appears in it. */
+    revalidate: () => {
+      if (!validate()) return;
+      if (stale) void reload();
+      else if (!pending && doc.visibilityState !== "hidden" && root.getClientRects().length &&
+          performance.now() - readAt >= REFRESH_MS) void load(true);
+    },
     dispose: () => { cancel(); root.remove(); },
   };
 }
