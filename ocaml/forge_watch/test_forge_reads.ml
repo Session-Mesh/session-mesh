@@ -141,6 +141,47 @@ let test_gitlab () =
   singleton "https://gitlab.com/group/sub/project/-/merge_requests/3#note_4" "mr-note:4"
     { snapshot with events = [ List.hd snapshot.events ] }
 
+let test_issue github_forge () =
+  let target, base, comments, transitions, state, link, note =
+    if github_forge then
+      (Option.get (github ~object_kind:Issue ~host:"github.com" ~owner:"team" ~repo:"repo" 7),
+       "https://api.github.com/repos/team/repo", "/comments", "/events", "open",
+       "https://github.com/team/repo/issues/7", "#issuecomment-1")
+    else
+      (Option.get (gitlab ~object_kind:Issue ~host:"gitlab.com" ~project:"group/repo" 7),
+       "https://gitlab.com/api/v4/projects/group%2Frepo", "/notes", "/resource_state_events", "opened",
+       "https://gitlab.com/group/repo/-/issues/7", "#note_1") in
+  let issue = "/issues/7" in
+  let state_key = if github_forge then "event" else "state" in
+  let number_key = if github_forge then "number" else "iid" in
+  let routes = [ issue, Ok (Printf.sprintf {|{%S:7,"state":%S,"title":"Issue"}|} number_key state);
+    page (issue ^ comments), Ok {|[{"id":1,"system":false,"created_at":"2026-01-01T10:00:00Z"}]|};
+    page (issue ^ transitions), Ok (Printf.sprintf {|[{"id":2,%S:"closed","created_at":"2026-01-01T11:00:00Z"}]|} state_key) ] in
+  let snapshot = read ~base target routes |> ok in
+  Alcotest.(check string) "canonical issue" link (snd (display target));
+  check "comments and state events" [ "New comment: " ^ link ^ note; "Issue closed: " ^ link ]
+    (List.map (fun (item : Mesh_watch_store.occurrence) -> item.text) (Mesh_forge_notices.occurrences snapshot));
+  Alcotest.(check bool) "failed comment page fails snapshot" true
+    (read ~base target ((page (issue ^ comments), Error "failed") :: routes) = Error Failed_read)
+
+let test_pipeline github_forge () =
+  let target, base, path, body, expected, message = if github_forge then
+    (Option.get (github ~object_kind:Pipeline ~host:"github.com" ~owner:"team" ~repo:"repo" 7),
+      "https://api.github.com/repos/team/repo", "/actions/runs/7",
+      {|{"id":7,"run_attempt":2,"status":"completed","conclusion":"success"}|},
+      "2:completed:success", "Workflow run attempt 2 success")
+  else
+    (Option.get (gitlab ~object_kind:Pipeline ~host:"gitlab.com" ~project:"group/repo" 7),
+      "https://gitlab.com/api/v4/projects/group%2Frepo", "/pipelines/7",
+      {|{"id":7,"status":"running"}|}, "running", "Pipeline running") in
+  let snapshot = read ~base target [ path, Ok body ] |> ok in
+  let samples = List.assoc Mesh_forge_signals.Standalone_ci snapshot.signals in
+  Alcotest.(check (list (pair string (option string)))) "status and notice"
+    [ expected, Some (message ^ ": " ^ snd (display target)) ]
+    (List.map (fun (sample : Mesh_forge_signals.sample) -> sample.value, sample.message) samples);
+  Alcotest.(check bool) "wrong ID fails poll" true
+    (read ~base target [ path, Ok {|{"id":8,"status":"running"}|} ] = Error Invalid_response)
+
 let bad_target () =
   Alcotest.(check bool) "refuse user info in forge host" true
     (github ~host:"api.github.com@other.example" ~owner:"test" ~repo:"project" 1 = None);
@@ -154,6 +195,10 @@ let () =
         [
           Alcotest.test_case "GitHub comments, reviews, and state history" `Quick test_github;
           Alcotest.test_case "GitLab threaded notes and duplicate pages" `Quick test_gitlab;
+          Alcotest.test_case "GitHub issue" `Quick (test_issue true);
+          Alcotest.test_case "GitLab issue" `Quick (test_issue false);
+          Alcotest.test_case "GitHub workflow run" `Quick (test_pipeline true);
+          Alcotest.test_case "GitLab pipeline" `Quick (test_pipeline false);
           Alcotest.test_case "canonical resource components" `Quick bad_target;
         ] );
     ]

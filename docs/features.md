@@ -1156,13 +1156,15 @@ as a tooltip and to screen readers.
 
 ## Watch a pull or merge request
 
-An agent can ask to watch a specific GitHub pull request or GitLab merge request with the
+An agent can ask to watch a specific GitHub pull request, issue or workflow run, or a GitLab merge request, issue or pipeline with the
 `mesh-board` watch tools. The owner approves the request in the page or enables automatic following for new requests
 using that forge account. New comments, state
 changes, changes to the head commit or target branch, approvals, and available CI results
-appear in that session's watch inbox. An agent can choose a configured account
+appear in that session's watch inbox. Issue watches report comments and state changes. Standalone CI watches report status and result changes. An agent can choose a configured account
 by alias when several accounts use the same forge. The session's **Info** lists its watches;
-the owner can stop one there, and resume it later. Watches resume after a Mesh restart or
+the owner can stop one there, and resume it later. An agent can call `watch.unregister`
+with the forge object URL to remove its own approved watches. Other sessions continue watching.
+Watches resume after a Mesh restart or
 restoration of the session, keeping their approval and notification history. If a restoration
 reports that watches could not be transferred, repeat the restore for that offer to complete the
 transfer to the session already created. Checks slow from once a minute to once an hour while a

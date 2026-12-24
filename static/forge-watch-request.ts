@@ -70,9 +70,14 @@ export type ForgeWatchTranslate = (key: string, params?: Record<string, string |
 /** The dialog's description: the session, `repository#number`, the host, and what the agent
  * receives once approved. */
 export function describeForgeWatchRequest(request: ForgeWatchRequest, t: ForgeWatchTranslate): string {
-  return t(request.account === undefined ? "forgeWatch.requestDescription" : "forgeWatch.namedRequestDescription", {
+  const ci = /\/(?:pipelines|actions\/runs)\/[0-9]+$/.test(request.request);
+  const issue = /\/issues\/[0-9]+$/.test(request.request);
+  const key = ci
+    ? (request.account === undefined ? "forgeWatch.ciRequestDescription" : "forgeWatch.namedCiRequestDescription")
+    : (request.account === undefined ? "forgeWatch.requestDescription" : "forgeWatch.namedRequestDescription");
+  return t(key, {
     session: request.recipient.id, agent: request.recipient.agent,
-    target: `${request.repository}#${request.number}`, host: request.host,
+    target: ci || issue ? request.request : `${request.repository}#${request.number}`, host: request.host,
     ...(request.account === undefined ? {} : {account: request.account}),
   });
 }
