@@ -210,9 +210,9 @@ describe('scripts/bootstrap.sh modes', () => {
     const installsDeps = run.calls.findIndex((call) => call.includes('--deps-only --with-test'));
     assert.ok(installsDeps >= 0);
     const pins = run.calls.slice(0, installsDeps);
-    for (const name of ['hand-json', 'rw-kind', 'ocaml-gitlab', 'ocaml-github']) {
+    for (const [name, version] of [['hand-json', '0.1.0'], ['rw-kind', '0.1.0'], ['json-response', '0.1.0'], ['ocaml-gitlab', '0.1.1'], ['ocaml-github', '0.2.0']]) {
       const source = `git+https://gitlab.com/nomadic-labs/ai-harness/${name}.git#`;
-      const prefix = `pin add --switch=fake-switch --no-action --yes ${name}.0.1.0 ${source}`;
+      const prefix = `pin add --switch=fake-switch --no-action --yes ${name}.${version} ${source}`;
       const matching = pins.filter((call) => call.startsWith(prefix));
       assert.equal(matching.length, 1, `Missing or duplicate forge source pin for ${name}`);
       assert.match(matching[0].slice(prefix.length), /^[a-f0-9]{40}$/);
