@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
-import {chromium, devices, type APIResponse, type Browser, type BrowserContext, type Page} from 'playwright-core';
+import {chromium, devices, errors, type APIResponse, type Browser, type BrowserContext, type Page} from 'playwright-core';
 import {startPinsMesh} from './helpers/pins-mesh.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
@@ -808,6 +808,21 @@ describe('pins of every History agent', {skip}, () => {
       await page.unroute('**/api/pins');
       await row.locator('[data-pin-scope="device"]').click();
       await row.locator('[data-pin-scope="shared"]').waitFor();
+      // The first tab can redraw before the second receives its storage event.
+      try {
+        await waitForDevicePin(tab, pin.agent, pin.id);
+      } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        const scope = await Promise.race([
+          tab.evaluate(({agent, id}) => {
+            const found = pinnedSessions().find(p => p.agent === agent && p.id === id);
+            if (!found) return 'missing';
+            return found.scope === 'shared' || found.scope === 'device' ? found.scope : 'unknown';
+          }, {agent: pin.agent, id: pin.id}).catch(() => 'unknown'),
+          new Promise<string>(resolve => setTimeout(() => resolve('unknown'), 1000).unref()),
+        ]);
+        assert.fail(`Second tab timed out waiting for device pin (scope=${scope})`);
+      }
       assert.deepEqual(await tab.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
       assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, []);
     });
