@@ -354,6 +354,9 @@ as `account`. If the answer is `pending`, the owner must approve it in Mesh. Cal
 its notices stop; the owner can resume it, and a new `watch.register` asks the owner again.
 If a watch reaches its event history limit, Mesh stops it and `watch.inbox` gives one notice
 saying so; a new `watch.register` asks the owner again.
+To stop watching a request, call `watch.unregister` with its URL. It removes this session's
+approved watches across account selections and returns the number removed in `unregistered`
+(zero when there are none). Other sessions continue watching.
 The first successful read establishes a baseline. Later comments, state changes, observed
 pushes and target branch changes, approvals, and available CI results appear in `watch.inbox`.
 An approved inbox wake also points you to `mail.inbox`, where forge notifications have their

@@ -110,6 +110,12 @@ val decide : t -> id:string -> allow:bool -> now:float -> (grant option, error) 
     and {!request} reports the refusal once); [None] when
     the id is unknown or no longer pending. *)
 
+val unregister :
+  t -> recipient:Mesh_mail_ids.Identity.t -> url:string -> (grant list, error) result
+(** Withdraw the recipient's granted watches for this canonical URL, across
+    account bindings, atomically deleting their grants, watches and notices.
+    Return the removed grants for connector cleanup. *)
+
 val revoke_grant : t -> id:string -> now:float -> (grant option, error) result
 (** Stop a watch: compare-and-set from [`Granted] to [`Revoked], making the
     grant's watch inactive in the same transaction; [None] when the id is
