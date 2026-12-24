@@ -799,6 +799,16 @@ frontend matrix, then allocate up to four additional idle slots to Chromium in s
 and the other shards retain their positions. Both matrices share one hosted
 capacity lookup when the native report is incomplete or comes from an earlier attempt.
 
+**Diagnosing a Node shard.** Both frontend jobs keep their alternating file split. Each
+runs four files at a time, then runs `tests/web-front-session-opencode.test.ts` alone
+if selected, even after earlier failures. Search for `node-file` to pair starts and
+completions by file and PID. Node permits skips because the browser and native jobs
+supply additional prerequisites. A nonzero exit, signal or twenty-minute file timeout
+fails the shard. The deadline leaves room for native scenarios with fifteen-minute
+test limits. A timeout lists the active files, stops the process group and detached
+descendants visible at that instant, and lets the queue continue. Each file prints
+its own TAP report on completion, so a stuck file cannot delay other reports.
+
 **Diagnosing a Chromium shard.** Each shard runs two files at a time. Search the job log for
 `chromium-file` on stderr. Each start names the file and Node PID. The final record reports
 `pass`, `fail`, `timeout` or `cancelled` and elapsed milliseconds, including setup and teardown.
