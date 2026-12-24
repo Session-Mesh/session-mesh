@@ -164,6 +164,14 @@ describe('mobile chrome', {skip}, () => {
       setActive(selected);
       return keys.scrollLeft === 0;
     }), true);
+    assert.equal(await phone.locator('#keys').isVisible(), false);
+    await phone.locator('#line-keys').tap();
+    assert.equal(await phone.locator('#keys').evaluate(el => el.scrollLeft), 0,
+      'reopening after a pane switch reveals the safe segment');
+    await phone.locator('#keys').evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await phone.locator('#line-keys').tap();
+    assert.equal(await phone.locator('#keys').isVisible(), false);
+    await phone.locator('#line-keys').tap();
     const placement = await phone.evaluate(async () => {
       const keys = document.querySelector('#keys') as HTMLElement;
       const key = keys.querySelector('[data-k="cc"]') as HTMLElement;
@@ -188,6 +196,7 @@ describe('mobile chrome', {skip}, () => {
     });
     assert.ok(placement.twoSegments);
     assert.ok(placement.interruptInSecondSegment);
+    assert.equal(placement.initialScrollLeft, 0, 'manually reopening the bar also resets the strip');
     assert.ok(placement.initiallyOffscreen, JSON.stringify(placement));
     assert.ok(placement.visibleAfterSwipe);
     assert.ok(placement.distance >= 160);

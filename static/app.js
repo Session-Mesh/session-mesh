@@ -157,6 +157,8 @@ const Progress = globalThis.MeshSessionsProgress;
 let inventoryLoaded = false;   // a listing from the server has been applied
 let lastListing = null;   // the last listing applied, as the server sent it (merged when incremental)
 let sessionInfoInventoryReady = false;
+let phoneKeysInventoryReady = false;
+let phoneKeysMinInventoryIssue = 0;
 let inventoryPoller = null;
 let pageSignals = null;
 const hostSilence = Progress.createHostSilence();   // rows kept on screen while the PTY host is silent
@@ -165,6 +167,11 @@ const shownMesh = () => hostSilence.shown(data.mesh);
 // while groups/tabs are assembled so a stale target is not erased midway.
 let restoringWorkspace = false;
 let ctrlArmed = false;
+/** @type {any} */
+let phoneKeysConnection = null;
+let phoneKeysManualOpen = false;
+/** @type {false|null|string} No dismissal, dismissal without a wait identity, or the dismissed wait. */
+let phoneKeysDismissedWait = false;
 let copyNoticeAt = null;   // when the "copy blocked" notice was last shown (see noteCopyBlocked)
 // An input that ends the program's line (Enter, ^C, ^D): the input lease is clean again after it.
 const completesInput = (str) => str === "\r" || str === "\x03" || str === "\x04";
@@ -4935,9 +4942,75 @@ function updateKeys() {
   const keys = $("#keys"), visible = !!(touch && active?.conn && localMeshEffectsAllowed() && !outputOnlyTerminal());
   const wasHidden = keys.hidden;
   keys.hidden = $("#line").hidden = !visible;
+  syncPhoneKeyBar();
   if (!visible) endDirectLine();
   if (wasHidden && visible) keys.scrollLeft = 0;
   if (visible) restorePhoneLine();
+}
+
+// Only an observed question belonging to this terminal can reveal the special keys automatically.
+// Unknown evidence must not cancel a dismissal of the last observed question.
+function phoneKeysQuestion() {
+  const connection = active?.conn;
+  if (!phoneKeysInventoryReady || !connection || connection.closed || connection.ended || active.provisional)
+    return null;
+  const row = find(active.id);
+  if (row?.kind !== "mesh" || row.name !== connection.name || !Number.isFinite(connection.created) ||
+      connection.created <= 0 || row.created !== connection.created || !rowAuthoritative(row)) return null;
+  if (row.agent === null || row.agent?.foreground === false) return false;
+  if (row.agent?.foreground !== true) return null;
+  if (row.agent.status === "waiting") {
+    if (row.agent.waiting_for === "input needed") {
+      // Claude publishes statusUpdatedAt as since. Other agents may get their
+      // waiting state from a hook, whose received timestamp identifies that event.
+      const since = row.agent.type === "claude" ? row.agent.since
+        : row.hook?.type === "waiting_question" ? row.hook.received : null;
+      const identity = Number.isFinite(since) && since > 0
+        ? JSON.stringify([row.agent.type, row.agent.pid, since]) : null;
+      return {identity};
+    }
+    if (row.agent.waiting_for === "permission prompt") return false;
+    return null;
+  }
+  return ["busy", "idle", "shell", "error"].includes(row.agent.status) ? false : null;
+}
+
+function invalidatePhoneKeysInventory() {
+  phoneKeysInventoryReady = false;
+  // A single-flight request already underway may answer before the wake-up refresh starts.
+  // Its observation predates this visibility/network boundary even if it arrives after it.
+  // The next listing can still contain the agent's last published status.
+  phoneKeysMinInventoryIssue = paneInventoryIssue + 1;
+  syncPhoneKeyBar();
+}
+
+function syncPhoneKeyBar() {
+  const keys = /** @type {HTMLElement} */ (document.querySelector("#keys"));
+  const toggle = /** @type {HTMLButtonElement} */ (document.querySelector("#line-keys"));
+  const connection = touch && !keys.hidden && localMeshEffectsAllowed() && !outputOnlyTerminal()
+    ? active?.conn ?? null : null;
+  const sameConnection = connection === phoneKeysConnection;
+  if (!sameConnection) {
+    phoneKeysConnection = connection;
+    phoneKeysManualOpen = false;
+    phoneKeysDismissedWait = false;
+    if (ctrlArmed) setCtrl(false);
+  }
+  const question = phoneKeysQuestion();
+  if (question === false) phoneKeysDismissedWait = false;
+  else if (question && question.identity !== null) {
+    if (phoneKeysDismissedWait === null) phoneKeysDismissedWait = question.identity;
+    else if (phoneKeysDismissedWait !== question.identity) phoneKeysDismissedWait = false;
+  }
+  // Do not hide a control while the user is operating it or an armed Ctrl awaits its letter.
+  const inUse = sameConnection && (ctrlArmed || keys.contains(document.activeElement));
+  const open = !!connection && (phoneKeysManualOpen || (!!question && phoneKeysDismissedWait === false) || inUse);
+  const wasOpen = keys.classList.contains("keys-requested");
+  keys.classList.toggle("keys-requested", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  // A display:none strip reports scrollLeft=0 but can retain its previous offset.
+  // Reveal the main keys on opening or changing terminals, even if the bar stays visible.
+  if (wasOpen !== open || (!sameConnection && open)) keys.scrollLeft = 0;
 }
 
 function syncMobileSessionTitle() {
@@ -6493,6 +6566,7 @@ function markSeen() {
   saveSeen();
 }
 document.addEventListener("visibilitychange", (event) => {
+  invalidatePhoneKeysInventory();
   // going hidden: what was on screen was read until now
   if (document.visibilityState === "hidden") {
     sessionInfoInventoryReady = false;
@@ -8089,13 +8163,17 @@ function startInventory(context, cacheResume = false) {
   pageSignals?.dispose();
   // A stopped page polls nothing and watches no page signal.
   if (meshStopped) return Promise.resolve();
+  invalidatePhoneKeysInventory();
   const epoch = meshPageEpoch;
   let shortRecoveryDeadline = cacheResume;
   const current = () => localMeshEffectsAllowed() && meshContext === context && epoch === meshPageEpoch;
   let issue = paneInventoryIssue;
+  let phoneKeysOnline = window.navigator.onLine !== false;
   const report = (ready) => {
     reportDictationInventory(issue, ready);
     sessionInfoInventoryReady = ready;
+    phoneKeysInventoryReady = !!ready && issue >= phoneKeysMinInventoryIssue && !document.hidden && phoneKeysOnline;
+    syncPhoneKeyBar();
     if (ready) void active?.refreshSessionInfo();
     else active?.clearSessionInfo();
   };
@@ -8150,7 +8228,13 @@ function startInventory(context, cacheResume = false) {
       console.error("session-mesh: the session list could not be applied", error);
     },
   });
-  pageSignals = Progress.watchPageSignals({ win: window, doc: document, wake: () => void refresh(), changed: () => sessionsStatus.render() });
+  /** @type {import("./page-signals.ts").PageSignals} */
+  const signals = Progress.watchPageSignals({ win: window, doc: document, wake: () => void refresh(), changed: () => {
+    phoneKeysOnline = !signals.offline();
+    invalidatePhoneKeysInventory();
+    sessionsStatus.render();
+  } });
+  pageSignals = signals;
   return inventoryPoller.start();
 }
 
@@ -10126,13 +10210,19 @@ const phoneDrafts = new Map();
 const lineKeys = $("#line-keys");
 lineKeys.addEventListener("pointerdown", /** @param {PointerEvent} event */ event => event.preventDefault());
 lineKeys.addEventListener("click", () => {
-  const open = $("#keys").classList.toggle("keys-requested");
-  lineKeys.setAttribute("aria-expanded", String(open));
+  const keys = /** @type {HTMLElement} */ (document.querySelector("#keys"));
+  const open = !keys.classList.contains("keys-requested");
+  phoneKeysManualOpen = open;
+  const question = phoneKeysQuestion();
+  phoneKeysDismissedWait = open || question === false ? false : question?.identity ?? null;
   if (!open) {
     setCtrl(false);
-    $("#keys").scrollLeft = 0;
+    if (keys.contains(document.activeElement))
+      /** @type {HTMLButtonElement} */ (lineKeys).focus({preventScroll: true});
   }
+  syncPhoneKeyBar();
 });
+$("#keys").addEventListener("focusout", () => queueMicrotask(syncPhoneKeyBar));
 // Measure an unfocused twin so a keystroke never briefly collapses the focused input.
 // That collapse can pull a phone viewport back to the composer while the user reads scrollback.
 const lineSizer = document.createElement("textarea");
@@ -13208,6 +13298,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
+  invalidatePhoneKeysInventory();
   closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   sessionInfoInventoryReady = false;
