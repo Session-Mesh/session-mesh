@@ -389,7 +389,7 @@ jobs:
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
     runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && (github.event_name != 'merge_group' || matrix.shard != 2) && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.browser_slots) || '0') && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-vm"]' || '["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
-    # Spread the Node browser workload over four shards using deterministic file-size weights.
+    # All four jobs use the same checked-in timing snapshot.
     strategy:
       fail-fast: false
       matrix:
@@ -507,8 +507,7 @@ jobs:
       # list is discovered, never typed: every tests/*.test.ts that names MESH_CHROMIUM or imports
       # terminal-browser-lib joins, so a new browser test cannot stay silently skipped. A test that
       # also needs the native ptyhost (MESH_NATIVE_PTYHOST) belongs to the ocaml job or stays
-      # local, outside these shards. Largest source files go first to the least-loaded shard;
-      # file size is a deterministic, inexpensive heuristic for runtime.
+      # local, outside these shards. Plan by historical duration, then run each file with its own deadline.
       - name: Node browser tests (this shard's part)
         run: |
           chrome="$(find "$HOME/.cache/ms-playwright/" -path '*/chromium-*/chrome-linux*/chrome' -type f | sort -V | tail -1)"
@@ -524,37 +523,7 @@ jobs:
             | xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST -- \
             | LC_ALL=C sort -z > "$RUNNER_TEMP/node-browser-candidates"
           mapfile -d '' -t candidates < "$RUNNER_TEMP/node-browser-candidates"
-          weights=() chosen=() order=()
-          for file in "${candidates[@]}"; do weights+=("$(wc -c < "$file")"); done
-          # Stable largest-first ordering (candidate names are already byte-sorted).
-          for ((pick = 0; pick < ${#candidates[@]}; pick++)); do
-            largest=-1 best=-1
-            for index in "${!candidates[@]}"; do
-              if [[ "${chosen[$index]:-0}" == 0 ]] && (( weights[index] > largest )); then
-                largest=${weights[index]} best=$index
-              fi
-            done
-            (( best >= 0 )) || { echo 'could not order browser tests' >&2; exit 1; }
-            chosen[best]=1 order+=("$best")
-          done
-          loads=()
-          for ((index = 0; index < SHARDS; index++)); do loads[index]=0; done
-          files=()
-          for index in "${order[@]}"; do
-            best=0
-            for ((shard = 1; shard < SHARDS; shard++)); do
-              if (( loads[shard] < loads[best] )); then best=$shard; fi
-            done
-            loads[best]=$((loads[best] + weights[index]))
-            if (( best == SHARD )); then files+=("${candidates[index]}"); fi
-          done
-          test "${#files[@]}" -gt 0
-          printf 'shard %s of %s runs: %s\n' "$SHARD" "$SHARDS" "${files[*]}"
-          node --experimental-strip-types --test --test-reporter=tap "${files[@]}" \
-            | tee "$RUNNER_TEMP/node-browser.tap"
-          # A skipped describe still reports `# skipped 0`: `# pass` is the guard.
-          grep -qx '# skipped 0' "$RUNNER_TEMP/node-browser.tap"
-          grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/node-browser.tap"
+          node --experimental-strip-types .github/scripts/run-chromium.ts "${candidates[@]}"
 
   # Preserve the four existing required check names. GitHub reports the
   # combined matrix result as success only when every shard succeeded;
