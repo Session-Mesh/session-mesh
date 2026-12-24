@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Linux public CI only. Each file has its own process group and TAP output, so a
-// stuck child cannot hide progress from the other worker or hold its pipe open.
+// stuck child cannot hide progress from other workers or hold its pipe open.
 import {execFileSync, spawn, type ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {partition} from './chromium-shards.ts';
 
-const limitMs = 10 * 60_000;
+type Suite = 'node' | 'chromium';
 const running = new Map<number, string>();
 let cancelled = false;
 
@@ -44,7 +44,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-async function run(file: string, tap: string): Promise<void> {
+async function run(file: string, tap: string, suite: Suite): Promise<void> {
+  // Some native Node scenarios already allow fifteen minutes inside a single test.
+  const limitMs = (suite === 'node' ? 20 : 10) * 60_000;
   const started = performance.now();
   const deadline = started + limitMs;
   const fd = fs.openSync(tap, 'wx', 0o600);
@@ -59,12 +61,12 @@ async function run(file: string, tap: string): Promise<void> {
     throw new Error('Could not launch ' + file);
   }
   running.set(pid, file);
-  console.error('chromium-file ' + JSON.stringify({file, pid, status: 'start'}));
+  console.error(suite + '-file ' + JSON.stringify({file, pid, status: 'start'}));
   let expired = false;
   const timer = setTimeout(() => {
     if (cancelled) return;
     expired = true;
-    console.error('Chromium file timeout', JSON.stringify({file, pid, limitMs, active: [...running.values()]}));
+    console.error(suite + ' file timeout', JSON.stringify({file, pid, limitMs, active: [...running.values()]}));
     stop(pid);
   }, Math.max(0, Math.ceil(deadline - performance.now())));
   let code: number | null;
@@ -82,35 +84,50 @@ async function run(file: string, tap: string): Promise<void> {
   fs.unlinkSync(tap);
   process.stdout.write(report.endsWith('\n') ? report : report + '\n');
   const passed = !expired && !cancelled && code === 0 &&
-    /^# skipped 0$/m.test(report) && /^# pass [1-9]\d*$/m.test(report);
+    (suite === 'node' || (/^# skipped 0$/m.test(report) && /^# pass [1-9]\d*$/m.test(report)));
   const status = expired ? 'timeout' : cancelled ? 'cancelled' : passed ? 'pass' : 'fail';
-  console.error('chromium-file ' + JSON.stringify({file, pid, status, ms}));
+  console.error(suite + '-file ' + JSON.stringify({file, pid, status, ms}));
   if (!passed) process.exitCode = 1;
 }
 
-const count = Number(process.env.SHARDS);
-const index = Number(process.env.SHARD);
-if (!Number.isInteger(count) || count !== 4 || !Number.isInteger(index) || index < 0 || index >= count) {
-  throw new Error('Expected SHARD 0..3 and SHARDS=4');
-}
-const {files, weight} = partition(process.argv.slice(2), count)[index]!;
-if (!files.length) throw new Error('Empty Chromium shard');
-console.error(`shard ${index} of ${count} runs: ${files.join(' ')}`);
-console.error(`Estimated serial workload: ${weight} ms`);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tap-'));
-const queue = files.entries();
-async function worker() {
-  for (const [i, file] of queue) {
-    if (cancelled) return;
-    try { await run(file, path.join(dir, String(i))); }
-    catch (error) {
-      console.error(file, error);
-      process.exitCode = 1;
+async function batch(files: string[], concurrency: number, suite: Suite): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tap-'));
+  const queue = files.entries();
+  async function worker() {
+    for (const [i, file] of queue) {
+      if (cancelled) return;
+      try { await run(file, path.join(dir, String(i)), suite); }
+      catch (error) {
+        console.error(file, error);
+        process.exitCode = 1;
+      }
     }
   }
+  try {
+    await Promise.all(Array.from({length: concurrency}, worker));
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 }
-try {
-  await Promise.all([worker(), worker()]);
-} finally {
-  fs.rmSync(dir, {recursive: true, force: true});
+
+const [suite, ...candidates] = process.argv.slice(2);
+if (!candidates.length) throw new Error('Empty test shard');
+if (suite === 'node') {
+  // The live OpenCode recovery case needs the runner to itself, even after failures.
+  const isolated = 'tests/web-front-session-opencode.test.ts';
+  await batch(candidates.filter(file => file !== isolated), 4, suite);
+  if (!cancelled && candidates.includes(isolated)) await batch([isolated], 1, suite);
+} else if (suite === 'chromium') {
+  const count = Number(process.env.SHARDS);
+  const index = Number(process.env.SHARD);
+  if (!Number.isInteger(count) || count !== 4 || !Number.isInteger(index) || index < 0 || index >= count) {
+    throw new Error('Expected SHARD 0..3 and SHARDS=4');
+  }
+  const {files, weight} = partition(candidates, count)[index]!;
+  if (!files.length) throw new Error('Empty Chromium shard');
+  console.error(`shard ${index} of ${count} runs: ${files.join(' ')}`);
+  console.error(`Estimated serial workload: ${weight} ms`);
+  await batch(files, 2, suite);
+} else {
+  throw new Error('Expected node or chromium');
 }

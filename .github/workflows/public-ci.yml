@@ -310,24 +310,7 @@ jobs:
             if (( i % 2 == shard )); then selected+=("${files[i]}"); fi
           done
           ((${#selected[@]} > 0)) || { echo "empty Node test shard" >&2; exit 1; }
-          # The live OpenCode checkpoint recovery case has real PTY processes and time-bounded
-          # helper calls. Give it the runner to itself within its existing shard.
-          parallel=()
-          isolated=()
-          for file in "${selected[@]}"; do
-            case "$file" in
-              tests/web-front-session-opencode.test.ts) isolated+=("$file") ;;
-              *) parallel+=("$file") ;;
-            esac
-          done
-          status=0
-          if ((${#parallel[@]} > 0)); then
-            node --experimental-strip-types --test --test-concurrency=4 "${parallel[@]}" || status=$?
-          fi
-          if ((${#isolated[@]} > 0)); then
-            node --experimental-strip-types --test "${isolated[@]}" || status=$?
-          fi
-          exit "$status"
+          node --experimental-strip-types .github/scripts/run-test-files.ts node "${selected[@]}"
 
   light_capacity:
     name: Select light runner capacity
@@ -523,7 +506,7 @@ jobs:
             | xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST -- \
             | LC_ALL=C sort -z > "$RUNNER_TEMP/node-browser-candidates"
           mapfile -d '' -t candidates < "$RUNNER_TEMP/node-browser-candidates"
-          node --experimental-strip-types .github/scripts/run-chromium.ts "${candidates[@]}"
+          node --experimental-strip-types .github/scripts/run-test-files.ts chromium "${candidates[@]}"
 
   # Preserve the four existing required check names. GitHub reports the
   # combined matrix result as success only when every shard succeeded;

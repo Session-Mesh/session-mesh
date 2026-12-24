@@ -21,6 +21,34 @@ import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 import {partition} from '../.github/scripts/chromium-shards.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+
+test('Node shards report skips, retain failures and finish with the isolated OpenCode case', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-files-'));
+  const runner = path.join(ROOT, '.github/scripts/run-test-files.ts');
+  const isolated = 'tests/web-front-session-opencode.test.ts';
+  const env = {...process.env};
+  delete env.NODE_TEST_CONTEXT;
+  try {
+    fs.mkdirSync(path.join(cwd, 'tests'));
+    fs.writeFileSync(path.join(cwd, 'tests/skip.test.mjs'), "import {test} from 'node:test'; test.skip('browser');");
+    fs.writeFileSync(path.join(cwd, 'tests/fail.test.cjs'), "throw new Error('fixture failure');");
+    fs.writeFileSync(path.join(cwd, isolated), "import {test} from 'node:test'; test('alone', () => {});");
+    const run = (...files: string[]) => spawnSync(process.execPath,
+      ['--experimental-strip-types', runner, 'node', ...files], {cwd, env, encoding: 'utf8', timeout: 30_000});
+    const skipped = run('tests/skip.test.mjs');
+    assert.equal(skipped.status, 0, skipped.stderr);
+    assert.match(skipped.stdout, /^# skipped 1$/m);
+    const failed = run(isolated, 'tests/fail.test.cjs', 'tests/skip.test.mjs');
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stdout, /fixture failure/);
+    const events = failed.stderr.split('\n').filter(line => line.startsWith('node-file '))
+      .map(line => JSON.parse(line.slice('node-file '.length)));
+    assert.equal(events.length, 6);
+    assert.deepEqual(events.slice(-2).map(({file, status}) => [file, status]), [[isolated, 'start'], [isolated, 'pass']]);
+    assert.ok(events.some(event => event.file === 'tests/fail.test.cjs' && event.status === 'fail'));
+  } finally { fs.rmSync(cwd, {force: true, recursive: true}); }
+});
+
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
 const PUBLIC_WORKFLOW = 'public-ci.yml';
 // The informational macOS job, alone in its workflow: the `macos` profile, its own rules in
@@ -789,7 +817,7 @@ describe('the public CI as committed', () => {
     // The demo compiler test (bubblewrap) finds what it needs in the job that runs it, set up before
     // it runs; no job sets up a Python for the Node tests.
     test(`${name} gives the Node tests a working bubblewrap and no Python`, () => {
-      const runner = 'node --experimental-strip-types --test --test-concurrency=4 "${parallel[@]}"';
+      const runner = 'node --experimental-strip-types .github/scripts/run-test-files.ts node "${selected[@]}"';
       const job = jobBlocks(parseLines(text)).find((item) => item.block.some((line) => line.raw.includes(runner)));
       assert.ok(job, 'no job runs the Node test files');
       const body = job.block.map((line) => line.raw).join('\n');
@@ -826,10 +854,10 @@ describe('the public CI as committed', () => {
       for (const needle of ['MESH_REQUIRE_BROWSER=1',
         "grep -lZE 'MESH_CHROMIUM|terminal-browser-lib' -- tests/*.test.ts", 'xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST --',
         'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail',
-        'node --experimental-strip-types .github/scripts/run-chromium.ts "${candidates[@]}"']) {
+        'node --experimental-strip-types .github/scripts/run-test-files.ts chromium "${candidates[@]}"']) {
         assert.ok(body.includes(needle), `${needle} missing from the step`);
       }
-      const runner = fs.readFileSync(path.join(ROOT, '.github/scripts/run-chromium.ts'), 'utf8');
+      const runner = fs.readFileSync(path.join(ROOT, '.github/scripts/run-test-files.ts'), 'utf8');
       assert.ok(runner.includes('/^# skipped 0$/m') && runner.includes('/^# pass [1-9]\\d*$/m'));
       const tests = fs.readdirSync(path.join(ROOT, 'tests')).filter((file) => file.endsWith('.test.ts'));
       const source = (file: string): string => fs.readFileSync(path.join(ROOT, 'tests', file), 'utf8');
@@ -891,12 +919,7 @@ describe('the public CI as committed', () => {
       assert.match(parts, /fail-fast: false/);
       assert.match(parts, /i % 2 == shard/);
       assert.match(parts, /\$\{#selected\[@\]\} > 0/);
-      assert.match(parts, /for file in "\$\{selected\[@\]\}"; do/);
-      assert.match(parts, /tests\/web-front-session-opencode\.test\.ts\) isolated\+=\("\$file"\)/);
-      assert.match(parts, /\*\) parallel\+=\("\$file"\)/);
-      assert.match(parts, /node --experimental-strip-types --test --test-concurrency=4 "\$\{parallel\[@\]\}" \|\| status=\$\?/);
-      assert.match(parts, /node --experimental-strip-types --test "\$\{isolated\[@\]\}" \|\| status=\$\?/);
-      assert.match(parts, /exit "\$status"/);
+      assert.ok(parts.includes('node --experimental-strip-types .github/scripts/run-test-files.ts node "${selected[@]}"'));
       assert.match(gate, /name: frontend and Node tests/);
       assert.match(gate, /needs: \[scope, frontend_parts, light_capacity\]/);
       assert.match(gate, /if: "!cancelled\(\)"/);
