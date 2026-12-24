@@ -256,7 +256,7 @@ let against_the_machine () =
       (a1, b [ ("action", s "settings") ], None, Some "c", None);
       (a1, b [ ("action", s "restart"); ("effort", s "low") ], None, None, None);
       (a1, b [ ("action", s "create"); ("preset", `List []) ], None, None, None);
-      (a1, b [ ("action", s "create"); ("preset", s "codex-yolo") ], None, None, None);
+      (a1, b [ ("action", s "create"); ("preset", s "codex-yolo"); ("command", s "echo hi") ], None, None, None);
       (a1, b [ ("action", s "create"); ("preset", s "nope") ], None, None, None);
       (a1, b [ ("action", s "create"); ("preset", s "claude"); ("name", s "bad name") ], None, None, None);
       (a1, b [ ("action", s "restart"); ("preset", s "claude") ], None, None, None);

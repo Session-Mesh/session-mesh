@@ -4,8 +4,7 @@
 // "codex" and "codex-yolo" are separate launch presets of the same agent:
 // - launch settings enable each one separately, both for the owner's /api/new and for the
 //   session requests agents make;
-// - an agent can never request a "codex-yolo" session (no approvals, no sandbox): only the owner
-//   starts one;
+// - an agent needs dedicated consent for each YOLO launch or an explicit delegation;
 // - the owner's confirmation dialog names a preset by its form label, not its internal id.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
@@ -38,7 +37,7 @@ async function meshWith(enabled: string[]): Promise<Running> {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-codex-guard-'));
   bins.push(bin);
   fs.writeFileSync(path.join(bin, 'codex'),
-    '#!/bin/sh\nprintf "%s" "$MESH_SESSION_TOKEN" > ./token.tmp && mv ./token.tmp ./token\nexec sleep 60\n', {mode: 0o755});
+    '#!/bin/sh\nprintf "%s\\n" "$@" > ./launch-arguments\nprintf "%s" "$MESH_SESSION_TOKEN" > ./token.tmp && mv ./token.tmp ./token\nexec sleep 60\n', {mode: 0o755});
   const PATH = `${bin}:${process.env.PATH}`;
   const where = await scratchHome('codex-guard-', {PATH});
   const settings = path.join(where.scratch, 'launch-settings.json');
@@ -77,10 +76,10 @@ async function knownAgent(mesh: Running, name: string): Promise<string | null> {
   return data.mesh.find(item => item.id === name)?.known_agent ?? null;
 }
 
-async function requestCreate(mesh: Running, token: string, preset: unknown): Promise<{status: number; text: string}> {
+async function requestCreate(mesh: Running, token: string, preset: unknown, fields: object = {}): Promise<{status: number; text: string}> {
   const response = await fetch(`${mesh.base}/api/session-actions/@self/request`, {method: 'POST',
     headers: {Authorization: `MeshSession ${token}`, 'Content-Type': 'application/json'},
-    body: JSON.stringify({action: 'create', preset})});
+    body: JSON.stringify({action: 'create', preset, ...fields})});
   return {status: response.status, text: await response.text()};
 }
 
@@ -93,7 +92,11 @@ describe('launch settings enable codex and codex-yolo separately', () => {
     assert.equal(await knownAgent(mesh, 'requester'), 'codex');
     const yolo = await requestCreate(mesh, token, 'codex-yolo');
     assert.equal(yolo.status, 400, `${yolo.text}\n${mesh.output().slice(-3000)}`);
-    assert.match(yolo.text, /cannot request a codex-yolo session/);
+    assert.match(yolo.text, /Unknown or disabled agent preset/);
+    const grant = await fetch(`${mesh.base}/api/session-actions/@self/request`, {method: 'POST',
+      headers: {Authorization: `MeshSession ${token}`, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'allow_yolo'})});
+    assert.equal(grant.status, 400, await grant.text());
     // A preset that is not a string is a bad request, not a server error.
     for (const odd of [['codex-yolo'], {codex: true}, 7]) {
       const malformed = await requestCreate(mesh, token, odd);
@@ -103,7 +106,7 @@ describe('launch settings enable codex and codex-yolo separately', () => {
     assert.equal((await requestCreate(mesh, token, 'codex')).status, 202);
   });
 
-  test('["codex-yolo"]: codex is refused; codex-yolo starts the agent codex but agents cannot request it', async () => {
+  test('["codex-yolo"]: codex is refused; the requester needs dedicated YOLO consent', async () => {
     const mesh = await meshWith(['codex-yolo']);
     const refused = await create(mesh, 'codex', 'refused');
     assert.equal(refused.status, 400, await refused.clone().text());
@@ -113,8 +116,80 @@ describe('launch settings enable codex and codex-yolo separately', () => {
     assert.equal(plain.status, 400);
     assert.match(plain.text, /Unknown or disabled agent preset/);
     const yolo = await requestCreate(mesh, token, 'codex-yolo');
-    assert.equal(yolo.status, 400, `${yolo.text}\n${mesh.output().slice(-3000)}`);
-    assert.match(yolo.text, /only the owner can start one/);
+    assert.equal(yolo.status, 202, `${yolo.text}\n${mesh.output().slice(-3000)}`);
+    const request = JSON.parse(yolo.text).request;
+    assert.equal(request.state, 'pending');
+    const login = await fetch(`${mesh.base}/login`, {method: 'POST', redirect: 'manual',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({token: mesh.token()})});
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const headers = {Cookie: cookie, Origin: mesh.base, 'Content-Type': 'application/json'};
+    const claim = async (id: string) => {
+      const response = await fetch(`${mesh.base}/api/session-actions/${id}/claim`, {method: 'POST', headers,
+        body: JSON.stringify({tab_nonce: 'a'.repeat(32)})});
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).claim_nonce;
+    };
+    const decision = (id: string, fields: object) => fetch(`${mesh.base}/api/session-actions/${id}/decision`, {
+      method: 'POST', headers, body: JSON.stringify(fields)});
+    const nonce = await claim(request.id);
+    assert.equal((await decision(request.id, {approve: true, claim_nonce: nonce})).status, 400);
+    const config = await (await fetch(`${mesh.base}/api/config`, {headers})).json();
+    const once = await decision(request.id, {approve: true, claim_nonce: nonce, reviewed_yolo: true,
+      options_revision: config.launch.agent_options_revision});
+    assert.equal(once.status, 200, await once.clone().text());
+    assert.equal((await once.json()).request.state, 'completed');
+    const next = await requestCreate(mesh, token, 'codex-yolo');
+    assert.equal(JSON.parse(next.text).request.state, 'pending', 'single consent does not delegate');
+    const nextId = JSON.parse(next.text).request.id;
+    assert.equal((await decision(nextId, {approve: false, claim_nonce: await claim(nextId)})).status, 200);
+    const grant = await fetch(`${mesh.base}/api/session-actions/@self/request`, {method: 'POST',
+      headers: {Authorization: `MeshSession ${token}`, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'allow_yolo'})});
+    assert.equal(grant.status, 202, await grant.clone().text());
+    const id = (await grant.json()).request.id;
+    const grantNonce = await claim(id);
+    assert.equal((await decision(id, {approve: true, claim_nonce: grantNonce})).status, 400);
+    const allowed = await decision(id, {approve: true, claim_nonce: grantNonce, reviewed_yolo: true});
+    assert.equal(allowed.status, 200, await allowed.clone().text());
+    assert.equal((await allowed.json()).request.state, 'completed');
+
+    const folder = await fetch(`${mesh.base}/api/organize`, {method: 'POST', headers,
+      body: JSON.stringify({op: 'folder-add', name: 'Planning'})});
+    assert.equal(folder.status, 200, await folder.text());
+    const placed = await requestCreate(mesh, token, 'codex-yolo', {folder: 'Planning', identifier: 'placed-child'});
+    assert.equal(placed.status, 202, placed.text);
+    const placement = JSON.parse(placed.text).request;
+    assert.equal(placement.state, 'pending', 'launch delegation does not authorize folder placement');
+    const review = {approve: true, claim_nonce: await claim(placement.id), reviewed_details: true,
+      options_revision: config.launch.agent_options_revision};
+    assert.equal((await decision(placement.id, {...review, reviewed_folder: 'Planning'})).status, 400);
+    assert.equal((await decision(placement.id, {...review, reviewed_yolo: true})).status, 400);
+    const combined = await decision(placement.id, {...review, reviewed_yolo: true, reviewed_folder: 'Planning'});
+    assert.equal(combined.status, 200, await combined.clone().text());
+    assert.equal((await combined.json()).request.result.folder, 'Planning');
+
+    const childDirectory = path.join(mesh.home, 'delegated-child');
+    fs.mkdirSync(childDirectory);
+    const automatic = await requestCreate(mesh, token, 'codex-yolo', {cwd: childDirectory, identifier: 'delegated-child'});
+    assert.equal(automatic.status, 202, automatic.text);
+    const accepted = JSON.parse(automatic.text).request;
+    assert.equal(accepted.state, 'approved');
+    await waitFor('delegated YOLO launch completion', 15000, async () => {
+      const current = await fetch(`${mesh.base}/api/session-actions/@self/request?id=${accepted.id}`,
+        {headers: {Authorization: `MeshSession ${token}`}});
+      const {request} = await current.json();
+      assert.notEqual(request.state, 'failed', JSON.stringify(request));
+      return request.state === 'completed' && request.result.id === 'delegated-child';
+    });
+    const childTokenFile = path.join(childDirectory, 'token');
+    await waitFor('delegated YOLO child token', 15000, () => fs.existsSync(childTokenFile));
+    const childToken = fs.readFileSync(childTokenFile, 'utf8').trim();
+    assert.ok(fs.readFileSync(path.join(childDirectory, 'launch-arguments'), 'utf8').split('\n').includes('--yolo'));
+    assert.equal(JSON.parse((await requestCreate(mesh, childToken, 'codex-yolo')).text).request.state, 'pending');
+    const second = await agentToken(mesh, 'codex-yolo', 'other');
+    const isolated = await requestCreate(mesh, second, 'codex-yolo');
+    assert.equal(JSON.parse(isolated.text).request.state, 'pending');
   });
 });
 
@@ -123,19 +198,26 @@ describe('owner confirmation dialog', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(REPO, 'static', 'i18n', 'en.json'), 'utf8')) as Record<string, string>;
     setTranslator((key, params = {}) => (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name])));
     const shown: string[] = [];
+    const consents: Array<boolean | undefined> = [];
     const gate = createSessionRequestGate({
       claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
       canAsk: () => true,
-      choose: async ask => { shown.push(ask.description); return 'no'; },
-      decide: async () => 'settled',
+      choose: async ask => { shown.push(ask.description); return 'yes'; },
+      decide: async (_id, _approve, _nonce, _revision, _details, _title, _folder, reviewedYolo) => {
+        consents.push(reviewedYolo);
+        return 'settled';
+      },
       notify: () => {},
     });
     await gate.consider([
       {id: 'yolo', action: 'create', state: 'pending', preset: 'codex-yolo', model: null, source: {id: 'agent'}},
       {id: 'plain', action: 'create', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}},
+      {id: 'grant', action: 'allow_yolo', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}},
     ]);
-    assert.match(shown[0], /new Codex \(no approvals\) session/);
+    assert.match(shown[0], /Codex YOLO session.*without command approvals or sandboxing/);
     assert.doesNotMatch(shown[0], /codex-yolo/);
     assert.match(shown[1], /new codex session/);
+    assert.match(shown[2], /unlimited Codex YOLO sessions without asking again/);
+    assert.deepEqual(consents, [true, false, true]);
   });
 });

@@ -238,6 +238,7 @@ let test_create_forwards_details () =
       string "account" "travel"; string "initial_prompt" "hello\nworld"; string "effort" "low" ]
   in
   check "create_request" create (string "action" "create" :: create);
+  check "allow_yolo_request" [] [ string "action" "allow_yolo" ];
   let destination = [ string "folder" "Planning" ] in
   check "assign_folder_request" destination (string "action" "assign_folder" :: destination)
 

@@ -794,9 +794,12 @@ was started with. Use the second preset only in folders where you accept that. I
 settings file, `codex` and `codex-yolo` are enabled separately. That setting governs only the
 creation of new sessions: resuming, restoring or adopting a session keeps the command line it was
 started with (a session started with `--yolo` stays so), and the "other" preset, a free command,
-is never filtered. An agent can never request a `codex-yolo` session through `mesh-board`, even
-when the preset is enabled: the request is refused, so one agent cannot obtain an unconfined
-sibling. Only you start one, from "New session".
+is never filtered. When the `codex-yolo` preset is enabled, an agent can request it through
+`mesh-board`. Each launch requires a dedicated owner confirmation describing the loss of
+approvals and sandboxing. The owner can separately grant unlimited future YOLO launches to
+one authenticated session incarnation, after reviewing the warning. The grant is not inherited
+by the new sessions or by a replacement of the requesting session. Requests naming a session-list
+folder still require owner approval of the folder and the YOLO warning together.
 
 ### Native switch input fence (not a checkpoint)
 

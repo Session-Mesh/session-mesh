@@ -3018,5 +3018,10 @@
   "server.newSessionIncarnationUnverified": "New session incarnation could not be verified",
   "server.reviewSessionTitle": "Review the session title in an updated Mesh page before approving",
   "server.reviewSessionListFolder": "Review the session list folder in an updated Mesh page before approving",
-  "server.sessionListFolderGone": "The session list folder no longer exists: {folder}"
+  "server.sessionListFolderGone": "The session list folder no longer exists: {folder}",
+  "server.reviewYoloWarning": "Review the YOLO warning in an updated Mesh page before approving",
+  "paneActions.sessionRequest.createYolo": "{agent} requests a Codex YOLO session. Codex will run without command approvals or sandboxing. Approve this launch?",
+  "paneActions.sessionRequest.allowFutureYolo": "{agent} asks to launch unlimited Codex YOLO sessions without asking again. Placement in a session-list folder still requires approval. Each session can run commands without approvals or sandboxing. This permission lasts until the requesting session incarnation ends.",
+  "paneActions.sessionRequest.allowYoloOnce": "Allow this YOLO launch",
+  "paneActions.sessionRequest.allowAllFutureYolo": "Allow all future YOLO launches"
 }
