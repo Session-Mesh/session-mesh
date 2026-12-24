@@ -34,6 +34,7 @@
 # The forge watch request gate and prompt tests use in-process Node APIs and fake dialogs; they passed
 # twice in a row in the macOS job of their pull request.
 # The multicall probe handover test uses portable Node APIs and installed native images; no macOS run is claimed.
+# The terminal reference matcher uses only in-process Node APIs; no macOS run is claimed.
 #
 # Node tests
 tests/agent-guide-copy.test.ts
@@ -217,6 +218,7 @@ tests/terminal-clipboard-context.test.ts
 tests/terminal-compat-input.test.ts
 tests/terminal-links.test.ts
 tests/terminal-local-handle.test.ts
+tests/terminal-references.test.ts
 tests/terminal-replay.test.ts
 tests/themes.test.ts
 tests/third-party-licenses.test.ts

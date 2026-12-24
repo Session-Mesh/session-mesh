@@ -656,6 +656,12 @@ old native input lease is not cleared by the new view.
 - **Long messages.** "Write" in the pane header opens "Write in the terminal", a multi-line field
   sent in one block like a paste. "Insert" pastes without pressing Enter; "Send ⏎" pastes and
   submits.
+- **Links to active sessions.** Click a `mesh://<session-id>` URI printed in a terminal to open
+  that Mesh session, or focus its pane when it is already open. The exact session name on its
+  own is also a link when it matches one active Mesh session. An unknown URI shows a message.
+  Bare tracker-shaped task, project and question IDs are reserved for Projects references, so
+  a session with such a name requires the explicit `mesh://` URI.
+  A link whose target restarted after it was offered cannot open the replacement session.
 - **Files and images.** Paste a file, drop it on the terminal, or use the 📎 menu: the file is
   uploaded to `~/.cache/session-mesh/uploads/<date>/` on the machine and its path is pasted into
   the session, which is how Claude Code and Codex receive images. The 📎 menu offers "📷 Camera",

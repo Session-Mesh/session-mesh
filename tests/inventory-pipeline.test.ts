@@ -44,6 +44,7 @@ function page(inventory: (page: Page) => Loader): Page {
     dictation: null, inlineDictation: null, inlineDictationView: null,
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
+    inventoryObserved: false, pendingSessionLinks: new WeakSet(),
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
     renameReceipts: new Map(),
     restoringWorkspace: false,
@@ -70,6 +71,8 @@ function page(inventory: (page: Page) => Loader): Page {
   context.Progress = context.MeshSessionsProgress;
   context.paneTargets = context.MeshPaneActions.createTargetRegistry();
   context.find = (id: string) => context.data.mesh.find((session: {id: string}) => session.id === id);
+  vm.runInContext(region('const rowAuthoritative =', '// outside terminals grouped'), context);
+  vm.runInContext(region('function activeTerminalSessions()', '// Start with URLs and paths'), context);
   vm.runInContext(region('async function loadLocalInventory(', '// The sessions this page wants described first'), context);
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
@@ -312,6 +315,29 @@ describe('inventory pipeline', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation.ended)),
       [{name: 'shell', created: 40}]);
     assert.equal(cleared, 1, 'a row with no incarnation cannot keep the ended connection attached');
+    context.inventoryPoller.stop();
+  });
+
+  test('an unconfirmed terminal session link cannot follow an observed replacement', async () => {
+    let value = snapshot(40);
+    const context = page(() => async () => ({kind: 'loaded', value}));
+    await context.startInventory(context.meshContext);
+    const connection = {name: 'shell', created: 40};
+    context.pendingSessionLinks.add(connection);
+    const cancelled: unknown[] = [];
+    let retried = 0;
+    context.panes = [{id: 't1', conn: connection, cancelSessionLink: (c: unknown) => cancelled.push(c),
+      attach: () => {retried++;}, header: () => {}}];
+
+    await context.refresh();
+    assert.deepEqual(cancelled, [], 'an unchanged observed incarnation remains eligible');
+    assert.equal(retried, 0);
+
+    value = snapshot(41);
+    await context.refresh();
+    assert.equal(cancelled.length, 1, 'the pending link is cancelled on replacement');
+    assert.equal(cancelled[0], connection, 'the cancelled connection is the original object');
+    assert.equal(retried, 0, 'the replacement must not receive a terminal connection');
     context.inventoryPoller.stop();
   });
 

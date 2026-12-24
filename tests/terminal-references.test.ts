@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { referenceMatches } from '../static/terminal-references.ts';
-import { referencesOnRow, type TerminalBuffer } from '../static/terminal-links.ts';
+import { referencesOnRow, sessionLinksOnRow, type TerminalBuffer } from '../static/terminal-links.ts';
 
 const ids = (text: string): string[] => referenceMatches(text).map(m => m.id);
 const spans = (text: string): string[] => referenceMatches(text).map(m => text.slice(m.index, m.index + m.length));
@@ -117,5 +117,101 @@ describe('referencesOnRow', () => {
     const asked: string[] = [];
     referencesOnRow(buffer(['a T-1a2b b T-12 c'], 40), 0, id => { asked.push(id); return false; });
     assert.deepEqual(asked, ['T-1a2b', 'T-12']);
+  });
+});
+
+describe('sessionLinksOnRow', () => {
+  const active = [{ name: 'mesh-pr-watch-572', created: 123.5 }];
+  test('links explicit URIs and bare exact active names with incarnation identity', () => {
+    const links = sessionLinksOnRow(buffer(['open mesh://mesh-pr-watch-572 or mesh-pr-watch-572'], 60), 0, active);
+    assert.deepEqual(links.map(({ text, kind, session }) => ({ text, kind, session })), [
+      { text: 'mesh://mesh-pr-watch-572', kind: 'session', session: active[0] },
+      { text: 'mesh-pr-watch-572', kind: 'session', session: active[0] },
+    ]);
+  });
+
+  test('bare tracker IDs are reserved independently of known tracker IDs', () => {
+    const names = ['T-7b7b', 'P-AB', 'N-0000d001', 't-7b7b', 'T-1'];
+    const sessions = names.map((name, created) => ({ name, created: created + 1 }));
+    const output = `(T-7b7b), P-AB N-0000d001 t-7b7b T-1 mesh://T-7b7b mesh://P-AB mesh://N-0000d001`;
+    assert.deepEqual(sessionLinksOnRow(buffer([output], 100), 0, sessions).map(link => link.text), [
+      't-7b7b', 'T-1', 'mesh://T-7b7b', 'mesh://P-AB', 'mesh://N-0000d001',
+    ]);
+    const wrapped = buffer(['T-7b', '7b'], 4, [1]);
+    assert.deepEqual(sessionLinksOnRow(wrapped, 0, sessions), []);
+    assert.deepEqual(sessionLinksOnRow(wrapped, 1, sessions), []);
+  });
+
+  test('unknown explicit URI stays actionable while inactive, unknown and ambiguous bare names stay plain', () => {
+    const links = sessionLinksOnRow(buffer(['mesh://gone unknown gone duplicate'], 60), 0,
+      [...active, { name: 'duplicate', created: 1 }, { name: 'duplicate', created: 2 }]);
+    assert.deepEqual(links.map(({ text, session }) => ({ text, session })), [{ text: 'mesh://gone', session: undefined }]);
+    assert.deepEqual(sessionLinksOnRow(buffer(['duplicate'], 40), 0,
+      [{ name: 'duplicate', created: 1 }, { name: 'duplicate', created: null }]), []);
+  });
+
+  test('requires an exact token and does not link fragments inside URIs or longer words', () => {
+    const links = sessionLinksOnRow(buffer(['xmesh-pr-watch-572 mesh-pr-watch-572x mesh://mesh-pr-watch-572x'], 80), 0, active);
+    assert.deepEqual(links.map(({ text, session }) => ({ text, session })), [
+      { text: 'mesh://mesh-pr-watch-572x', session: undefined },
+    ]);
+    const glued = ['x/mesh-pr-watch-572', 'mesh-pr-watch-572/file', 'mesh-pr-watch-572.txt',
+      'id=mesh-pr-watch-572', '@mesh-pr-watch-572', 'https://example.test/mesh-pr-watch-572',
+      'xmesh://mesh-pr-watch-572', 'mesh://mesh-pr-watch-572/file', 'mesh-pr-watch-572\u200b'];
+    for (const word of glued) assert.deepEqual(sessionLinksOnRow(buffer([word], 80), 0, active), [], word);
+  });
+
+  test('strips surrounding punctuation without linking it and preserves the exact case of the session name', () => {
+    const links = sessionLinksOnRow(buffer(['(mesh-pr-watch-572), "mesh://mesh-pr-watch-572" MESH-pr-watch-572'], 80), 0, active);
+    assert.deepEqual(links, [
+      { text: 'mesh-pr-watch-572', start: [0, 1], end: [0, 17], kind: 'session', session: active[0] },
+      { text: 'mesh://mesh-pr-watch-572', start: [0, 22], end: [0, 45], kind: 'session', session: active[0] },
+    ]);
+  });
+
+  test('does not link a shorter active name when a soft wrap splits a longer token', () => {
+    const name = active[0]!.name;
+    for (const token of [name, `mesh://${name}`]) {
+      const cols = token.length;
+      const links = sessionLinksOnRow(buffer([token, 'x done'], cols, [1]), 0, active);
+      assert.deepEqual(links.map(link => [link.text, link.session]), token.startsWith('mesh://') ? [[token + 'x', undefined]] : []);
+      assert.deepEqual(sessionLinksOnRow(buffer(['x'.repeat(cols), token], cols, [1]), 1, active), []);
+      assert.equal(sessionLinksOnRow(buffer([token], cols), 0, active).length, 1);
+    }
+  });
+
+  test('a complete token split by a soft wrap links on every occupied row', () => {
+    const sessions = [{ name: 'abcdef', created: 1 }, { name: 'abc', created: 2 }, { name: 'def', created: 3 }];
+    const rows = buffer(['mesh://abc', 'def'], 10, [1]);
+    const expected = [{ text: 'mesh://abcdef', start: [0, 0], end: [1, 2], kind: 'session', session: sessions[0] }];
+    assert.deepEqual(sessionLinksOnRow(rows, 0, sessions), expected);
+    assert.deepEqual(sessionLinksOnRow(rows, 1, sessions), expected);
+    assert.deepEqual(sessionLinksOnRow(buffer(['(abc', 'def)'], 4, [1]), 1, sessions),
+      [{ text: 'abcdef', start: [0, 1], end: [1, 2], kind: 'session', session: sessions[0] }]);
+    assert.deepEqual(sessionLinksOnRow(buffer(['mesh://abc', 'def'], 10), 0, sessions),
+      [{ text: 'mesh://abc', start: [0, 0], end: [0, 9], kind: 'session', session: sessions[1] }], 'a hard line break is a boundary');
+    assert.deepEqual(sessionLinksOnRow(buffer(['mesh://abc', 'def/file'], 10, [1]), 1, sessions), []);
+  });
+
+  test('a bounded wrapped lookup never links clipped token fragments', () => {
+    const rows = buffer(['ab', 'cd', 'ef', 'gh', 'ij', 'kl', 'mn'], 2, [1, 2, 3, 4, 5, 6]);
+    const sessions = [{name: 'abcdefghijkl', created: 1}, {name: 'cdefghijklmn', created: 2}];
+    assert.deepEqual(sessionLinksOnRow(rows, 0, sessions), []);
+    assert.deepEqual(sessionLinksOnRow(rows, 6, sessions), []);
+  });
+
+  test('links complete words at either side of a soft wrap separated by printed whitespace', () => {
+    const sessions = [{ name: 'bar', created: 1 }, { name: 'baz', created: 2 }];
+    const texts = (rows: string[], cols: number, y: number) =>
+      sessionLinksOnRow(buffer(rows, cols, [1]), y, sessions).map(link => link.text);
+    const trailing = ['foo bar ', 'baz more'];
+    assert.deepEqual(texts(trailing, 8, 0), ['bar']);
+    assert.deepEqual(texts(trailing, 8, 1), ['baz']);
+    const leading = ['foo bar', ' baz ok'];
+    assert.deepEqual(texts(leading, 7, 0), ['bar']);
+    assert.deepEqual(texts(leading, 7, 1), ['baz']);
+    // A wide character can leave one empty cell at the right edge. That is
+    // padding, not a printed space separating two words.
+    assert.deepEqual(texts(['foo bar', '完了'], 8, 0), []);
   });
 });

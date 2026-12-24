@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import { referenceMatches } from "./terminal-references.ts";
+import { isTrackerReference, referenceMatches } from "./terminal-references.ts";
 
 // Public xterm buffer shape used by this matcher; no private renderer/parser APIs.
 type CellPosition = [row: number, col: number];
 type TerminalCell = { getWidth(): number; getChars(): string };
 type TerminalLine = { length: number; isWrapped: boolean; getCell(x: number, cell?: TerminalCell): TerminalCell | undefined };
 export type TerminalBuffer = { getLine(y: number): TerminalLine | undefined };
-export type TerminalLink = { text: string; start: CellPosition; end: CellPosition; kind: "url" | "doc" | "dir" | "ref" };
+export type TerminalLink = { text: string; start: CellPosition; end: CellPosition; kind: "url" | "doc" | "dir" | "ref" | "session";
+  session?: { name: string; created: number } | null };
 type Continuation = { soft: boolean; lead: number };
 type Row = { text: string; cols: number[] };
 // What one hard join looks like on the page: the first word of the next row, what
@@ -298,6 +299,75 @@ export function referencesOnRow(buf: TerminalBuffer, y: number, known: (id: stri
     if (known(m.id)) found.push({ text: m.id, start: [y, start], end: [y, end], kind: "ref" });
   }
   return found;
+}
+
+/** Mesh session URIs and exact, currently active session names intersecting a buffer row. */
+export function sessionLinksOnRow(
+  buf: TerminalBuffer, y: number, activeSessions: readonly { name: string; created: number | null }[],
+): TerminalLink[] {
+  if (!buf.getLine(y)) return [];
+  // Only terminal-generated soft wraps can split a session token. Preserve
+  // printed whitespace, omitting unused cells (e.g. padding before a wide
+  // character which wrapped). Bound the lookup as for the other terminal links.
+  const joins = (row: number) => {
+    const next = buf.getLine(row + 1);
+    return next?.isWrapped === true && wrapContinuesWord(buf.getLine(row), next);
+  };
+  let first = y, last = y;
+  while (first > 0 && y - first < MAX_ROWS - 1 && joins(first - 1)) first--;
+  while (last - y < MAX_ROWS - 1 && joins(last)) last++;
+  const clippedBefore = joins(first - 1), clippedAfter = joins(last);
+  let logical = "";
+  const cells: CellPosition[] = [];
+  for (let r = first; r <= last; r++) {
+    const line = buf.getLine(r);
+    if (!line) break;
+    const row = readRow(line, true);
+    let length = row.text.length;
+    while (length > 0 && !line.getCell(row.cols[length - 1]!)?.getChars()) length--;
+    logical += row.text.slice(0, length);
+    for (const col of row.cols.slice(0, length)) cells.push([r, col]);
+  }
+  const found: TerminalLink[] = [];
+  // Match a whole token (including a URI's scheme), with the same surrounding
+  // punctuation as tracker references. The session name grammar is the one
+  // used by the session API: 1 to 48 ASCII letters, digits, underscores or dashes.
+  for (const word of logical.matchAll(/\S+/g)) {
+    const value = word[0];
+    if ((clippedBefore && word.index === 0) || (clippedAfter && word.index + value.length === logical.length)) continue;
+    const lead = value.match(/^[([{<"'`*]+/)?.[0].length ?? 0;
+    const tail = value.match(/[)\]}>"'`*.,;:!?]+$/)?.[0].length ?? 0;
+    const text = value.slice(lead, value.length - tail);
+    const explicit = text.startsWith("mesh://");
+    const name = explicit ? text.slice("mesh://".length) : text;
+    if (!/^[A-Za-z0-9_-]{1,48}$/.test(name)) continue;
+    // Reserve bare tracker IDs even before the tracker cache has loaded. An
+    // explicit URI can still name a session which uses this identifier.
+    if (!explicit && isTrackerReference(name)) continue;
+    const matches = activeSessions.filter((session) => session.name === name);
+    const match = matches.length === 1 ? matches[0] : undefined;
+    const session = match && typeof match.created === "number" && Number.isFinite(match.created) && match.created > 0
+      ? { name: match.name, created: match.created } : undefined;
+    if (!explicit && !session) continue;
+    const index = word.index + lead;
+    const start = cells[index], end = cells[index + text.length - 1];
+    if (!start || !end || y < start[0] || y > end[0] || end[0] - start[0] >= MAX_ROWS) continue;
+    found.push({ text, start, end, kind: "session", ...(session ? { session } : {}) });
+  }
+  return found;
+}
+
+// A space actually printed at either side of a soft wrap separates words.
+// Empty cells at the end of the earlier row can instead be padding, for
+// example when a wide character did not fit in its last column.
+function wrapContinuesWord(previous: TerminalLine | undefined, next: TerminalLine): boolean {
+  if (!previous) return true;
+  if (/^\s/.test(next.getCell(0)?.getChars() ?? "")) return false;
+  for (let x = previous.length - 1; x >= 0; x--) {
+    const chars = previous.getCell(x)?.getChars();
+    if (chars) return !/\s$/.test(chars);
+  }
+  return false;
 }
 
 // The character classes of the removed xterm WebLinksAddon, so a URL on one row ends
