@@ -1868,6 +1868,60 @@ let mcp_forge_watch binary forge () =
                 = 32
              && ok (Store.subscriptions store) = [])))
 
+let unregister_watch binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing ~backend_identity ->
+  let phase = ref Baseline in
+  let request, comment_link, _, calls, execute =
+    downstream_fixture forge ~phase ~withdraw:(fun () -> ()) in
+  let host = Option.get (Uri.host (Uri.of_string request)) in
+  let token_file = Filename.concat (tokens_of dir) host in
+  private_write token_file "fixture";
+  let second = match listed ~created:2 ~nonce:new_nonce with
+    | `List [`Assoc fields] -> `Assoc (("name", `String "second") :: List.remove_assoc "name" fields)
+    | _ -> assert false in
+  listing := `List (U.to_list !listing @ [second]);
+  let clock = Eio.Stdenv.clock env in
+  let time = ref 0. in
+  let backend, poll = Forge_watch_runtime.prepare ~now:(fun () -> !time) ~sw ~clock
+      ~conf_dir:dir ~identity:backend_identity ~wake:None ~execute
+      ~auto_approve:Runtime.Every_host () |> ok_string in
+  let address = serve_backend ~env ~sw config backend in
+  let token = Mesh_server_auth.Master_token.session_token_issue master ~name:"second" ~nonce:new_nonce in
+  let request_fields = [ ("request", `String request) ] in
+  let register rpc = ignore (watch_call rpc "register" request_fields |> U.member "watch_id" |> U.to_string) in
+  let unregister rpc = watch_call rpc "unregister" request_fields |> U.member "unregistered" |> U.to_int in
+  let messages rpc = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list
+      |> List.map (fun m -> U.member "text" m |> U.to_string) in
+  with_mcp binary ~env address (issue master ~nonce:old_nonce) (fun a ->
+      with_mcp binary ~env address token (fun b ->
+          register a;
+          register b;
+          Alcotest.(check int) "both sessions watch the request" 2
+            (List.length (ok (Store.subscriptions backend.store)));
+          let recipient_b =
+            Identity.of_json (`Assoc [ ("id", `String "second"); ("agent", `String "codex");
+                                       ("created", `Int 2) ]) |> Option.get in
+          Alcotest.(check bool) "A has a stored watch" true (ok (Store.has_recipient backend.store (identity 1)));
+          Alcotest.(check bool) "B has a stored watch" true (ok (Store.has_recipient backend.store recipient_b));
+          let before = !calls in
+          Sys.remove token_file;
+          Alcotest.(check int) "A unregisters even without credentials" 1 (unregister a);
+          Alcotest.(check int) "repeat reports no watch" 0 (unregister a);
+          Alcotest.(check bool) "A no longer has stored watch data" false
+            (ok (Store.has_recipient backend.store (identity 1)));
+          Alcotest.(check bool) "B retains stored watch data" true
+            (ok (Store.has_recipient backend.store recipient_b));
+          Alcotest.(check (list string)) "unregister never reads the forge" before !calls;
+          private_write token_file "fixture";
+          Alcotest.(check int) "B still watches" 1
+            (List.length (ok (Store.subscriptions backend.store)));
+          phase := New_events;
+          time := 60.;
+          poll ();
+          Alcotest.(check (list string)) "A receives no notices" [] (messages a);
+          Alcotest.(check (list string)) "B receives the new events"
+            [ "New comment: " ^ comment_link; "Request merged: " ^ request ] (messages b)))
+
 let change_notices binary forge () =
   with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing:_ ~backend_identity ->
   let phase = ref Baseline in
@@ -3200,6 +3254,8 @@ let () =
             (mcp_forge_watch binary Github);
           Alcotest.test_case "GitLab watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Gitlab);
+          Alcotest.test_case "GitHub unregister keeps the other session watching" `Quick (unregister_watch binary Github);
+          Alcotest.test_case "GitLab unregister keeps the other session watching" `Quick (unregister_watch binary Gitlab);
           Alcotest.test_case "GitHub changes reach the MCP inbox" `Quick (change_notices binary Github);
           Alcotest.test_case "GitLab changes reach the MCP inbox despite timeout" `Quick
             (change_notices binary Gitlab);
