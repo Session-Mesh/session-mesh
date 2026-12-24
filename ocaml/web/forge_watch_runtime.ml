@@ -227,32 +227,37 @@ type api_routes = {
 }
 
 let api_routes uri =
+  let github_repo host owner repo =
+    let host, prefix = if host = "github.com" then ("api.github.com", "") else (host, "/api/v3") in
+    (host, prefix ^ "/repos/" ^ owner ^ "/" ^ repo)
+  in
+  let issue host detail paged = Some { host; detail; singles = [ detail ]; paged; workflows = None } in
   match (Uri.host uri, String.split_on_char '/' (Uri.path uri)) with
-  | Some host, [ ""; owner; repo; "pull"; number ] ->
-      let host, prefix =
-        if host = "github.com" then ("api.github.com", "") else (host, "/api/v3")
-      in
-      let repo = prefix ^ "/repos/" ^ owner ^ "/" ^ repo in
+  | Some host, [ ""; owner; repo; "pull"; number ] when host <> "gitlab.com" ->
+      let host, repo = github_repo host owner repo in
       let pull = repo ^ "/pulls/" ^ number
       and issue = repo ^ "/issues/" ^ number in
       Some
         { host; detail = pull; singles = [ pull ]; workflows = Some (repo ^ "/actions/runs");
-          paged = [
-            issue ^ "/comments";
-            pull ^ "/comments";
-            pull ^ "/reviews";
-            issue ^ "/events";
-          ] }
-  | Some host, "" :: rest -> (
+          paged = [ issue ^ "/comments"; pull ^ "/comments"; pull ^ "/reviews"; issue ^ "/events" ] }
+  | Some host, [ ""; owner; repo; "issues"; number ] when host <> "gitlab.com" ->
+      let host, repo = github_repo host owner repo in
+      let detail = repo ^ "/issues/" ^ number in
+      issue host detail [ detail ^ "/comments"; detail ^ "/events" ]
+  | Some host, [ ""; owner; repo; "actions"; "runs"; number ] when host <> "gitlab.com" ->
+      let host, repo = github_repo host owner repo in
+      issue host (repo ^ "/actions/runs/" ^ number) []
+  | Some host, "" :: rest when host <> "github.com" -> (
       match List.rev rest with
-      | number :: "merge_requests" :: "-" :: project ->
+      | number :: ("merge_requests" | "issues" | "pipelines" as resource) :: "-" :: project ->
           let project = String.concat "%2F" (List.rev project) in
-          let mr =
-            "/api/v4/projects/" ^ project ^ "/merge_requests/" ^ number
-          in
-          Some
-            { host; detail = mr; singles = [ mr; mr ^ "/approvals" ]; workflows = None;
-              paged = [ mr ^ "/discussions"; mr ^ "/resource_state_events"; mr ^ "/pipelines" ] }
+          let detail = "/api/v4/projects/" ^ project ^ "/" ^ resource ^ "/" ^ number in
+          (match resource with
+          | "merge_requests" -> Some
+            { host; detail; singles = [ detail; detail ^ "/approvals" ]; workflows = None;
+              paged = [ detail ^ "/discussions"; detail ^ "/resource_state_events"; detail ^ "/pipelines" ] }
+          | "issues" -> issue host detail [ detail ^ "/notes"; detail ^ "/resource_state_events" ]
+          | _ -> issue host detail [])
       | _ -> None)
   | _ -> None
 

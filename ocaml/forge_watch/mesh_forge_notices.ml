@@ -16,6 +16,9 @@ let occurrences (snapshot : Mesh_forge_reads.snapshot) =
     (fun (event : Mesh_forge_reads.event) ->
       {
         Mesh_watch_store.key = event.stream ^ ":" ^ event.id;
-        text = description event.kind ^ ": " ^ event.url;
+        text = (match event.stream, event.kind with
+          | "issue-state", Transition "closed" -> "Issue closed"
+          | "issue-state", Transition ("opened" | "reopened") -> "Issue reopened"
+          | _ -> description event.kind) ^ ": " ^ event.url;
       })
     snapshot.events

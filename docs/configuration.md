@@ -65,9 +65,9 @@ its source code. The "Source code" link at the bottom of the sidebar is there fo
 
 ## Forge watch pilot
 
-An agent can ask Mesh to watch one GitHub pull request or GitLab merge request. Mesh requires
+An agent can ask Mesh to watch a GitHub pull request, issue or workflow run, or a GitLab merge request, issue or pipeline. Mesh requires
 the owner's approval, either in the page or through a configured automatic-watch policy,
-before reading a PR or MR. Token validation and metadata checks are separate operations.
+before reading the object. Token validation and metadata checks are separate operations.
 
 ### Enable it
 
@@ -172,7 +172,7 @@ Other forge hosts continue to use the private-file setup.
    If its credential file is unavailable, the answer is `forge_unconfigured`.
 2. If the account's automatic-watch policy grants the new request, the watch starts. Otherwise
    Mesh answers `pending`. The approval names the session, repository, number, host and account.
-   A pending request does not read the PR or MR.
+   A pending request does not read the forge object.
 3. The owner approves or refuses. On a desktop, the dialog can return after 60 seconds if the
    owner chooses Later. On a phone, open **Sessions > Decisions** and select the request. Choosing
    Later or closing the dialog keeps the request in Decisions without answering it.

@@ -238,7 +238,7 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
 
       // Dismissed: nothing is posted.
       await stop.click();
-      assert.deepEqual(dialogs, [`Stop watching ${watch.label}? The agent will no longer receive its comments and status events until you resume watching it.`]);
+      assert.deepEqual(dialogs, [`Stop watching ${watch.label}? The agent will no longer receive its notifications until you resume watching it.`]);
       await page.waitForTimeout(300);
       assert.deepEqual(revokes, []);
 

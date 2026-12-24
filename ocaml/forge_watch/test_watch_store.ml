@@ -36,6 +36,32 @@ let watch_of store ~recipient ~binding ~baseline =
   ignore (grant_pair store recipient binding);
   register store ~recipient ~binding ~baseline
 
+let standalone_observations () =
+  with_path (fun path ->
+    let store = ok (open_store path) in
+    Fun.protect ~finally:(fun () -> close store) (fun () ->
+      let owner = recipient 1. in
+      let issue = "https://github.com/team/repo/issues/7" in
+      let pipeline = "https://gitlab.com/team/repo/-/pipelines/7" in
+      let issue_watch = ok (watch_of store ~recipient:owner ~binding:issue ~baseline:[ occurrence "old" ]) in
+      ignore (grant_pair store owner pipeline);
+      let sample value = [ Mesh_forge_signals.Standalone_ci,
+        [ { Mesh_forge_signals.id = "7"; value; message = Some ("Pipeline " ^ value) } ] ] in
+      let ci_watch = ok (register store ~recipient:owner ~binding:pipeline ~baseline:[] ~signals:(sample "pending")) in
+      let deliveries watch = List.map (fun (d : delivery) -> d.event.text) (ok (pending store watch)) in
+      Alcotest.(check (list string)) "quiet issue baseline" [] (deliveries issue_watch);
+      Alcotest.(check (list string)) "quiet pipeline baseline" [] (deliveries ci_watch);
+      for _ = 1 to 2 do
+        ok (observe store issue_watch [ occurrence "old"; occurrence "new" ]);
+        ok (observe store ci_watch ~signals:(sample "running") [])
+      done;
+      Alcotest.(check (list string)) "new comment once" [ "New PR event new" ] (deliveries issue_watch);
+      Alcotest.(check (list string)) "new status once" [ "Pipeline running" ] (deliveries ci_watch);
+      ok (observe store ci_watch ~signals:(sample "failed") []);
+      ok (observe store ci_watch ~signals:(sample "running") []);
+      Alcotest.(check (list string)) "same status after a transition still notifies"
+        [ "Pipeline running"; "Pipeline failed"; "Pipeline running" ] (deliveries ci_watch)))
+
 let signal_history () =
   let open Mesh_forge_signals in
   with_path (fun path ->
@@ -1804,6 +1830,7 @@ let () =
         [
           Alcotest.test_case "baseline, crash, dedup and revocation" `Quick
             lifecycle;
+          Alcotest.test_case "standalone issue and pipeline deduplication" `Quick standalone_observations;
           Alcotest.test_case "signal baselines across migration, restart and resume" `Quick
             signal_history;
           Alcotest.test_case "adaptive polling across restart and resume" `Quick polling_schedule;

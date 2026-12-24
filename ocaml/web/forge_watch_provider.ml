@@ -7,17 +7,24 @@ let target uri =
      || Uri.fragment uri <> None || Uri.query uri <> [] || Uri.port uri <> None
   then None
   else
+    let number value make =
+      Option.bind (int_of_string_opt value) (fun n ->
+          if string_of_int n = value then make n else None)
+    in
     match host, String.split_on_char '/' (Uri.path uri) with
-    | Some host, [ ""; owner; repo; "pull"; number ] ->
-        Option.bind (int_of_string_opt number) (fun n ->
-            if string_of_int n = number then Mesh_forge_reads.github ~host ~owner ~repo n else None)
-    | Some host, "" :: rest -> (
+    | Some host, [ ""; owner; repo; ("pull" | "issues" as path); value ] when host <> "gitlab.com" ->
+        let object_kind = if path = "pull" then Mesh_forge_reads.Request else Issue in
+        number value (Mesh_forge_reads.github ~object_kind ~host ~owner ~repo)
+    | Some host, [ ""; owner; repo; "actions"; "runs"; value ] when host <> "gitlab.com" ->
+        number value (Mesh_forge_reads.github ~object_kind:Pipeline ~host ~owner ~repo)
+    | Some host, "" :: rest when host <> "github.com" -> (
         match List.rev rest with
-        | number :: "merge_requests" :: "-" :: project ->
-            Option.bind (int_of_string_opt number) (fun n ->
-                if string_of_int n = number then
-                  Mesh_forge_reads.gitlab ~host ~project:(String.concat "/" (List.rev project)) n
-                else None)
+        | value :: ("merge_requests" | "issues" | "pipelines" as path) :: "-" :: project ->
+            let object_kind = match path with
+              | "merge_requests" -> Mesh_forge_reads.Request
+              | "issues" -> Issue
+              | _ -> Pipeline in
+            number value (Mesh_forge_reads.gitlab ~object_kind ~host ~project:(String.concat "/" (List.rev project)))
         | _ -> None)
     | _ -> None
 

@@ -8,6 +8,7 @@ type stream =
   | Gitlab_approvals
   | Github_workflows
   | Gitlab_pipelines
+  | Standalone_ci
 
 type sample = { id : string; value : string; message : string option }
 
@@ -23,6 +24,7 @@ let streams =
     Gitlab_approvals;
     Github_workflows;
     Gitlab_pipelines;
+    Standalone_ci;
   ]
 
 let name = function
@@ -32,6 +34,7 @@ let name = function
   | Gitlab_approvals -> "gitlab-approvals"
   | Github_workflows -> "github-workflows"
   | Gitlab_pipelines -> "gitlab-pipelines"
+  | Standalone_ci -> "standalone-ci"
 
 let max_samples = 10_000
 

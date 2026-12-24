@@ -2127,8 +2127,8 @@ let watch_register_output (code, value) =
           "Too many watch requests are waiting for the owner, or the watch limit \
            is reached. Try again after the owner decides."
       | Api.Invalid_request ->
-          "The request is not a supported GitHub pull request or GitLab merge \
-           request URL (https, a host name, no port, query or fragment), or the account alias is invalid."
+          "The request is not a supported GitHub or GitLab pull request, merge request, issue, \
+           workflow run or pipeline URL (https, a host name, no port, query or fragment), or the account alias is invalid."
     in
     Ok
       {
@@ -2196,7 +2196,7 @@ let watch_group client =
   let register =
     Mcp_kit.Tool.make
       ~description:
-        "Ask to watch a GitHub pull request or GitLab merge request, by its \
+        "Ask to watch a GitHub pull request, issue or workflow run, or a GitLab merge request, issue or pipeline, by its \
          https URL. Use account only when the operator supplies a named credential alias. \
          The owner approves or refuses the request in Mesh (the \
          operator may approve requests for chosen forge hosts automatically, \
@@ -2205,7 +2205,7 @@ let watch_group client =
          later with the same URL and account selection to learn the decision, and do not ask the \
          owner in chat. Once approved, the answer is the watch id and the \
          request's new comments, state changes, observed pushes and target branch changes, \
-         approvals, and available CI results reach watch.inbox."
+         approvals, and available CI results reach watch.inbox. For issues, new comments and state changes; for CI runs, observed status and result changes."
       ~input_schema:
         (Mcp_kit.Schema.object_ ~additional_properties:false
            ~properties:[ ("request", Mcp_kit.Schema.string ()); ("account", Mcp_kit.Schema.string ()) ]
@@ -2235,8 +2235,8 @@ let watch_group client =
   let unregister =
     Mcp_kit.Tool.make
       ~description:
-        "Unregister this session's approved watches for a GitHub pull request or \
-         GitLab merge request by its HTTPS URL. Other sessions continue watching. \
+        "Unregister this session's approved watches for a GitHub pull request, issue or workflow run, \
+         or a GitLab merge request, issue or pipeline by its HTTPS URL. Other sessions continue watching. \
          Returns the number of watches removed, zero if this session has none."
       ~input_schema:
         (Mcp_kit.Schema.object_ ~additional_properties:false
@@ -2258,7 +2258,7 @@ let watch_group client =
   in
   Mcp_kit.Tool.group
     ~description:
-      "Watch pull and merge requests the owner approves in Mesh: register asks \
+      "Watch forge objects the owner approves in Mesh: register asks \
        for approval, unregister stops this session's watches, and inbox reads \
        the notifications of approved watches."
     "watch"
