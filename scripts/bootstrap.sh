@@ -48,7 +48,7 @@
 # - ppx_hook (MIT, Nomadic Labs; not released on opam): the fault-injection points of the OCaml
 #   tests (`let%hook`), a test-only dependency: only ocaml/fault_tests uses it, on an
 #   instrumented copy of the production sources, which do not use it.
-# - ocaml-github and ocaml-gitlab: the forge readers, with their hand-json
+# - ocaml-github and ocaml-gitlab: the forge readers, with their hand-json, json-response
 #   and rw-kind dependencies, are available from GitLab.
 # quint-connect (test only, the ITF replay of the ptyhost lifecycle) comes from
 # the pinned opam repository, as release 0.3.0 or later. It installs the
@@ -248,8 +248,9 @@ opam pin add --switch="$switch" --no-action --yes ppx_hook "$ppx_hook_source"
 forge_source="git+https://gitlab.com/nomadic-labs/ai-harness"
 opam pin add --switch="$switch" --no-action --yes hand-json.0.1.0 "$forge_source/hand-json.git#9e0d447037759d002991be22de3c85eb72efdfb0"
 opam pin add --switch="$switch" --no-action --yes rw-kind.0.1.0 "$forge_source/rw-kind.git#1e4018fb4943ef60aed265e44bb3f3e2920016d6"
-opam pin add --switch="$switch" --no-action --yes ocaml-gitlab.0.1.0 "$forge_source/ocaml-gitlab.git#72b7983961871adc051ece3884cf80e87a0bc7cd"
-opam pin add --switch="$switch" --no-action --yes ocaml-github.0.1.0 "$forge_source/ocaml-github.git#cca8e60baf3be683ab4212a26c42c8774e20db40"
+opam pin add --switch="$switch" --no-action --yes json-response.0.1.0 "$forge_source/json-response.git#f74d5fffb9c87ec1f5484fa2d6cd79af8042c6af"
+opam pin add --switch="$switch" --no-action --yes ocaml-gitlab.0.1.1 "$forge_source/ocaml-gitlab.git#bd7bfd8aa5b9c19d5e03683d75a00dc10c60b699"
+opam pin add --switch="$switch" --no-action --yes ocaml-github.0.2.0 "$forge_source/ocaml-github.git#b023c6517139208d7a87695642daa2ab1559ee99"
 # Switches prepared by earlier versions pin ocaml-quint-connect to a Git
 # revision. quint-connect conflicts with that package, so drop the stale pin
 # (this also removes the pinned package) before the dependency phase.

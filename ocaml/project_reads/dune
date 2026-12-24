@@ -5,4 +5,4 @@
 
 (library
  (name mesh_project_reads)
- (libraries eio eio.unix unix yojson digestif base64 ptime mesh_jsonl))
+ (libraries eio eio.unix unix yojson digestif base64 ptime mesh_jsonl ocaml-github ocaml-gitlab))
