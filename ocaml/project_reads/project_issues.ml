@@ -200,6 +200,12 @@ let hex_colour s =
 
 let rec take n = function x :: rest when n > 0 -> x :: take (n - 1) rest | _ -> []
 
+let column_of_state state reason =
+  if state = "open" || state = "opened" then Todo
+  else if state = "closed" && reason = Some "not_planned" then Cancelled
+  else if state = "closed" then Done
+  else Unknown_column
+
 let issue_of_row provider (repo : Repository.t) row =
   try
     let number =
@@ -234,13 +240,8 @@ let issue_of_row provider (repo : Repository.t) row =
             (take 20 people)
       | _ -> []
     in
-    let reason = Pyjson.get_or_null row "state_reason" in
-    let column =
-      if state = "open" || state = "opened" then Todo
-      else if state = "closed" && Pyjson.equal reason (str "not_planned") then Cancelled
-      else if state = "closed" then Done
-      else Unknown_column
-    in
+    let reason = match provider with Github -> Pyjson.string_member row "state_reason" | Gitlab -> None in
+    let column = column_of_state state reason in
     let description = Pyjson.get_or_null row (match provider with Github -> "body" | Gitlab -> "description") in
     let title = text (Pyjson.get_or_null row "title") 240 in
     let updated_at = text (Option.value (Pyjson.get row "updated_at") ~default:(str "")) 80 in
@@ -264,6 +265,66 @@ let issue_of_row provider (repo : Repository.t) row =
             number;
       }
   with Pyjson.Shape -> None
+
+let github_issue_of_row (repo : Repository.t) (row : Ocaml_github.Issue.row) =
+  let bounded n = Option.map (fun s -> text (str s) n) in
+  match row.number, bounded 80 row.state, bounded 240 row.title with
+  | Some number, Some state, Some title when number >= 1 && number < 1 lsl 53 ->
+      let updated_at = Option.value (bounded 80 row.updated_at) ~default:"" in
+      let identity =
+        match row.id with
+        | None -> `Null
+        | Some id ->
+            let node_char = function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '+' | '/' | '=' | ':' | '-' -> true | _ -> false in
+            let node_id = match row.node_id with
+              | Some s when Pyjson.is_ascii_set node_char ~min:1 ~max:240 s -> str s
+              | _ -> `Null in
+            `Assoc [ ("host", str repo.host); ("issue_id", str id);
+              ("node_id", node_id); ("project_id", `Null) ]
+      in
+      let labels = List.filter_map (fun label ->
+        Option.bind label (fun (label : Ocaml_github.Label.t) ->
+          Option.map (fun name ->
+            let colour = Option.bind label.color hex_colour in
+            `Assoc (("name", str name) :: (match colour with Some c -> [ "color", str c ] | None -> [])))
+            (bounded 240 label.name))) (take 32 row.labels) in
+      let assignees = List.filter_map (bounded 240) (take 20 row.assignees) in
+      let column = column_of_state state row.state_reason in
+      Some { number; identity; title; state; column; labels; assignees;
+        description = bounded 32768 row.body;
+        description_truncated = Option.fold ~none:false ~some:(fun s -> Pyjson.code_points s > 32768) row.body;
+        updated_at;
+        url = Printf.sprintf "https://%s/%s/issues/%d" repo.host repo.path number;
+      }
+  | _ -> None
+
+let gitlab_issue_of_row (repo : Repository.t) (row : Ocaml_gitlab.issue_page_row) =
+  let bounded n = Option.map (fun s -> text (str s) n) in
+  match row.ip_iid, bounded 80 row.ip_state, bounded 240 row.ip_title with
+  | Some number, Some state, Some title when number >= 1 && number < 1 lsl 53 ->
+      let updated_at = Option.value (bounded 80 row.ip_updated_at) ~default:"" in
+      let identity =
+        match row.ip_id with
+        | None -> `Null
+        | Some id -> `Assoc [ ("host", str repo.host); ("issue_id", str id);
+            ("node_id", `Null); ("project_id", Option.fold ~none:`Null ~some:str row.ip_project_id) ]
+      in
+      let labels = List.filter_map (fun label ->
+        let open Ocaml_gitlab in
+        Option.bind label (fun label ->
+          Option.map (fun name ->
+            let colour = Option.bind label.il_color hex_colour in
+            `Assoc (("name", str name) :: (match colour with Some c -> [ "color", str c ] | None -> [])))
+            (bounded 240 label.il_name))) (take 32 row.ip_labels) in
+      let assignees = List.filter_map (bounded 240) (take 20 row.ip_assignees) in
+      let column = column_of_state state None in
+      Some { number; identity; title; state; column; labels; assignees;
+        description = bounded 32768 row.ip_description;
+        description_truncated = Option.fold ~none:false ~some:(fun s -> Pyjson.code_points s > 32768) row.ip_description;
+        updated_at;
+        url = Printf.sprintf "https://%s/%s/-/issues/%d" repo.host repo.path number;
+      }
+  | _ -> None
 
 let issue_to_json i : json =
   `Assoc
@@ -334,55 +395,51 @@ let source t (c : context) =
   then refuse Refused Unknown_source;
   match Repository.of_source source with Ok r -> r | Error r -> raise (Refuse r)
 
-let percent_encode_all s =
-  let b = Buffer.create (String.length s * 2) in
-  String.iter
-    (fun c ->
-      match c with
-      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '.' | '-' | '~' -> Buffer.add_char b c
-      | c -> Buffer.add_string b (Printf.sprintf "%%%02X" (Char.code c)))
-    s;
-  Buffer.contents b
-
 let collect t (q : query) =
   let c = q.context in
   let before = source t c in
   let page = (q.page :> int) in
-  let program, endpoint =
-    match before.provider with
-    | Github ->
-        ( "gh",
-          Printf.sprintf "repos/%s/issues?state=all&sort=updated&direction=desc&per_page=%d&page=%d" before.path limit page )
-    | Gitlab ->
-        ( "glab",
-          Printf.sprintf "projects/%s/issues?scope=all&state=all&order_by=updated_at&sort=desc&per_page=%d&page=%d"
-            (percent_encode_all before.path) limit page )
-  in
-  let executable = Cli_runner.which ~path:(t.getenv "PATH") program in
-  let raw =
+  (* The provider CLI retains authentication and process isolation. The forge
+     library supplies the GET endpoint and decodes the JSON response. *)
+  let execute ~program ~prefix ~url ~headers:_ =
+    if not (String.starts_with ~prefix url) then
+      refuse Unavailable Issue_read_unavailable;
+    let endpoint = String.sub url (String.length prefix) (String.length url - String.length prefix) in
+    let executable = Cli_runner.which ~path:(t.getenv "PATH") program in
     match t.cli.run ~allow_list:true ~executable [ "api"; "--hostname"; before.host; "--method"; "GET"; endpoint ] with
-    | Ok v -> v
+    | Ok value -> Ok value
     | Error { Refusal.status = Unsupported; _ } -> refuse Unsupported Issue_cli_unavailable
     | Error _ -> refuse Unavailable Issue_read_unavailable
   in
-  let rows = match raw with `List rows when List.length rows <= limit -> rows | _ -> raise Pyjson.Shape in
+  let checked_page = function
+    | Ok rows when List.length rows <= limit -> rows
+    | _ -> raise Pyjson.Shape
+  in
   let partial = ref false in
-  let items =
-    List.filter_map
-      (fun row ->
-        match row with
-        | `Assoc _ -> (
-            if before.provider = Github && Pyjson.has_key row "pull_request" then None
-            else
-              match issue_of_row before.provider before row with
-              | Some i -> Some (issue_to_json i)
-              | None ->
-                  partial := true;
-                  None)
-        | _ ->
-            partial := true;
-            None)
-      rows
+  let project = function
+    | Some issue -> Some (issue_to_json issue)
+    | None -> partial := true; None
+  in
+  let items, row_count =
+    match before.provider with
+    | Github ->
+        let owner, repo = match String.split_on_char '/' before.path with
+          | [owner; repo] -> owner, repo | _ -> raise Pyjson.Shape in
+        let cfg = { Ocaml_github.Config.api_url = Ocaml_github.Config.default_api_url; owner; repo; token = "" } in
+        let get = execute ~program:"gh" ~prefix:(cfg.api_url ^ "/") in
+        let rows = checked_page Ocaml_github.(run_read_json ~get
+          (Issue.list_page_with_shapes cfg ~state:`All ~per_page:limit ~page ())) in
+        let items = List.filter_map (function
+          | _, Some { Ocaml_github.Issue.pull_request_present = true; _ } -> None
+          | row, Some { Ocaml_github.Issue.pull_request_present = false; updated_at_valid = true } -> project (Option.bind row (github_issue_of_row before))
+          | _ -> project None) rows in
+        items, List.length rows
+    | Gitlab ->
+        let cfg = { Ocaml_gitlab.base_url = "https://" ^ before.host; project = before.path; token = "" } in
+        let get = execute ~program:"glab" ~prefix:(cfg.base_url ^ "/api/v4/") in
+        let rows = checked_page Ocaml_gitlab.(run_read_json ~get (Issue.list_page cfg ~per_page:limit ~page)) in
+        let items = List.filter_map (fun row -> project (Option.bind row (gitlab_issue_of_row before))) rows in
+        items, List.length rows
   in
   if not (Repository.equal (source t c) before) then refuse Stale Source_changed;
   `Assoc
@@ -391,7 +448,7 @@ let collect t (q : query) =
       ("repository", str before.path);
       ("items", `List items);
       ("partial", `Bool !partial);
-      ("has_more", `Bool (List.length rows = limit && page < 20));
+      ("has_more", `Bool (row_count = limit && page < 20));
       ("page", `Int page);
       ("observed_at", str (iso_utc (t.now ())));
     ]
