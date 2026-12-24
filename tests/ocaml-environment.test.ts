@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {nativeProbe} from './native-probe.ts';
+
+const probe = nativeProbe('MESH_ENVIRONMENT_PROBE');
 
 function* sources(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, {withFileTypes: true})) {
@@ -17,9 +21,123 @@ function* sources(dir: string): Generator<string> {
   }
 }
 
+function readsEnvironment(source: string): boolean {
+  return execFileSync(probe, [], {input: source, encoding: 'utf8'}).trim() !== '';
+}
+
+test('the environment guard detects qualified, locally opened and aliased readers', () => {
+  for (const source of [
+    'open Sys\nlet lookup = getenv_opt', 'let open Unix in environment ()',
+    'Sys.getenv "HOME"', 'Unix . environment ()', 'Stdlib.Sys.(getenv_opt "HOME")',
+    'module A = Stdlib.Unix\nmodule B = A\nlet snapshot = B.environment',
+    'let module S = Sys in S.getenv_opt', 'UnixLabels.unsafe_environment ()',
+  ]) assert.equal(readsEnvironment(source), true, source);
+  assert.equal(readsEnvironment('let lookup = Context.getenv'), false);
+});
+
+test('a local open covers its entire expression', () => {
+  assert.equal(readsEnvironment('Sys.(let key = "HOME" in getenv_opt key)'), true);
+  assert.equal(readsEnvironment('module U = Unix\nlet () = U.(ignore (lazy ()); environment ())'), true);
+  assert.equal(readsEnvironment('Sys.(ignore ")"; getenv "HOME")'), true);
+  assert.equal(readsEnvironment('Sys.(ignore ()); getenv "HOME"'), false);
+  assert.equal(readsEnvironment('Sys.( (* ) (* ( *) *) getenv_opt "HOME")'), true);
+  assert.equal(readsEnvironment('let open! Stdlib.Sys in getenv_opt "HOME"'), true);
+  assert.equal(readsEnvironment('let open Sys in Context . (* injected *) getenv'), false);
+});
+
+test('an injected lookup stays qualified across whitespace', () => {
+  assert.equal(readsEnvironment('open Sys\nlet lookup = Context . getenv'), false);
+  assert.equal(readsEnvironment('Sys.(let lookup = Context . getenv in lookup)'), false);
+  assert.equal(readsEnvironment('let open Sys in let lookup = Context . getenv in getenv "HOME"'), true);
+});
+
+test('module aliases follow code tokens across comments', () => {
+  assert.equal(readsEnvironment('(* module Context = Sys *) let lookup = Context.getenv'), false);
+  assert.equal(readsEnvironment('let text = "module Context = Sys" in Context.getenv'), false);
+  assert.equal(readsEnvironment('module U = (* note *) Sys\nlet home = U.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module U = Stdlib.(* note *)Unix\nlet snapshot = U.environment'), true);
+});
+
+test('quoted strings cannot hide or invent environment readers', () => {
+  assert.equal(readsEnvironment('let text = {|"|}\nlet home = Sys.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('let text = {note|Sys.getenv "HOME" |} (* |note}'), false);
+  assert.equal(readsEnvironment('let text = {|module Context = Sys|} in Context.getenv'), false);
+});
+
+test('bracket local opens end at the matching delimiter', () => {
+  assert.equal(readsEnvironment('Sys.[getenv "HOME"]'), true);
+  assert.equal(readsEnvironment('Sys.[| getenv "X" |]'), true);
+  assert.equal(readsEnvironment('Sys.[[1]; [2]]; getenv "X"'), false);
+  assert.equal(readsEnvironment('Sys.[| (getenv_opt "X") |]; Context.getenv'), true);
+});
+
+test('let open ends with its expression', () => {
+  for (const rhs of ['let open Sys in getcwd ()', '(let open Sys in getcwd ())']) {
+    assert.equal(readsEnvironment('let cwd = ' + rhs + '\nlet getenv _ = None'), false);
+  }
+  assert.equal(readsEnvironment('open Sys\nlet cwd = getcwd ()\nlet lookup = getenv'), true);
+});
+
+test('local modules cannot hide explicit Stdlib paths', () => {
+  const local = 'module Sys = struct let getenv_opt _ = None end\n';
+  assert.equal(readsEnvironment(local + 'let lookup = Sys.getenv_opt'), false);
+  assert.equal(readsEnvironment(local + 'let lookup = Stdlib.Sys.getenv_opt'), true);
+  assert.equal(readsEnvironment(local + 'module S = Stdlib.Sys let lookup = S.getenv_opt'), true);
+});
+
+test('Stdlib namespace aliases follow module bindings and scopes', () => {
+  assert.equal(readsEnvironment('Unix.unsafe_getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module S = Stdlib let home = S.Sys.getenv "HOME"'), true);
+  assert.equal(readsEnvironment('module S = Stdlib module T = S module U = T.Sys let f = U.getenv'), true);
+  assert.equal(readsEnvironment('let module S = Stdlib in S.Sys.(getenv_opt "HOME")'), true);
+  assert.equal(readsEnvironment('module S = Stdlib let f = let module S = Context in S.Sys.getenv'), false);
+});
+
+test('value bindings shadow open readers only within their lexical scope', () => {
+  for (const body of [
+    'let getenv _ = None let f = getenv',
+    'let f = let getenv = Context.getenv in getenv "HOME"',
+    'let rec getenv x = getenv x',
+    'let f (getenv, _) = getenv "HOME"',
+    'let f = function Some getenv -> getenv "X" | None -> None',
+    'let f = let* getenv = source in getenv "X"',
+  ]) assert.equal(readsEnvironment('open Sys\n' + body), false, body);
+  for (const body of [
+    'let getenv = getenv',
+    'let f ?(getenv = getenv) () = getenv',
+    'let f = function Some getenv -> getenv | None -> getenv',
+    'let f getenv = getenv let g = getenv',
+    'let getenv _ = None open Sys let g = getenv',
+  ]) assert.equal(readsEnvironment('open Sys\n' + body), true, body);
+});
+
+test('opening Stdlib restores Sys only in the opened scope', () => {
+  const local = 'module Sys = struct let getenv _ = "" end\nmodule S = Stdlib\n';
+  for (const body of [
+    'open! Stdlib let home = Sys.getenv "HOME"',
+    'open S let lookup = Sys.getenv_opt',
+    'let lookup = let open S in Sys.getenv',
+    'let lookup = Stdlib.(Sys.getenv)',
+    'let lookup = let open! Stdlib in let module U = Sys in U.getenv',
+  ]) assert.equal(readsEnvironment(local + body), true, body);
+  for (const body of [
+    'let value = S.(1) let lookup = Sys.getenv',
+    'module M = struct open Stdlib end let lookup = Sys.getenv',
+    'open Stdlib module Sys = Context let lookup = Sys.getenv',
+  ]) assert.equal(readsEnvironment(local + body), false, body);
+});
+
+test('nested module scopes restore aliases and opens', () => {
+  assert.equal(readsEnvironment('module M = struct open Sys end let getenv _ = None'), false);
+  assert.equal(readsEnvironment('module M = struct module A = Sys end let f = A.getenv'), false);
+  assert.equal(readsEnvironment('module A = Sys module M = struct module A = Context end let f = A.getenv'), true);
+  assert.equal(readsEnvironment('include Unix let capture = environment'), true);
+});
+
 test('only the environment registry reads the process environment', () => {
-  const readers = [...sources('ocaml')].filter(file =>
-    /\b(?:Sys|Unix|UnixLabels)\s*\.\s*(?:getenv(?:_opt)?|secure_getenv|environment|unsafe_environment)\b/.test(readFileSync(file, 'utf8')));
+  const files = [...sources('ocaml')];
+  assert.ok(files.length > 0);
+  const readers = execFileSync(probe, files, {encoding: 'utf8'}).split('\n').filter(Boolean);
   const allowed = readFileSync('tests/ocaml-environment-readers.txt', 'utf8').split('\n').filter(Boolean);
   assert.deepEqual(allowed, [], 'The migration list must stay empty');
   assert.deepEqual(readers.sort(), [], 'Move new reads to Mesh_environment and remove converted paths');

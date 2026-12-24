@@ -50,3 +50,4 @@ MESH_SESSIONS_CMD mesh_sessions/bin/mesh_sessions_main.exe
 MESH_DEMO_MAINTAIN_CMD bin/mesh_demo_maintain_main.exe
 MESH_RUNNER_CMD runner/bin/mesh_runner_main.exe
 MESH_CLIENT_CMD client/bin/mesh_client_main.exe
+MESH_ENVIRONMENT_PROBE base/environment/test/environment_probe.exe

@@ -1,0 +1,8 @@
+(executable
+ (name environment_probe)
+ (modules environment_probe)
+ (libraries compiler-libs.common))
+
+(alias
+ (name runtest)
+ (deps environment_probe.exe))
