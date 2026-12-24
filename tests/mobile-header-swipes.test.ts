@@ -68,22 +68,22 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.equal(await p.evaluate(() => active.id), 'swipe-a');
     assert.deepEqual(await p.evaluate(() => (window as any).__sent), []);
     await p.evaluate(() => new Promise<void>(resolve => active.term.write(Array.from({length: 150}, (_, i) => 'selectable row ' + i + '\r\n').join(''), resolve)));
-    const viewport = p.locator('.pane.active .xterm-viewport');
+    const position = () => p.evaluate(() => active.term._core._viewport._scrollableElement.getScrollPosition().scrollTop);
     await p.evaluate(() => active.term.scrollToBottom());
     await p.waitForFunction(() => {
-      const el = active.termEl.querySelector('.xterm-viewport');
-      return el.scrollHeight > el.clientHeight && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+      const b = active.term.buffer.active;
+      return b.baseY > 0 && b.viewportY === b.baseY;
     });
-    const scrollBefore = await viewport.evaluate(el => el.scrollTop);
+    const scrollBefore = await position();
     let scrollAtRelease = 0;
     await touchSequence(p, [[{x:20,y:300}],[{x:32,y:312}],[{x:105,y:300}]], {stepDelay: 30, beforeEnd: async () => {
       assert.equal(await drawer(p), false, 'edge navigation commits on release');
-      scrollAtRelease = await viewport.evaluate(el => el.scrollTop);
+      scrollAtRelease = await position();
     }});
     assert.ok(scrollAtRelease < scrollBefore, JSON.stringify({scrollBefore, scrollAtRelease}));
     assert.equal(await drawer(p), true, 'small vertical movement does not cancel edge navigation');
     await p.waitForTimeout(250);
-    assert.equal(await viewport.evaluate(el => el.scrollTop), scrollAtRelease,
+    assert.equal(await position(), scrollAtRelease,
       'opening Sessions does not continue terminal scroll momentum');
   },
   'AC-2': async p => {
