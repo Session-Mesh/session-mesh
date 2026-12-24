@@ -4,7 +4,11 @@
 let run operation =
   ignore (Unix.umask 0o077);
   try
-    let directory = Sys.getenv "MESH_CONF_DIR" in
+    let directory =
+      match Mesh_environment.read Mesh_environment.conf_dir with
+      | Some directory -> directory
+      | None -> raise Not_found
+    in
     if Filename.is_relative directory then
       invalid_arg "relative configuration directory";
     let result =

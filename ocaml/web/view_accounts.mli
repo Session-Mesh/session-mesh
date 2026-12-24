@@ -54,6 +54,7 @@ val create :
     [hub] must be started. *)
 
 val refresh : t -> (unit, [ `Protection_unavailable ]) result
+val refresh_traced : int option -> t -> (unit, [ `Protection_unavailable ]) result
 (** [refresh_document_account_protection]: the aliases read again when their
     files changed since the last refresh (always, the first time), the
     protected folders given to [apply]. {b post} [Error] (the 503 "Protected

@@ -941,6 +941,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       in
       Sys.set_signal Sys.sigterm request_stop;
       Sys.set_signal Sys.sigint request_stop;
+      (() [@mesh.profile.install]);
       (* the last step before serving: every approved request scheduled. A
          failure of any step above exited before it, leaving them approved. *)
       Option.iter (fun (o : owned) -> o.start ()) owned;

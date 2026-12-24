@@ -22,6 +22,24 @@ function invoke(dir: string, mode: string, input = '') {
 }
 
 describe('flow journal helper', {skip}, () => {
+  test('requires an absolute configuration directory for reads and writes', () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-flow-conf-'));
+    try {
+      for (const dir of [undefined, '', '.']) {
+        for (const flag of ['--flow-read', '--flow-write']) {
+          const result = spawnSync(helper, [flag], {
+            cwd, input: JSON.stringify(event('one')), encoding: 'utf8',
+            env: {MESH_CONF_DIR: dir, HOME: cwd, PATH: process.env.PATH},
+          });
+          assert.equal(result.status, 1);
+          assert.equal(result.stdout, '');
+          assert.equal(result.stderr, 'mesh-history: flow journal unavailable\n');
+        }
+      }
+      assert.deepEqual(fs.readdirSync(cwd), []);
+    } finally { fs.rmSync(cwd, {recursive: true, force: true}); }
+  });
+
   test('retains bounded metadata, including session incarnations, and rejects bodies', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-flow-'));
     try {

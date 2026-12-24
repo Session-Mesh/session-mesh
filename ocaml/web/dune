@@ -4,6 +4,7 @@
 
 (library
  (name mesh_web_front)
+ (instrumentation (backend mesh_profile))
  (optional)
  (wrapped false)
  (modules
