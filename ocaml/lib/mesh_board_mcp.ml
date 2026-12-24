@@ -2232,13 +2232,39 @@ let watch_group client =
             | _ -> invalid_request ())
         | _ -> invalid_request ())
   in
+  let unregister =
+    Mcp_kit.Tool.make
+      ~description:
+        "Unregister this session's approved watches for a GitHub pull request or \
+         GitLab merge request by its HTTPS URL. Other sessions continue watching. \
+         Returns the number of watches removed, zero if this session has none."
+      ~input_schema:
+        (Mcp_kit.Schema.object_ ~additional_properties:false
+           ~properties:[ ("request", Mcp_kit.Schema.string ()) ] ~required:[ "request" ] ())
+      ~output_schema:agent_output_schema "unregister" (fun arguments ->
+        match arguments with
+        | `Assoc [ ("request", (`String _ as request)) ] ->
+            Result.bind
+              (Client.forge_watch client [ ("op", `String "unregister"); ("request", request) ])
+              (fun value ->
+                match value with
+                | `Assoc fields -> (
+                    match List.assoc_opt "unregistered" fields with
+                    | Some (`Int 0) -> agent_output "This session has no watch on this request." value
+                    | Some (`Int n) when n > 0 -> agent_output "Watch unregistered." value
+                    | _ -> Error "forge watch service returned an invalid unregister answer")
+                | _ -> Error "forge watch service returned an invalid unregister answer")
+        | _ -> Error "Expected a request URL")
+  in
   Mcp_kit.Tool.group
     ~description:
       "Watch pull and merge requests the owner approves in Mesh: register asks \
-       for approval, inbox reads the notifications of approved watches."
+       for approval, unregister stops this session's watches, and inbox reads \
+       the notifications of approved watches."
     "watch"
     [
       register;
+      unregister;
       command ~description:"Read forge notifications of this session's approved watches."
         "inbox" None "Forge notifications.";
       command ~description:"Acknowledge this session's forge notification."

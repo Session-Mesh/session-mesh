@@ -612,6 +612,32 @@ let decide t ~id ~allow ~now =
             move ~stopped:refused_after_stop db grant ~state:`Revoked ~automatic:false ~now
           else move ~stopped:not_stopped db grant ~state:`Refused ~automatic:false ~now))
 
+let delete_watch db watch =
+  List.iter
+    (fun table ->
+      exec db (Printf.sprintf "DELETE FROM %s WHERE watch=?" table) [ text watch ])
+    [ "notices"; "events"; "watch_titles" ];
+  exec db "DELETE FROM watches WHERE id=?" [ text watch ]
+
+let unregister t ~recipient ~url =
+  transaction t (fun db ->
+      let matches grant =
+        Option.map fst (Mesh_forge_watch_api.selection grant.request) = Some url
+      in
+      let removed =
+        grant_where db "recipient_key=? AND state='granted'"
+          [ text (recipient_key recipient) ]
+        |> List.filter matches
+      in
+      List.iter (fun grant ->
+          let id = grant.grant_id in
+          query db "SELECT id FROM watches WHERE grant_id=?" [ text id ]
+          |> List.iter (function
+              | [| Db.Data.TEXT watch |] -> delete_watch db watch
+              | _ -> raise (Failure Storage));
+          exec db "DELETE FROM grants WHERE id=?" [ text id ]) removed;
+      removed)
+
 let revoke_grant t ~id ~now =
   transaction t (fun db ->
       let now = finite now in
@@ -823,12 +849,7 @@ let evict_inactive db =
     if Int64.of_int (List.length evictable) < excess then raise (Failure Limit);
     evictable
     |> List.iter (function
-      | [| Db.Data.TEXT watch |] ->
-          List.iter
-            (fun table ->
-              exec db (Printf.sprintf "DELETE FROM %s WHERE watch=?" table) [ text watch ])
-            [ "notices"; "events"; "watch_titles" ];
-          exec db "DELETE FROM watches WHERE id=?" [ text watch ]
+      | [| Db.Data.TEXT watch |] -> delete_watch db watch
       | _ -> raise (Failure Storage))
   end
 

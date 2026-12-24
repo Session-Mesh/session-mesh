@@ -300,9 +300,21 @@ let register b ~recipient ~account text =
           | Ok watch -> ok [ ("watch_id", `String (Store.id watch)) ]
           | Error e -> failure e))
 
+let unregister b ~recipient text =
+  match Forge_watch_provider.canonical text with
+  | None -> refusal Api.Invalid_request
+  | Some request -> (
+      match mutate b (fun () -> Store.unregister b.store ~recipient ~url:request.binding) with
+      | Error e -> storage_error e
+      | Ok removed ->
+          List.iter b.disconnect removed;
+          ok [ ("unregistered", `Int (List.length removed)) ])
+
 let reply b ~recipient fields =
   match List.sort compare fields with
   | [ ("op", `String "status") ] -> ok [ ("available", `Bool true) ]
+  | [ ("op", `String "unregister"); ("request", `String text) ] ->
+      unregister b ~recipient text
   | [ ("op", `String "register"); ("request", `String text) ] ->
       register b ~recipient ~account:None text
   | [ ("account", `String alias); ("op", `String "register"); ("request", `String text) ] -> (
