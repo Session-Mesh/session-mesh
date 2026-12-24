@@ -18,6 +18,7 @@ import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
 import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, TEST_RUNNERS_GUARD, TEST_RUNNERS_CAPACITY, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, leaksQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
+import {partition} from '../.github/scripts/chromium-shards.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
@@ -824,11 +825,12 @@ describe('the public CI as committed', () => {
       const body = step.map((line) => line.raw).join('\n');
       for (const needle of ['MESH_REQUIRE_BROWSER=1',
         "grep -lZE 'MESH_CHROMIUM|terminal-browser-lib' -- tests/*.test.ts", 'xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST --',
-        'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail', 'wc -c <',
-        'loads[best]=$((loads[best] + weights[index]))', 'best == SHARD',
-        "grep -qx '# skipped 0'", "grep -Eqx '# pass [1-9][0-9]*'"]) {
+        'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail',
+        'node --experimental-strip-types .github/scripts/run-chromium.ts "${candidates[@]}"']) {
         assert.ok(body.includes(needle), `${needle} missing from the step`);
       }
+      const runner = fs.readFileSync(path.join(ROOT, '.github/scripts/run-chromium.ts'), 'utf8');
+      assert.ok(runner.includes('/^# skipped 0$/m') && runner.includes('/^# pass [1-9]\\d*$/m'));
       const tests = fs.readdirSync(path.join(ROOT, 'tests')).filter((file) => file.endsWith('.test.ts'));
       const source = (file: string): string => fs.readFileSync(path.join(ROOT, 'tests', file), 'utf8');
       const needsChromium = tests.filter((file) => /MESH_CHROMIUM|terminal-browser-lib/.test(source(file)));
@@ -871,23 +873,14 @@ describe('the public CI as committed', () => {
       const read = (file: string) => fs.readFileSync(path.join(ROOT, 'tests', file), 'utf8');
       const candidates = files.filter(file => /MESH_CHROMIUM|terminal-browser-lib/.test(read(file)))
         .filter(file => !/MESH_NATIVE_PTYHOST/.test(read(file))).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-      const weights = candidates.map(file => Buffer.byteLength(read(file)));
-      const shardCount = 4;
-      const loads = Array(shardCount).fill(0);
-      const shards = Array.from({length: shardCount}, () => [] as string[]);
-      weights.map((weight, index) => ({weight, index}))
-        .sort((a, b) => b.weight - a.weight || a.index - b.index)
-        .forEach(({weight, index}) => {
-          const shard = loads.indexOf(Math.min(...loads));
-          loads[shard]! += weight;
-          shards[shard]!.push(candidates[index]!);
-        });
-      assert.ok(shards.every(shard => shard.length > 0));
-      assert.deepEqual(shards.flat().sort(), [...candidates].sort());
-      assert.equal(new Set(shards.flat()).size, candidates.length);
-      const alphaLoads = Array(shardCount).fill(0);
-      weights.forEach((weight, index) => { alphaLoads[index % shardCount]! += weight; });
-      assert.ok(Math.max(...loads) <= Math.max(...alphaLoads), 'weighted assignment should not increase the modeled largest shard');
+      const paths = candidates.map(file => 'tests/' + file);
+      const plan = partition(paths, 4);
+      const assigned = plan.flatMap(shard => shard.files);
+      assert.ok(plan.every(shard => shard.files.length > 0));
+      assert.deepEqual(assigned.sort(), [...paths].sort());
+      assert.equal(new Set(assigned).size, paths.length);
+      const loads = plan.map(shard => shard.weight);
+      assert.ok(Math.max(...loads) <= 1.1 * Math.min(...loads), 'balance the estimated duration across shards');
     });
 
     test(`${name} partitions all Node files and gates the required check`, () => {

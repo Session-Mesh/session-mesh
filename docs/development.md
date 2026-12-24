@@ -795,10 +795,37 @@ pull requests and manual runs.
 
 The four Chromium shards can also use the VM pool. Reserve the first two idle VM slots for the
 frontend matrix, then allocate up to four additional idle slots to Chromium in shard order
-2, 0, 3, 1, prioritising the longest shards from measured runs. For merge groups, shard 2
-runs on GitHub-hosted Ubuntu to isolate its server startup tests. Its VM slot stays reserved
+2, 0, 3, 1. For merge groups, shard 2 runs on GitHub-hosted Ubuntu. Its VM slot stays reserved
 and the other shards retain their positions. Both matrices share one hosted
 capacity lookup when the native report is incomplete or comes from an earlier attempt.
+
+**Diagnosing a Chromium shard.** Each shard runs two files at a time. Search the job log for
+`chromium-file` on stderr. Each start names the file and Node PID. The final record reports
+`pass`, `fail`, `timeout` or `cancelled` and elapsed milliseconds, including setup and teardown.
+TAP on stdout is grouped by file at completion. A file that reaches ten minutes fails the shard. The runner
+stops its process group and any detached descendants visible in the process snapshot, then
+continues with the remaining files. A nonzero exit, skipped tests or no passing tests in a
+file also fail the shard. The whole job still has a 45-minute limit.
+
+The workflow discovers files from source on every run. All four jobs use the same
+[`chromium-durations.json`](../.github/scripts/chromium-durations.json) snapshot to assign
+the longest files first to the lightest shard. Files without history use their byte size
+times the median measured milliseconds per byte. The initial weights approximate file
+durations by summing top-level TAP durations per file and taking the median across two or
+three completed samples from runs 51440341721, 51451423154 and 51536035635. Nested cases
+are already included in their suite. Files with ambiguous TAP boundaries use the fallback.
+
+To refresh the snapshot, download logs from several recent runs of the same revision.
+Use one copy of each Chromium job log. From the repository root, run
+
+```sh
+cat chromium-logs/*.log | node --experimental-strip-types .github/scripts/chromium-shards.ts > durations.new.json
+diff -u .github/scripts/chromium-durations.json durations.new.json
+```
+
+Only files with at least three successful measurements get a new median. Review changes
+and remove obsolete paths before replacing the snapshot. A timing update can move files
+between shards. Compare elapsed job times by runner pool before changing the matrix size.
 
 **Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
 `ci-runner-capacity` environment holds only the resulting non-sensitive variable. No credential is
