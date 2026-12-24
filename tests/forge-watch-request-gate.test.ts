@@ -86,6 +86,28 @@ describe('forge watch request description', () => {
       {session: 'review', agent: 'codex', target: 'example/project#42', host: 'github.com'}]]);
   });
 
+  test('it identifies standalone objects by their canonical URL', () => {
+    const url = 'https://github.com/example/project/actions/runs/42';
+    const workflow = request(42, {request: url});
+    assert.ok(validForgeWatchRequest(workflow));
+    describeForgeWatchRequest(workflow, (key, params) => {
+      assert.equal(key, 'forgeWatch.ciRequestDescription');
+      assert.equal(params?.target, url);
+      return '';
+    });
+  });
+
+  test('named pipeline approval describes CI status and result changes', () => {
+    const url = 'https://gitlab.com/group/repo/-/pipelines/42';
+    const pipeline = request(42, {request: url, host: 'gitlab.com', account: 'work'});
+    describeForgeWatchRequest(pipeline, (key, params) => {
+      assert.equal(key, 'forgeWatch.namedCiRequestDescription');
+      assert.equal(params?.target, url);
+      assert.equal(params?.account, 'work');
+      return '';
+    });
+  });
+
   test('it passes the exact named account to the catalog', () => {
     const named = request(42, {account: 'work_a-9'});
     assert.ok(validForgeWatchRequest(named));

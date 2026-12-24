@@ -140,11 +140,11 @@ the log. Each item:
 | `id` | string | 32 lowercase hexadecimal digits: the request, in the decision route below. A request made again after the owner stopped the watch has a new id, so a decision on an earlier request never applies to it. |
 | `state` | `"pending"` | Only pending requests are listed. |
 | `recipient` | `{id, created, agent}` | The session incarnation that asked: its name, its `created` stamp and its agent. |
-| `request` | string | The pull or merge request URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
+| `request` | string | The forge object URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
 | `host` | string | The lowercase forge hostname. |
 | `account` | string, optional | The named credential selected for this watch. Omitted for the legacy implicit credential. |
 | `repository` | string | `owner/repo` (GitHub) or the project path (GitLab). |
-| `number` | integer | The pull or merge request number. |
+| `number` | integer | The object number or CI run ID. |
 | `created` | number | When the request was first made, in seconds; for a request made again after a stop, when it was made again. |
 
 A request stays listed until the owner decides it, or until it is pruned after its session

@@ -344,18 +344,20 @@ with another credential.
   sandbox may block its local connection to the mesh or hide `MESH_SESSION_TOKEN` from the shell;
   without the token, do not run it.
 
-## Watch a pull or merge request
+## Watch a forge request, issue or CI run
 
-When Mesh advertises `watch`, call `watch.register` with the GitHub pull request or
-GitLab merge request URL. If the operator provides a named forge account, pass its alias
+When Mesh advertises `watch`, call `watch.register` with the canonical HTTPS URL of a GitHub pull request, issue or workflow run, or a GitLab merge request, issue or pipeline. If the operator provides a named forge account, pass its alias
 as `account`. If the answer is `pending`, the owner must approve it in Mesh. Call
 `watch.register` again later with the same URL and account selection, and do not ask in chat. `refused` means the owner said no;
 `forge_unconfigured` means Mesh has no credential for that host and account selection. If the owner stops a watch,
 its notices stop; the owner can resume it, and a new `watch.register` asks the owner again.
 If a watch reaches its event history limit, Mesh stops it and `watch.inbox` gives one notice
 saying so; a new `watch.register` asks the owner again.
+To stop watching a forge object, call `watch.unregister` with its URL. It removes this session's
+approved watches across account selections and returns the number removed in `unregistered`
+(zero when there are none). Other sessions continue watching.
 The first successful read establishes a baseline. Later comments, state changes, observed
-pushes and target branch changes, approvals, and available CI results appear in `watch.inbox`.
+pushes and target branch changes, approvals, and available CI results appear in `watch.inbox`. Issue watches report new comments and state changes; standalone CI watches report observed status and result changes.
 An approved inbox wake also points you to `mail.inbox`, where forge notifications have their
 own field.
 Each notice identifies the kind of event and links to the forge. Use

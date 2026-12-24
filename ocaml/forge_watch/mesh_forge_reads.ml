@@ -1,9 +1,11 @@
 (* SPDX-License-Identifier: AGPL-3.0-or-later *)
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
+type object_kind = Request | Issue | Pipeline
+
 type target =
-  | Github of { host : string; owner : string; repo : string; number : int }
-  | Gitlab of { host : string; project : string; number : int }
+  | Github of { host : string; owner : string; repo : string; number : int; object_kind : object_kind }
+  | Gitlab of { host : string; project : string; number : int; object_kind : object_kind }
 
 let alnum = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> true | _ -> false
 
@@ -20,15 +22,15 @@ let valid_host host =
          && String.for_all (fun c -> alnum c || c = '-') label)
        (String.split_on_char '.' host)
 
-let github ~host ~owner ~repo number =
+let github ?(object_kind = Request) ~host ~owner ~repo number =
   if valid_host host && segment owner && segment repo && number > 0 then
-    Some (Github { host; owner; repo; number })
+    Some (Github { host; owner; repo; number; object_kind })
   else None
 
-let gitlab ~host ~project number =
+let gitlab ?(object_kind = Request) ~host ~project number =
   let parts = String.split_on_char '/' project in
   if valid_host host && List.length parts >= 2 && List.for_all segment parts && number > 0
-  then Some (Gitlab { host; project; number })
+  then Some (Gitlab { host; project; number; object_kind })
   else None
 
 type kind = Comment | Transition of string
@@ -46,26 +48,22 @@ type executor =
   body:string option -> (string, string) result
 
 let ( let* ) = Result.bind
-let field name = function `Assoc xs -> List.assoc_opt name xs | _ -> None
-let string name json = match field name json with Some (`String s) -> Some s | _ -> None
 let required value = Option.to_result ~none:Invalid_response value
 
-let id json =
-  match field "id" json with
-  | Some (`Int i) when i > 0 -> Ok (string_of_int i)
-  | Some (`Intlit s) when String.length s <= 20 -> (
-      match Int64.of_string_opt s with
-      | Some i when i > 0L && Int64.to_string i = s -> Ok s
-      | _ -> Error Invalid_response)
-  | _ -> Error Invalid_response
-
-let event ~stream ~time ~kind ~url json =
-  let* id = id json in
-  let* time = required (string time json) in
+let event_fields ~stream ~kind ~url id time =
+  let* id = id in
+  let* time = required time in
   match Ptime.of_rfc3339 time with
   | Ok (at, _, consumed) when consumed = String.length time ->
       Ok (Some { stream; id; at; kind; url = url id })
   | _ -> Error Invalid_response
+
+let signed_id = function
+  | Some raw -> (
+      match Int64.of_string_opt raw with
+      | Some id when id > 0L && Int64.to_string id = raw -> Ok raw
+      | _ -> Error Invalid_response)
+  | None -> Error Invalid_response
 
 let traverse read input =
   let rec loop acc = function
@@ -77,36 +75,20 @@ let traverse read input =
   loop [] input
 
 let one parse json = Result.map Option.to_list (parse json)
-let list = function `List items -> Ok items | _ -> Error Invalid_response
-
-let parse_body body =
-  try Ok (Yojson.Safe.from_string body) with Yojson.Json_error _ -> Error "Invalid JSON"
-
 let page_size = 100
 let page_limit = 100
 
-let pages ?(items = list) ?(query = "") get path parse =
+let pages ~items get parse =
   let rec loop acc page =
     if page > page_limit then Error Incomplete_read
     else
-      let* json = get (Printf.sprintf "%s?%sper_page=%d&page=%d" path query page_size page) in
+      let* json = get ~per_page:page_size ~page in
       let* items = items json in
       let* events = traverse parse items in
       let acc = List.rev_append events acc in
       if List.length items < page_size then Ok (List.rev acc) else loop acc (page + 1)
   in
   loop [] 1
-
-let comment stream page anchor =
-  one (event ~stream ~time:"created_at" ~kind:Comment ~url:(fun id -> page ^ anchor ^ id))
-
-let transition ~stream ~page allowed =
-  one (fun json ->
-      match string "event" json with
-      | None -> Error Invalid_response
-      | Some name when List.mem name allowed ->
-          event ~stream ~time:"created_at" ~kind:(Transition name) ~url:(fun _ -> page) json
-      | Some _ -> Ok None)
 
 let order a b =
   match Ptime.compare a.at b.at with
@@ -115,15 +97,24 @@ let order a b =
 
 let display target =
   match target with
-  | Github { host; owner; repo; number } ->
-      (Printf.sprintf "%s/%s #%d" owner repo number,
-       Printf.sprintf "https://%s/%s/%s/pull/%d" host owner repo number)
-  | Gitlab { host; project; number } ->
-      (Printf.sprintf "%s #%d" project number,
-       Printf.sprintf "https://%s/%s/-/merge_requests/%d" host project number)
+  | Github { host; owner; repo; number; object_kind } ->
+      let label, path = match object_kind with
+        | Request -> "", "pull"
+        | Issue -> " issue", "issues"
+        | Pipeline -> " workflow run", "actions/runs"
+      in
+      (Printf.sprintf "%s/%s%s #%d" owner repo label number,
+       Printf.sprintf "https://%s/%s/%s/%s/%d" host owner repo path number)
+  | Gitlab { host; project; number; object_kind } ->
+      let label, path = match object_kind with
+        | Request -> "", "merge_requests"
+        | Issue -> " issue", "issues"
+        | Pipeline -> " pipeline", "pipelines"
+      in
+      (Printf.sprintf "%s%s #%d" project label number,
+       Printf.sprintf "https://%s/%s/-/%s/%d" host project path number)
 
-let title json =
-  match string "title" json with
+let title = function
   | Some s when String.length s <= 1024 && String.trim s <> ""
                 && String.is_valid_utf_8 s
                 && String.for_all (fun c -> c >= ' ' && c <> '\127') s -> Some s
@@ -151,8 +142,13 @@ let sha value =
 
 let valid_value check = function Some value when check value -> Some value | _ -> None
 
-let github_head json =
-  Option.bind (field "head" json) (string "sha") |> valid_value sha
+let github_head = function
+  | `Assoc fields -> (match List.assoc_opt "head" fields with
+      | Some (`Assoc head) -> (match List.assoc_opt "sha" head with
+          | Some (`String value) when sha value -> Some value
+          | _ -> None)
+      | _ -> None)
+  | _ -> None
 
 let branch value =
   String.length value > 0 && String.length value <= 1024
@@ -179,52 +175,58 @@ let request_signals ~page ~head ~target =
   @ singleton Signals.Target "target" ("Target branch changed: " ^ page)
       (valid_value branch target)
 
-let listed_read get ~query path field_name =
-  let expected = ref None in
-  let items json =
-    match field "total_count" json, field field_name json with
-    | Some (`Int count), Some (`List items)
-      when count >= 0 && count <= 1000 && List.length items <= page_size
-        && (Option.is_none !expected || !expected = Some count) ->
-        expected := Some count;
-        Ok items
-    | _ -> Error Invalid_response
-  in
-  let* rows = pages ~items ~query get path (fun json -> Ok [ json ]) in
-  let* ids = traverse (fun row -> Result.map (fun id -> [ id ]) (id row)) rows in
-  if !expected = Some (List.length ids)
-     && List.length ids = List.length (List.sort_uniq String.compare ids)
-  then Ok rows else Error Incomplete_read
+let bounded_rows rows =
+  if List.length rows <= page_size then Ok rows else Error Invalid_response
+
+let github_comment ~stream ~page ~anchor row =
+  let* (row : Ocaml_github.Comment.t) = required row in
+  Result.map Option.to_list (event_fields ~stream ~kind:Comment
+    ~url:(fun id -> page ^ anchor ^ id) (signed_id row.id) row.created_at)
+
+let github_transition ~stream ~page allowed row =
+  let* (row : Ocaml_github.Issue.event) = required row in
+  match row.event with
+  | None -> Error Invalid_response
+  | Some name when List.mem name allowed ->
+      Result.map Option.to_list (event_fields ~stream ~kind:(Transition name)
+        ~url:(fun _ -> page) (signed_id row.id) row.created_at)
+  | Some _ -> Ok []
+
+let github_repo_id (base : Ocaml_github.Pull.branch option) =
+  Option.bind base (fun base ->
+      Option.bind base.repo (fun repo -> Result.to_option (signed_id repo.id)))
 
 let github_workflows get ~head ~page ~number ~base_repo =
-  let matches_pr json =
-    match field "number" json with
-    | Some (`Int pr) when pr = number ->
-        (match base_repo, field "base" json with
-         | Some repo, Some base ->
-             Option.bind (field "repo" base) (fun json -> Result.to_option (id json)) = Some repo
-         | _ -> false)
+  let expected = ref None in
+  let items ((envelope : Ocaml_github.Workflow.runs_page), shapes) =
+    let count = envelope.total_count in
+    if count >= 0 && count <= 1000 && List.length envelope.runs <= page_size
+       && List.length envelope.runs = List.length shapes
+       && (Option.is_none !expected || !expected = Some count) then (
+      expected := Some count;
+      Ok (List.combine envelope.runs shapes))
+    else Error Invalid_response
+  in
+  let matches_pr = function
+    | Some (pr : Ocaml_github.Workflow.associated_pull) when pr.number = Some number ->
+        Option.is_some base_repo && github_repo_id pr.base = base_repo
     | _ -> false
   in
-  let parse json =
-    let* id = id json in
-    let* () = if string "head_sha" json = Some head then Ok () else Error Invalid_response in
-    let* belongs =
-      match field "pull_requests" json with
-      | Some (`List []) | None -> Ok (string "event" json = Some "push")
-      | Some (`List associations) -> Ok (List.exists matches_pr associations)
-      | _ -> Error Invalid_response
-    in
+  let parse ((run : Ocaml_github.Workflow.run), { Ocaml_github.Workflow.association_valid; attempt_valid }) =
+    let* id = signed_id run.id in
+    let* () = if run.head_sha = Some head && association_valid then Ok () else Error Invalid_response in
+    let belongs = match run.pull_requests with
+      | Some [] | None -> run.event = Some "push"
+      | Some associations -> List.exists matches_pr associations in
     if not belongs then Ok []
     else
-      let* attempt =
-        match field "run_attempt" json with
-        | Some (`Int n) when n > 0 -> Ok (string_of_int n)
-        | None | Some `Null -> Ok "1"
-        | _ -> Error Invalid_response
-      in
+      let* () = if attempt_valid then Ok () else Error Invalid_response in
+      let* attempt = match run.run_attempt with
+        | Some n when n > 0 -> Ok (string_of_int n)
+        | None -> Ok "1"
+        | _ -> Error Invalid_response in
       let state result = attempt ^ ":" ^ result in
-      match string "status" json, string "conclusion" json with
+      match run.status, run.conclusion with
       | Some "completed", Some
           (("success" | "failure" | "neutral" | "cancelled" | "skipped" |
             "timed_out" | "action_required" | "stale" | "startup_failure") as result) ->
@@ -235,17 +237,22 @@ let github_workflows get ~head ~page ~number ~base_repo =
       | _ -> Error Invalid_response
   in
   optional Signals.Github_workflows
-    (let* rows = listed_read get ~query:("head_sha=" ^ head ^ "&") "/actions/runs" "workflow_runs" in
-     traverse parse rows)
+    (let* rows = pages ~items get (fun (row, shape) ->
+         Result.map (fun row -> [ row, shape ]) (required row)) in
+     let* ids = traverse (fun ((row : Ocaml_github.Workflow.run), _) ->
+         Result.map (fun id -> [ id ]) (signed_id row.id)) rows in
+     if !expected = Some (List.length ids)
+        && List.length ids = List.length (List.sort_uniq String.compare ids)
+     then traverse parse rows else Error Incomplete_read)
 
-let gitlab_pipelines get ~mr ~page =
-  let items json =
-    let* items = list json in
-    if List.length items <= page_size then Ok items else Error Invalid_response
+let gitlab_pipelines get ~page =
+  let items rows =
+    if List.length rows <= page_size then Ok rows else Error Invalid_response
   in
-  let parse json =
-    let* id = id json in
-    match string "status" json with
+  let parse row =
+    let* (row : Ocaml_gitlab.mr_pipeline) = required row in
+    let* id = signed_id row.mp_id in
+    match row.mp_status with
     | Some (("success" | "failed" | "canceled" | "skipped") as result) ->
         Ok [ sample ~id result (Some ("Pipeline " ^ id ^ " " ^ result ^ ": " ^ page)) ]
     | Some ("created" | "waiting_for_resource" | "preparing" | "pending" |
@@ -253,14 +260,13 @@ let gitlab_pipelines get ~mr ~page =
         Ok [ sample ~id "pending" None ]
     | _ -> Error Invalid_response
   in
-  optional Signals.Gitlab_pipelines (pages ~items get (mr ^ "/pipelines") parse)
+  optional Signals.Gitlab_pipelines (pages ~items get parse)
 
-let gitlab_approvals get ~mr ~page =
-  let parse json =
-    let* user = required (field "user" json) in
-    let* id = id user in
+let gitlab_approvals response ~page =
+  let parse (approval : Ocaml_gitlab.mr_approval) =
+    let* id = signed_id approval.ma_user_id in
     let value =
-      match string "approved_at" json with
+      match approval.ma_approved_at with
       | Some time when String.length time <= 64 ->
           (match Ptime.of_rfc3339 time with
            | Ok (at, _, consumed) when consumed = String.length time ->
@@ -270,13 +276,7 @@ let gitlab_approvals get ~mr ~page =
     in
     Ok [ sample ~id value (Some ("Request approved: " ^ page)) ]
   in
-  let response =
-    let* json = get (mr ^ "/approvals") in
-    let* approved = required (field "approved_by" json) in
-    let* items = list approved in
-    traverse parse items
-  in
-  optional Signals.Gitlab_approvals response
+  optional Signals.Gitlab_approvals (let* approvals = response in traverse parse approvals)
 
 let combine_merge_events transitions =
   let rec combine acc = function
@@ -288,112 +288,182 @@ let combine_merge_events transitions =
   in
   combine [] transitions
 
+let github_config ~host ~owner ~repo ~token =
+  let api_url = if host = "github.com" then Ocaml_github.Config.default_api_url
+    else "https://" ^ host ^ "/api/v3" in
+  { Ocaml_github.Config.api_url; owner; repo; token }
+
+let gitlab_config ~host ~project ~token =
+  { Ocaml_gitlab.base_url = "https://" ^ host; project; token }
+
+let classify_read malformed error =
+  if error = malformed then Invalid_response else Failed_read
+
+let github_run execute op =
+  let http = Ocaml_github.(reader (of_request execute)) in
+  Ocaml_github.run_read http op
+  |> Result.map_error (classify_read Ocaml_github.malformed_response_error)
+
+let gitlab_run execute op =
+  let http = Ocaml_gitlab.(reader (of_request execute)) in
+  Ocaml_gitlab.run_read http op
+  |> Result.map_error (classify_read Ocaml_gitlab.malformed_response_error)
+
 let read_github ~host ~owner ~repo ~number ~token ~optional_execute execute =
-  let api_url =
-    if host = "github.com" then Ocaml_github.default_api_url
-    else "https://" ^ host ^ "/api/v3"
+  let cfg = github_config ~host ~owner ~repo ~token in
+  let run execute op = github_run execute op in
+  let run_page execute operation ~per_page ~page =
+    run execute (operation ~page ~per_page)
   in
-  let cfg = { Ocaml_github.api_url; owner; repo; token } in
-  let get execute path =
-    let http = Ocaml_github.(reader (of_request execute)) in
-    Ocaml_github.(run_read http (Op.read cfg ~path ~decode:parse_body))
-    |> Result.map_error (fun _ -> Failed_read)
-  in
-  let optional_get = get optional_execute in
-  let get = get execute in
-  let pull = Printf.sprintf "/pulls/%d" number in
-  let issue = Printf.sprintf "/issues/%d" number in
-  let page = snd (display (Github { host; owner; repo; number })) in
-  let* pr = get pull in
+  let module Pull = Ocaml_github.Pull in
+  let module Issue = Ocaml_github.Issue in
+  let page = snd (display (Github { host; owner; repo; number; object_kind = Request })) in
+  let* pr = run execute (Pull.get cfg ~number) in
   let* state =
-    match (string "state" pr, field "merged" pr) with
-    | Some "open", Some (`Bool false) -> Ok "open"
-    | Some "closed", Some (`Bool false) -> Ok "closed"
-    | Some "closed", Some (`Bool true) -> Ok "merged"
+    match pr.state, pr.merged with
+    | Some "open", Some false -> Ok "open"
+    | Some "closed", Some false -> Ok "closed"
+    | Some "closed", Some true -> Ok "merged"
     | _ -> Error Invalid_response
   in
-  let* discussion = pages get (issue ^ "/comments") (comment "issue-comment" page "#issuecomment-") in
-  let* inline = pages get (pull ^ "/comments") (comment "review-comment" page "#discussion_r") in
-  let review =
-    one (fun json ->
-        match (string "state" json, string "body" json) with
-        | Some "PENDING", _ | _, (None | Some "") -> Ok None
-        | _, Some _ ->
-            event ~stream:"review" ~time:"submitted_at" ~kind:Comment
-              ~url:(fun id -> page ^ "#pullrequestreview-" ^ id) json)
+  let* discussion = pages ~items:bounded_rows (run_page execute (Issue.comments_page cfg ~number))
+    (github_comment ~stream:"issue-comment" ~page ~anchor:"#issuecomment-") in
+  let* inline = pages ~items:bounded_rows (run_page execute (Pull.review_comments_page cfg ~number))
+    (github_comment ~stream:"review-comment" ~page ~anchor:"#discussion_r") in
+  let* raw_reviews = pages ~items:bounded_rows (run_page execute (Pull.reviews_page cfg ~number))
+    (fun row -> Ok (Option.to_list row)) in
+  let review (review : Pull.review) =
+    match review.state, review.body with
+    | Some "PENDING", _ | _, (None | Some "") -> Ok []
+    | _, Some _ ->
+        Result.map Option.to_list (event_fields ~stream:"review" ~kind:Comment
+          ~url:(fun id -> page ^ "#pullrequestreview-" ^ id) (signed_id review.id) review.submitted_at)
   in
-  let* raw_reviews = pages get (pull ^ "/reviews") (fun json -> Ok [ json ]) in
   let* reviews = traverse review raw_reviews in
-  let* transitions =
-    pages get (issue ^ "/events")
-      (transition ~stream:"issue-event" ~page
-         [ "closed"; "reopened"; "merged"; "ready_for_review"; "convert_to_draft" ])
-  in
+  let* transitions = pages ~items:bounded_rows (run_page execute (Issue.events_page cfg ~number))
+    (github_transition ~stream:"issue-event" ~page
+       [ "closed"; "reopened"; "merged"; "ready_for_review"; "convert_to_draft" ]) in
   let approvals =
     traverse
-      (fun json ->
-        if string "state" json = Some "APPROVED" then
-          let* id = id json in
+      (fun (review : Pull.review) ->
+        if review.state = Some "APPROVED" then
+          let* id = signed_id review.id in
           Ok [ sample ~id "approved" (Some ("Request approved: " ^ page ^ "#pullrequestreview-" ^ id)) ]
         else Ok [])
       raw_reviews
     |> optional Signals.Github_approvals
   in
-  let head = github_head pr in
-  let base = field "base" pr in
-  let target_branch = Option.bind base (string "ref") in
-  let base_repo =
-    Option.bind (Option.bind base (field "repo")) (fun json -> Result.to_option (id json))
-  in
+  let head = Option.bind pr.head (fun branch -> branch.sha) |> valid_value sha in
+  let target_branch = Option.bind pr.base (fun branch -> branch.ref_) in
+  let base_repo = github_repo_id pr.base in
   let workflows =
     Option.fold ~none:[]
-      ~some:(fun head -> github_workflows optional_get ~head ~page ~number ~base_repo) head
+      ~some:(fun head -> github_workflows (run_page optional_execute (Ocaml_github.Workflow.runs_page_with_shapes cfg ~head_sha:head)) ~head ~page ~number ~base_repo) head
   in
   let signals = request_signals ~page ~head ~target:target_branch @ approvals @ workflows in
-  finish ~normalize:combine_merge_events ~title:(title pr) ~signals state
+  finish ~normalize:combine_merge_events ~title:(title pr.title) ~signals state
     (discussion @ inline @ reviews @ transitions)
 
+let gitlab_note ~stream ~page row =
+  let* (note : Ocaml_gitlab.mr_note) = required row in
+  match note.mn_system with
+  | Some true -> Ok []
+  | Some false -> Result.map Option.to_list
+      (event_fields ~stream ~kind:Comment ~url:(fun id -> page ^ "#note_" ^ id)
+        (signed_id note.mn_id) note.mn_created_at)
+  | None -> Error Invalid_response
+
+let gitlab_state_event ~stream ~page allowed =
+  one (fun row ->
+      let* (row : Ocaml_gitlab.mr_state_event) = required row in
+      match row.se_state with
+      | Some state when List.mem state allowed ->
+          event_fields ~stream ~kind:(Transition state) ~url:(fun _ -> page)
+            (signed_id row.se_id) row.se_created_at
+      | _ -> Error Invalid_response)
+
 let read_gitlab ~host ~project ~number ~token ~optional_execute execute =
-  let base_url = "https://" ^ host in
-  let cfg = { Ocaml_gitlab.base_url; project; token } in
-  let get execute path =
-    let http = Ocaml_gitlab.(reader (of_request execute)) in
-    Ocaml_gitlab.(run_read http (Op.read cfg ~path ~decode:parse_body))
-    |> Result.map_error (fun _ -> Failed_read)
+  let cfg = gitlab_config ~host ~project ~token in
+  let run = gitlab_run in
+  let run_page execute operation ~per_page ~page =
+    run execute (operation ~page ~per_page)
   in
-  let optional_get = get optional_execute in
-  let get = get execute in
-  let mr = Printf.sprintf "/merge_requests/%d" number in
-  let page = snd (display (Gitlab { host; project; number })) in
-  let* data = get mr in
-  let* state = required (string "state" data) in
-  let notes json =
-    let* notes = match field "notes" json with Some j -> list j | _ -> Error Invalid_response in
-    traverse
-      (fun note ->
-        match field "system" note with
-        | Some (`Bool true) -> Ok []
-        | Some (`Bool false) -> comment "mr-note" page "#note_" note
-        | _ -> Error Invalid_response)
-      notes
+  let module MR = Ocaml_gitlab.Merge_request in
+  let page = snd (display (Gitlab { host; project; number; object_kind = Request })) in
+  let* data = run execute (MR.get cfg ~iid:number) in
+  let* state = required data.mw_state in
+  let notes row =
+    let* (row : Ocaml_gitlab.mr_discussion) = required row in
+    let* notes = required row.discussion_notes in
+    traverse (gitlab_note ~stream:"mr-note" ~page) notes
   in
-  let* comments = pages get (mr ^ "/discussions") notes in
-  let state_event =
-    one (fun json ->
-        match string "state" json with
-        | Some (("closed" | "reopened" | "merged" | "opened" | "locked") as state) ->
-            event ~stream:"mr-state" ~time:"created_at" ~kind:(Transition state)
-              ~url:(fun _ -> page) json
-        | _ -> Error Invalid_response)
-  in
-  let* transitions = pages get (mr ^ "/resource_state_events") state_event in
-  let head = valid_value sha (string "sha" data) in
-  let approvals = gitlab_approvals optional_get ~mr ~page in
-  let pipelines = gitlab_pipelines optional_get ~mr ~page in
-  let signals =
-    request_signals ~page ~head ~target:(string "target_branch" data) @ approvals @ pipelines
-  in
-  finish ~title:(title data) ~signals state (comments @ transitions)
+  let* comments = pages ~items:Result.ok
+    (run_page execute (MR.discussions_page cfg ~iid:number)) notes in
+  let* transitions = pages ~items:Result.ok
+    (run_page execute (MR.state_events_page cfg ~iid:number))
+    (gitlab_state_event ~stream:"mr-state" ~page [ "closed"; "reopened"; "merged"; "opened"; "locked" ]) in
+  let head = valid_value sha data.mw_sha in
+  let approvals = gitlab_approvals (run optional_execute (MR.approvals cfg ~iid:number)) ~page in
+  let pipelines = gitlab_pipelines (run_page optional_execute (MR.pipelines_page cfg ~iid:number)) ~page in
+  let signals = request_signals ~page ~head ~target:data.mw_target_branch @ approvals @ pipelines in
+  finish ~title:(title data.mw_title) ~signals state (comments @ transitions)
+
+let read_github_issue ~cfg ~execute ~number ~page =
+  let* data = github_run execute (Ocaml_github.Issue.get cfg ~number) in
+  let* () = if data.number = Some number && not data.pull_request_present
+    then Ok () else Error Invalid_response in
+  let* state = match data.state with
+    | Some ("open" | "closed" as state) -> Ok state
+    | _ -> Error Invalid_response in
+  let get operation ~per_page ~page = github_run execute (operation cfg ~number ~page ~per_page) in
+  let* comments = pages ~items:bounded_rows (get Ocaml_github.Issue.comments_page)
+    (github_comment ~stream:"issue-comment" ~page ~anchor:"#issuecomment-") in
+  let* transitions = pages ~items:bounded_rows (get Ocaml_github.Issue.events_page)
+    (github_transition ~stream:"issue-state" ~page [ "closed"; "reopened" ]) in
+  finish ~title:(title data.title) ~signals:[] state (comments @ transitions)
+
+let read_gitlab_issue ~cfg ~execute ~number ~page =
+  let module Issue = Ocaml_gitlab.Issue in
+  let* data = gitlab_run execute (Issue.get cfg ~iid:number) in
+  let* () = if data.iw_iid = Some number then Ok () else Error Invalid_response in
+  let* state = match data.iw_state with
+    | Some ("opened" | "closed" as state) -> Ok state
+    | _ -> Error Invalid_response in
+  let get operation ~per_page ~page = gitlab_run execute (operation cfg ~iid:number ~page ~per_page) in
+  let* comments = pages ~items:bounded_rows (get Issue.notes_page)
+    (gitlab_note ~stream:"issue-note" ~page) in
+  let* transitions = pages ~items:bounded_rows (get Issue.state_events_page)
+    (gitlab_state_event ~stream:"issue-state" ~page [ "closed"; "reopened"; "opened" ]) in
+  finish ~title:(title data.iw_title) ~signals:[] state (comments @ transitions)
+
+let finish_pipeline ~number ~page ~id ~status ~name result =
+  let* actual = signed_id id in
+  let* () = if actual = string_of_int number then Ok () else Error Invalid_response in
+  let* status = required status in
+  let* value, message = result status in
+  finish ~title:(title name) ~signals:[ Signals.Standalone_ci, [ sample ~id:actual value (Some (message ^ ": " ^ page)) ] ] status []
+
+let read_github_workflow ~cfg ~execute ~number ~page =
+  let* data = github_run execute (Ocaml_github.Workflow.get cfg ~run_id:number) in
+  finish_pipeline ~number ~page ~id:data.id ~status:data.status ~name:data.title (fun status ->
+    let* attempt = match data.run_attempt with
+      | Some n when n > 0 -> Ok (string_of_int n)
+      | _ -> Error Invalid_response in
+    let* result = match status, data.conclusion with
+      | "completed", Some (("success" | "failure" | "neutral" | "cancelled" | "skipped" |
+          "timed_out" | "action_required" | "stale" | "startup_failure") as conclusion) -> Ok conclusion
+      | ("queued" | "in_progress" | "requested" | "waiting" | "pending"), None -> Ok status
+      | _ -> Error Invalid_response in
+    Ok (attempt ^ ":" ^ status ^ ":" ^ result, "Workflow run attempt " ^ attempt ^ " " ^ result))
+
+let read_gitlab_pipeline ~cfg ~execute ~number ~page =
+  let* data = gitlab_run execute (Ocaml_gitlab.Pipeline.get cfg ~id:number) in
+  finish_pipeline ~number ~page ~id:data.pd_id ~status:data.pd_status ~name:data.pd_title (function
+    | ("created" | "waiting_for_resource" | "preparing" | "pending" | "running" |
+       "scheduled" | "manual" | "success" | "failed" | "canceled" | "skipped" |
+       "waiting_for_callback" | "canceling") as status ->
+        Ok (status, "Pipeline " ^ status)
+    | _ -> Error Invalid_response)
 
 let read ?optional_execute target ~token execute =
   let scoped execute ~meth ~url ~headers ~body =
@@ -403,11 +473,23 @@ let read ?optional_execute target ~token execute =
   let optional_execute = scoped (Option.value ~default:execute optional_execute) in
   let execute = scoped execute in
   match target with
-  | Github { host; owner; repo; number } ->
+  | Github { host; owner; repo; number; object_kind = Request } ->
       read_github ~host ~owner ~repo ~number ~token ~optional_execute execute
-  | Gitlab { host; project; number } ->
+  | Gitlab { host; project; number; object_kind = Request } ->
       read_gitlab ~host ~project ~number ~token ~optional_execute execute
+  | Github { host; owner; repo; number; object_kind = Issue } ->
+      let cfg = github_config ~host ~owner ~repo ~token in
+      read_github_issue ~cfg ~execute ~number ~page:(snd (display target))
+  | Github { host; owner; repo; number; object_kind = Pipeline } ->
+      read_github_workflow ~cfg:(github_config ~host ~owner ~repo ~token) ~execute
+        ~number ~page:(snd (display target))
+  | Gitlab { host; project; number; object_kind = Issue } ->
+      read_gitlab_issue ~cfg:(gitlab_config ~host ~project ~token) ~execute
+        ~number ~page:(snd (display target))
+  | Gitlab { host; project; number; object_kind = Pipeline } ->
+      read_gitlab_pipeline ~cfg:(gitlab_config ~host ~project ~token) ~execute
+        ~number ~page:(snd (display target))
 
 let parts = function
-  | Github { host; owner; repo; number } -> (host, owner ^ "/" ^ repo, number)
-  | Gitlab { host; project; number } -> (host, project, number)
+  | Github { host; owner; repo; number; _ } -> (host, owner ^ "/" ^ repo, number)
+  | Gitlab { host; project; number; _ } -> (host, project, number)

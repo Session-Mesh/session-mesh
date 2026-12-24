@@ -279,6 +279,23 @@ let scoped_transport () =
       get ("https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/pipelines" ^ page);
     ]
 
+let scoped_standalone () =
+  let get url = ("GET", url, None) in
+  let page = "?per_page=100&page=1" in
+  let gh = "https://api.github.com/repos/team/repo" in
+  let gl = "https://gitlab.example/api/v4/projects/group%2Frepo" in
+  List.iter (fun (request, detail, paged, denied) ->
+    assert_scoped ~request ~allowed:(detail :: List.map (fun path -> detail ^ path ^ page) paged)
+      (List.map get (denied @ [ detail ^ page; detail ^ "1" ])))
+    [ "https://github.com/team/repo/issues/7", gh ^ "/issues/7", [ "/comments"; "/events" ], [ gh ^ "/pulls/7" ];
+      "https://github.com/team/repo/actions/runs/7", gh ^ "/actions/runs/7", [], [ gh ^ "/actions/runs"; gh ^ "/issues/7" ];
+      "https://gitlab.example/group/repo/-/issues/7", gl ^ "/issues/7", [ "/notes"; "/resource_state_events" ], [ gl ^ "/merge_requests/7" ];
+      "https://gitlab.example/group/repo/-/pipelines/7", gl ^ "/pipelines/7", [], [ gl ^ "/pipelines"; gl ^ "/issues/7" ] ];
+  assert_scoped ~request:"https://gitlab.com/team/repo/issues/7" ~allowed:[]
+    [ get "https://gitlab.com/api/v3/repos/team/repo/issues/7" ];
+  assert_scoped ~request:"https://github.com/team/repo/-/pipelines/7" ~allowed:[]
+    [ get "https://github.com/api/v4/projects/team%2Frepo/pipelines/7" ]
+
 let scoped_workflows () =
   let repo = "https://api.github.com/repos/team/repo" in
   let detail = repo ^ "/pulls/17" in
@@ -744,6 +761,11 @@ let canonical_binding () =
   in
   let pr = "https://github.com/example/project/pull/42" in
   check pr (Some (pr, "github.com"));
+  List.iter (fun (url, host) -> check url (Some (url, host)))
+    [ "https://github.com/example/project/issues/42", "github.com";
+      "https://github.com/example/project/actions/runs/42", "github.com";
+      "https://gitlab.example/group/sub/project/-/issues/42", "gitlab.example";
+      "https://gitlab.example/group/sub/project/-/pipelines/42", "gitlab.example" ];
   check "https://GitHub.COM/example/project/pull/42/" (Some (pr, "github.com"));
   check "HTTPS://github.com/example/project/pull/42" (Some (pr, "github.com"));
   check "https://gitlab.example/group/sub/project/-/merge_requests/3/"
@@ -768,8 +790,13 @@ let canonical_binding () =
       "https://github.com/example/project/pull/42#";
       "https://github.com/example/project/pull/42//";
       "https://github.com/example/../pull/42";
+      "https://gitlab.com/example/project/issues/42";
+      "https://gitlab.com/example/project/actions/runs/42";
+      "https://gitlab.com/example/project/pull/42";
+      "https://github.com/example/project/-/issues/42";
+      "https://github.com/example/project/-/pipelines/42";
+      "https://github.com/example/project/-/merge_requests/42";
       "https://github.com/example/project/pull/042";
-      "https://github.com/example/project/issues/42";
       "https://-github.com/example/project/pull/42";
       "https://git_hub.com/example/project/pull/42";
       "https://github.com%2F..%2Fx/example/project/pull/42";
@@ -1569,6 +1596,72 @@ let restored_watch binary forge () =
     poll ();
     Alcotest.(check int) "without a remaining restore offer the watch is purged" 0 (List.length (ok (Store.subscriptions backend.store))))
 
+let standalone_watches binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing:_ ~backend_identity ->
+  let host, issue_url, ci, api, comment_path, event_path, issue_state, ci_initial, ci_changed, result_message, anchor =
+    match forge with
+    | Github ->
+        ("github.com", "https://github.com/team/repo/issues/7", "https://github.com/team/repo/actions/runs/8",
+         "https://api.github.com/repos/team/repo", "/comments", "/events", "open",
+         {|{"id":8,"run_attempt":1,"status":"queued","conclusion":null}|},
+         {|{"id":8,"run_attempt":1,"status":"completed","conclusion":"success"}|},
+         "Workflow run attempt 1 success", "#issuecomment-1")
+    | Gitlab ->
+        ("gitlab.com", "https://gitlab.com/team/repo/-/issues/7", "https://gitlab.com/team/repo/-/pipelines/8",
+         "https://gitlab.com/api/v4/projects/team%2Frepo", "/notes", "/resource_state_events", "opened",
+         {|{"id":8,"status":"pending"}|}, {|{"id":8,"status":"success"}|}, "Pipeline success", "#note_1")
+  in
+  private_write (Filename.concat (tokens_of dir) host) "fixture";
+  let changed = ref false and now = ref 0. and calls = ref 0 in
+  let page = "?per_page=100&page=1" in
+  let issue_api = api ^ "/issues/7" in
+  let ci_api = api ^ (match forge with Github -> "/actions/runs/8" | Gitlab -> "/pipelines/8") in
+  let execute ~meth ~url ~headers:_ ~body:_ =
+    incr calls;
+    Alcotest.(check string) "GET only" "GET" meth;
+    if url = issue_api then
+      let key = match forge with Github -> "number" | Gitlab -> "iid" in
+      Ok (Printf.sprintf {|{%S:7,"state":%S,"title":"Issue"}|} key issue_state)
+    else if url = issue_api ^ comment_path ^ page then
+      Ok (if !changed then {|[{"id":1,"system":false,"created_at":"2026-01-01T10:00:00Z"}]|} else "[]")
+    else if url = issue_api ^ event_path ^ page then Ok "[]"
+    else if url = ci_api then Ok (if !changed then ci_changed else ci_initial)
+    else Alcotest.failf "unexpected request %s" url
+  in
+  let clock = Eio.Stdenv.clock env in
+  let backend, poll = Runtime.prepare ~now:(fun () -> !now) ~sw ~clock ~conf_dir:dir
+    ~identity:backend_identity ~wake:None ~execute () |> ok_string in
+  let address = serve_backend ~env ~sw config backend in
+  with_mcp binary ~env address (issue master ~nonce:old_nonce) (fun rpc ->
+    let register url =
+      let answer = watch_call rpc "register" [ "request", `String url ] in
+      U.member "pending" answer |> U.member "id" |> U.to_string
+    in
+    let issue_id = register issue_url and ci_id = register ci in
+    Alcotest.(check int) "no reads before approval" 0 !calls;
+    List.iter (fun id ->
+      let status, _ = owner_post ~sw ~env ~credential:(`Cookie master) address (decision_path id) {|{"decision":"yes"}|} in
+      Alcotest.(check int) "approved" 200 status) [ issue_id; ci_id ];
+    await_watches clock backend.store 2;
+    let messages () = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list
+      |> List.map (fun data -> U.member "text" data |> U.to_string) |> List.sort String.compare in
+    Alcotest.(check (list string)) "quiet baselines" [] (messages ());
+    changed := true;
+    now := 60.; poll ();
+    let expected = List.sort String.compare [ "New comment: " ^ issue_url ^ anchor; result_message ^ ": " ^ ci ] in
+    Alcotest.(check (list string)) "new events reach requesting agent" expected (messages ());
+    now := 120.; poll ();
+    Alcotest.(check (list string)) "repeated poll does not duplicate" expected (messages ());
+    let unregister url =
+      watch_call rpc "unregister" [ "request", `String url ]
+      |> U.member "unregistered" |> U.to_int in
+    Alcotest.(check int) "unregister standalone issue" 1 (unregister issue_url);
+    Alcotest.(check (list string)) "only CI notices remain" [ result_message ^ ": " ^ ci ] (messages ());
+    Alcotest.(check int) "unregister standalone CI" 1 (unregister ci);
+    Alcotest.(check (list string)) "no notices remain" [] (messages ());
+    Alcotest.(check bool) "no standalone watch data remains" false
+      (ok (Store.has_recipient backend.store (identity 1))))
+
 (* AC-1, AC-13 (server), AC-15: the real MCP server over the agent route,
    approval through the owner route, no MESH_FORGE_WATCH_CONFIG anywhere. *)
 let mcp_forge_watch binary forge () =
@@ -1867,6 +1960,60 @@ let mcp_forge_watch binary forge () =
                   |> U.to_string)
                 = 32
              && ok (Store.subscriptions store) = [])))
+
+let unregister_watch binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing ~backend_identity ->
+  let phase = ref Baseline in
+  let request, comment_link, _, calls, execute =
+    downstream_fixture forge ~phase ~withdraw:(fun () -> ()) in
+  let host = Option.get (Uri.host (Uri.of_string request)) in
+  let token_file = Filename.concat (tokens_of dir) host in
+  private_write token_file "fixture";
+  let second = match listed ~created:2 ~nonce:new_nonce with
+    | `List [`Assoc fields] -> `Assoc (("name", `String "second") :: List.remove_assoc "name" fields)
+    | _ -> assert false in
+  listing := `List (U.to_list !listing @ [second]);
+  let clock = Eio.Stdenv.clock env in
+  let time = ref 0. in
+  let backend, poll = Forge_watch_runtime.prepare ~now:(fun () -> !time) ~sw ~clock
+      ~conf_dir:dir ~identity:backend_identity ~wake:None ~execute
+      ~auto_approve:Runtime.Every_host () |> ok_string in
+  let address = serve_backend ~env ~sw config backend in
+  let token = Mesh_server_auth.Master_token.session_token_issue master ~name:"second" ~nonce:new_nonce in
+  let request_fields = [ ("request", `String request) ] in
+  let register rpc = ignore (watch_call rpc "register" request_fields |> U.member "watch_id" |> U.to_string) in
+  let unregister rpc = watch_call rpc "unregister" request_fields |> U.member "unregistered" |> U.to_int in
+  let messages rpc = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list
+      |> List.map (fun m -> U.member "text" m |> U.to_string) in
+  with_mcp binary ~env address (issue master ~nonce:old_nonce) (fun a ->
+      with_mcp binary ~env address token (fun b ->
+          register a;
+          register b;
+          Alcotest.(check int) "both sessions watch the request" 2
+            (List.length (ok (Store.subscriptions backend.store)));
+          let recipient_b =
+            Identity.of_json (`Assoc [ ("id", `String "second"); ("agent", `String "codex");
+                                       ("created", `Int 2) ]) |> Option.get in
+          Alcotest.(check bool) "A has a stored watch" true (ok (Store.has_recipient backend.store (identity 1)));
+          Alcotest.(check bool) "B has a stored watch" true (ok (Store.has_recipient backend.store recipient_b));
+          let before = !calls in
+          Sys.remove token_file;
+          Alcotest.(check int) "A unregisters even without credentials" 1 (unregister a);
+          Alcotest.(check int) "repeat reports no watch" 0 (unregister a);
+          Alcotest.(check bool) "A no longer has stored watch data" false
+            (ok (Store.has_recipient backend.store (identity 1)));
+          Alcotest.(check bool) "B retains stored watch data" true
+            (ok (Store.has_recipient backend.store recipient_b));
+          Alcotest.(check (list string)) "unregister never reads the forge" before !calls;
+          private_write token_file "fixture";
+          Alcotest.(check int) "B still watches" 1
+            (List.length (ok (Store.subscriptions backend.store)));
+          phase := New_events;
+          time := 60.;
+          poll ();
+          Alcotest.(check (list string)) "A receives no notices" [] (messages a);
+          Alcotest.(check (list string)) "B receives the new events"
+            [ "New comment: " ^ comment_link; "Request merged: " ^ request ] (messages b)))
 
 let change_notices binary forge () =
   with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing:_ ~backend_identity ->
@@ -3185,6 +3332,7 @@ let () =
           Alcotest.test_case "quota-constrained host order" `Quick poll_host_order ] );
       ( "transport",
         [
+          Alcotest.test_case "standalone target scopes" `Quick scoped_standalone;
           Alcotest.test_case "configured resource and page scope" `Quick
             scoped_transport;
           Alcotest.test_case "GitHub workflows use only the authorized PR head" `Quick
@@ -3194,12 +3342,16 @@ let () =
         ] );
       ( "MCP",
         [
+          Alcotest.test_case "GitHub standalone issue and workflow reach MCP inbox" `Quick (standalone_watches binary Github);
+          Alcotest.test_case "GitLab standalone issue and pipeline reach MCP inbox" `Quick (standalone_watches binary Gitlab);
           Alcotest.test_case "GitHub watch survives lost and restored session" `Quick (restored_watch binary Github);
           Alcotest.test_case "GitLab watch survives lost and restored session" `Quick (restored_watch binary Gitlab);
           Alcotest.test_case "GitHub watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Github);
           Alcotest.test_case "GitLab watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Gitlab);
+          Alcotest.test_case "GitHub unregister keeps the other session watching" `Quick (unregister_watch binary Github);
+          Alcotest.test_case "GitLab unregister keeps the other session watching" `Quick (unregister_watch binary Gitlab);
           Alcotest.test_case "GitHub changes reach the MCP inbox" `Quick (change_notices binary Github);
           Alcotest.test_case "GitLab changes reach the MCP inbox despite timeout" `Quick
             (change_notices binary Gitlab);
