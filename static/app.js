@@ -13884,14 +13884,14 @@ async function startMesh(context) {
   // This identifies a saved editor entry, never permission to select a runner.
   /** @type {{name: string, created: number} | null} */
   let switchDraft = null;
-  /** @type {object | null} */
-  let switchDraftEntry = null;
+  /** @type {WeakMap<object, {name: string, created: number}>} */
+  const switchDraftTargets = new WeakMap();
   let recoveryOffered = false;
   let replacementGeneration = 0;
   const savedDraftTarget = () => {
     if (!switchDraft) return null;
     const saved = phoneDrafts.get(JSON.stringify([switchDraft.name, switchDraft.created]));
-    return saved && saved === switchDraftEntry ? switchDraft : null;
+    return saved && switchDraftTargets.get(saved) === switchDraft ? switchDraft : null;
   };
   return Object.freeze({
     refresh,
@@ -13983,7 +13983,7 @@ async function startMesh(context) {
         const draft = key ? phoneDrafts.get(key) : undefined;
         if (target && draft?.text && !draft.origin) {
           switchDraft = target;
-          switchDraftEntry = draft;
+          switchDraftTargets.set(draft, target);
           recoveryOffered = false;
         }
         // Each replacement bridge starts its own ACK sequence. A pane can
