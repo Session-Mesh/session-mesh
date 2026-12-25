@@ -245,6 +245,54 @@ describe('a terminal through a transport adapter', {skip}, () => {
       } finally { await page.close(); }
     });
 
+    if (layout.name === 'phone') for (const reason of ['expiry', 'disconnect'] as const) {
+      test(`an unsent line stays local on ${reason} during replacement inventory`, {timeout: 30000}, async () => {
+        const page = await browser.newPage({...layout.options, locale: BROWSER_LOCALE});
+        try {
+          page.setDefaultTimeout(5000);
+          await page.addInitScript(() => { (window as any).switchTest = true; });
+          await page.goto(origin);
+          assert.equal(await page.evaluate(() => startOutcome), 'started');
+          await page.evaluate(() => openSession('zqtermsess'));
+          await page.waitForFunction(() => testTransport.terminals.length === 1);
+          await accept(page, 0, 'BOUND');
+          await shows(page, 'BOUND');
+          await page.locator('#line-text').fill('unsent note');
+          await page.evaluate(async () => {
+            const runtime = await started as any, w = window as any;
+            if (!runtime.canSwitch(true)) throw Error('recovery unavailable');
+            runtime.suspendForSwitch();
+            const next = w.nextAdapter();
+            w.nextTransport = next;
+            const source = next.transport;
+            const transport = {...source, request: async (path: string, init: RequestInit) => {
+              if (path.startsWith('/api/sessions')) await new Promise<void>(resolve => { w.releaseInventory = resolve; });
+              return source.request(path, init);
+            }};
+            w.replacing = runtime.replaceForSwitch({transport, storagePrefix: 'adapter'}).then(() => true, () => false);
+          });
+          await page.waitForFunction(() => !!(window as any).releaseInventory);
+          assert.deepEqual(await page.evaluate(async reason => {
+            const runtime = await started as any, w = window as any;
+            const target = runtime.savedDraftTarget();
+            const allowed = runtime.canResumeDraft(target);
+            runtime.offerExpiredDraft({...target, created: 1235});
+            if (document.querySelector('#expired-phone-draft')) throw Error('wrong incarnation');
+            if (reason === 'disconnect') w.nextTransport.becomeUnavailable();
+            else runtime.offerExpiredDraft(target);
+            w.releaseInventory();
+            return [target, allowed, await w.replacing];
+          }, reason), [{name: 'zqtermsess', created: 1234}, false, false]);
+          const dialog = page.locator('#expired-phone-draft');
+          assert.equal(await dialog.locator('textarea').inputValue(), 'unsent note');
+          assert.equal(await typed(page, 0), '');
+          assert.equal(await page.evaluate(() => (window as any).nextTransport.terminals.length), 0);
+          await dialog.locator('.ghost').click();
+          assert.equal(await page.evaluate(async () => (await started as any).savedDraftTarget()), null);
+        } finally { await page.close(); }
+      });
+    }
+
     test(`${layout.name}: switch hosted terminal adapters in place`, {timeout: 30_000}, async () => {
       const page = await browser.newPage({...layout.options, locale: BROWSER_LOCALE});
       try {

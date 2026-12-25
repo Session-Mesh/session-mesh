@@ -254,7 +254,8 @@ function signedIn(access: PublicAccessToken) {
           if (state === 'connected' && !attemptSignal.aborted && interactivePage) {
             // A background tab can deliver the grant before its overdue expiry timer.
             if (connected !== attemptSignal && (!token || token.expiresAt <= Date.now())) {
-              signedOut('account.authExpired');
+              if (token && interactivePage.savedDraftTarget?.()) expire();
+              else signedOut('account.authExpired');
               return;
             }
             connected = attemptSignal;
@@ -409,7 +410,8 @@ function signedIn(access: PublicAccessToken) {
     // The coordinator lease can expire while offline, even if it covered
     // the whole cooldown. Cancel selection without disposing the only copy
     // of the unsent line. Explicit sign-out still owns document teardown.
-    const holdingDraft = switching && activeTarget && interactivePage?.canResumeDraft?.(activeTarget[3]);
+    // Transport adoption can precede both scoped inventory and editor restoration.
+    const holdingDraft = interactivePage?.savedDraftTarget?.();
     if (!holdingDraft && (!connected || connected.aborted || !interactivePage || switching)) {
       signedOut('account.authExpired');
       return;
@@ -425,7 +427,7 @@ function signedIn(access: PublicAccessToken) {
       clearResume();
       lifetime.abort();
       window.dispatchEvent(new Event('mesh-account-expired'));
-      if (activeTarget) interactivePage?.offerExpiredDraft?.(activeTarget[3]);
+      interactivePage?.offerExpiredDraft?.(holdingDraft);
     }
     show(holdingDraft ? 'account.authExpired' : 'account.authTerminalOnly');
     if (signIn) signIn.hidden = false;

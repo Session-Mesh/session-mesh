@@ -13881,6 +13881,15 @@ async function startMesh(context) {
   await firstListing;
   // Unavailable while the first listing was on its way: the poller stopped, and start() fails.
   if (meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
+  // This identifies a saved editor entry, never permission to select a runner.
+  /** @type {{name: string, created: number} | null} */
+  let switchDraft = null;
+  let recoveryOffered = false;
+  const savedDraftTarget = () => {
+    if (!switchDraft) return null;
+    const saved = phoneDrafts.get(JSON.stringify([switchDraft.name, switchDraft.created]));
+    return saved?.forSwitch === switchDraft ? switchDraft : null;
+  };
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
@@ -13893,16 +13902,19 @@ async function startMesh(context) {
       // (including for sign-in) still requires an empty work guard.
       /** @param {{name: string, created: number}} target */
       canResumeDraft(target) {
-        if (!meshPageSuspended || meshPageFinal || meshStopped || !touch ||
+        if (recoveryOffered || !meshPageSuspended || meshPageFinal || meshStopped || !touch ||
             phoneDrafts.size !== 1 || line.value || ctext.value || linePending || lineRecovery ||
             lineDirect || lineComposing || recoveredLineTarget) return false;
         const draft = phoneDrafts.get(JSON.stringify([target.name, target.created]));
         const holds = reloadHolds();
         return !!draft?.text && !draft.origin && holds.length === 1 && holds[0].kind === "draft";
       },
+      savedDraftTarget,
       /** @param {{name:string, created:number}} target */
-      offerExpiredDraft(target) {
-        if (!this.canResumeDraft?.(target)) return;
+      offerExpiredDraft(target, lostTransport = false) {
+        const held = savedDraftTarget();
+        if (!held || held.name !== target.name || held.created !== target.created || recoveryOffered) return;
+        recoveryOffered = true;
         const key = JSON.stringify([target.name, target.created]);
         const saved = phoneDrafts.get(key);
         if (!saved) return;
@@ -13911,7 +13923,7 @@ async function startMesh(context) {
         const title = document.createElement("h2");
         title.id = "expired-phone-title"; title.textContent = t("account.unsentDraft");
         dialog.setAttribute("aria-labelledby", title.id);
-        const note = document.createElement("p"); note.textContent = t("account.unsentDraftHelp");
+        const note = document.createElement("p"); note.textContent = t(lostTransport ? "account.disconnectedDraftHelp" : "account.unsentDraftHelp");
         const text = document.createElement("textarea");
         text.readOnly = true; text.rows = 5; text.value = saved.text;
         text.setAttribute("aria-labelledby", title.id);
@@ -13939,6 +13951,12 @@ async function startMesh(context) {
         close.addEventListener("click", () => dialog.close());
         dialog.append(title, note, text, status, copy, close, discard);
         document.body.append(dialog); dialog.showModal();
+        // Keep the text local even if a pending inventory completes after expiry.
+        if (!lostTransport && localMeshEffectsAllowed()) {
+          suspendLocalPage();
+          disposeTransport();
+          meshTransportOpen = false;
+        }
       },
       canSwitch(recoverPhoneDraft = false) {
         if (!localMeshEffectsAllowed() || meshPageFinal) return false;
@@ -13956,7 +13974,15 @@ async function startMesh(context) {
       suspendForSwitch() {
         meshTransportUnsubscribe?.();
         meshTransportUnsubscribe = null;
+        const key = phoneDraftKey(active);
+        const target = key && active?.conn ? Object.freeze({name: active.conn.name, created: active.conn.created}) : null;
         suspendLocalPage();
+        const draft = key && phoneDrafts.get(key);
+        if (target && draft?.text && !draft.origin) {
+          switchDraft = target;
+          draft.forSwitch = target;
+          recoveryOffered = false;
+        }
         // Each replacement bridge starts its own ACK sequence. A pane can
         // outlive the bridge, including when another tab was active at switch.
         for (const pane of panes) {
@@ -13975,18 +14001,32 @@ async function startMesh(context) {
       },
       async replaceForSwitch(options) {
         const next = MeshPaneActions.transport.checkTransport(options.transport);
-        const current = () => meshPageSuspended && !meshStopped && !meshPageFinal && meshTransportDisposed;
+        const current = () => !recoveryOffered && meshPageSuspended && !meshStopped && !meshPageFinal && meshTransportDisposed;
         const caps = snapshotCapabilities(next.capabilities);
         if (!current() || options.storagePrefix !== context.storagePrefix ||
             JSON.stringify(caps) !== JSON.stringify(capabilities)) throw new Error("runner_switch_scope");
-        await next.open();
+        const offerLostDraft = () => {
+          const held = savedDraftTarget();
+          if (held && !meshStopped && !meshPageFinal) this.offerExpiredDraft?.(held, true);
+        };
+        try { await next.open(); }
+        catch (error) { offerLostDraft(); throw error; }
         if (!current()) throw new Error("runner_switch_closed");
         meshContext = Object.freeze({...meshContext, transport: next, capabilities: caps});
         meshTerminalTransportGone = false;
         meshTransportDisposed = false;
         meshTransportOpen = true;
-        meshTransportUnsubscribe = next.onUnavailable(transportUnavailable);
-        await resumeLocalPage();
+        const unavailable = () => {
+          if (meshStopped || meshContext?.transport !== next || meshTransportDisposed) return;
+          try { offerLostDraft(); } finally { transportUnavailable(); }
+        };
+        try {
+          meshTransportUnsubscribe = next.onUnavailable(unavailable);
+          await resumeLocalPage();
+        } catch (error) {
+          if (savedDraftTarget()) unavailable();
+          throw error;
+        }
         if (!localMeshEffectsAllowed()) throw new Error("runner_switch_closed");
       },
     } : {}),
