@@ -13884,11 +13884,14 @@ async function startMesh(context) {
   // This identifies a saved editor entry, never permission to select a runner.
   /** @type {{name: string, created: number} | null} */
   let switchDraft = null;
+  /** @type {object | null} */
+  let switchDraftEntry = null;
   let recoveryOffered = false;
+  let replacementGeneration = 0;
   const savedDraftTarget = () => {
     if (!switchDraft) return null;
     const saved = phoneDrafts.get(JSON.stringify([switchDraft.name, switchDraft.created]));
-    return saved?.forSwitch === switchDraft ? switchDraft : null;
+    return saved && saved === switchDraftEntry ? switchDraft : null;
   };
   return Object.freeze({
     refresh,
@@ -13977,10 +13980,10 @@ async function startMesh(context) {
         const key = phoneDraftKey(active);
         const target = key && active?.conn ? Object.freeze({name: active.conn.name, created: active.conn.created}) : null;
         suspendLocalPage();
-        const draft = key && phoneDrafts.get(key);
+        const draft = key ? phoneDrafts.get(key) : undefined;
         if (target && draft?.text && !draft.origin) {
           switchDraft = target;
-          draft.forSwitch = target;
+          switchDraftEntry = draft;
           recoveryOffered = false;
         }
         // Each replacement bridge starts its own ACK sequence. A pane can
@@ -14012,12 +14015,14 @@ async function startMesh(context) {
         try { await next.open(); }
         catch (error) { offerLostDraft(); throw error; }
         if (!current()) throw new Error("runner_switch_closed");
-        meshContext = Object.freeze({...meshContext, transport: next, capabilities: caps});
+        const generation = ++replacementGeneration;
+        const replacementContext = Object.freeze({...context, transport: next, capabilities: caps});
+        meshContext = replacementContext;
         meshTerminalTransportGone = false;
         meshTransportDisposed = false;
         meshTransportOpen = true;
         const unavailable = () => {
-          if (meshStopped || meshContext?.transport !== next || meshTransportDisposed) return;
+          if (meshStopped || meshPageFinal || generation !== replacementGeneration || meshTransportDisposed) return;
           try { offerLostDraft(); } finally { transportUnavailable(); }
         };
         try {
