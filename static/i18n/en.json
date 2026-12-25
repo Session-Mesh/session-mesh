@@ -328,6 +328,7 @@
   "account.runnerQrInvalid": "This invitation is invalid. Copy a fresh invitation from the runner.",
   "account.runnerQrCertificateFailed": "This browser could not prepare a connection certificate.",
   "account.unsentDraft": "Unsent draft",
+  "account.disconnectedDraftHelp": "The connection was lost. Copy this draft before reloading the page. Nothing was sent.",
   "account.unsentDraftHelp": "Your sign-in expired. Copy this draft before discarding it to sign in again. Nothing was sent.",
   "account.discardDraft": "Discard draft",
   "account.authTerminalOnly": "The terminal is still connected. Sign in again to switch sessions.",

@@ -605,10 +605,15 @@ test('after expiry network recovery and explicit switches restore only the reque
           resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
           start: async () => ({canSwitch: (recover = false) => (!w.draft || (recover && w.draft === 'phone')) && !w.dead, dispose() {},
             offerExpiredDraft: (target: any) => { w.offered = target; },
+            savedDraftTarget: () => w.draft === 'phone' && (w.suspended || w.releaseInventory)
+              ? {name:'same',created:1.75} : null,
             canResumeDraft: (target: any) => w.suspended && w.draft === 'phone' &&
               target.name === 'same' && target.created === 1.75,
             canLeaveAfterLoss: () => w.suspended && !w.draft,
-            suspendForSwitch() { w.suspended = true; }, async replaceForSwitch() { w.suspended = false; }})};
+            suspendForSwitch() { w.suspended = true; }, async replaceForSwitch() {
+              w.suspended = false;
+              if (w.holdInventory) await new Promise<void>(resolve => { w.releaseInventory = resolve; });
+            }})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
           resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
             retained ? {retainedApproval: approval} : null};
@@ -903,6 +908,27 @@ test('after expiry network recovery and explicit switches restore only the reque
     await Promise.all([page.waitForEvent('load'),
       page.evaluate(() => document.getElementById('account-public-sign-out')!.click())]);
     assert.equal(await page.evaluate(() => (window as any).draft), undefined);
+    // The transport has been adopted, but the editor is still waiting for its inventory.
+    await connect();
+    await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      w.holdInventory = true;
+      if (!w.switchTo({name:'same',created:1.75}, 0)) throw new Error('did not begin recovery');
+      w.replacing = w.login.selectRegistration({runnerId:'run',registrationId:'reg'}, new AbortController().signal);
+    });
+    await page.waitForFunction(() => !!(window as any).releaseInventory, null, {timeout: 5000});
+    await page.clock.fastForward(301000);
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any;
+      w.releaseInventory();
+      await w.replacing;
+      const signal = new AbortController().signal;
+      return [w.suspended, w.offered, w.login.selectRegistration.canResumeSwitch(),
+        await w.login.selectRegistration({runnerId:'run',registrationId:'reg'}, signal),
+        await w.login.readDiscovery(signal).catch((error: Error) => error.message)];
+    }), [false, {name:'same',created:1.75}, false, 'unavailable', 'public_account_token_expired']);
+    assert.equal(await hasHint(), false);
     await connect();
     await page.clock.fastForward(275000);
     assert.equal(await page.evaluate(() => {

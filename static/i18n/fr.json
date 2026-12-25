@@ -328,6 +328,7 @@
   "account.runnerQrInvalid": "Cette invitation est invalide. Copiez une nouvelle invitation depuis le runner.",
   "account.runnerQrCertificateFailed": "Ce navigateur n’a pas pu préparer un certificat de connexion.",
   "account.unsentDraft": "Brouillon non envoyé",
+  "account.disconnectedDraftHelp": "La connexion a été interrompue. Copiez ce brouillon avant de recharger la page. Rien n’a été envoyé.",
   "account.unsentDraftHelp": "Votre connexion a expiré. Copiez le brouillon avant de le supprimer pour vous reconnecter. Rien n’a été envoyé.",
   "account.discardDraft": "Supprimer le brouillon",
   "account.authTerminalOnly": "Le terminal reste connecté. Reconnectez-vous au compte pour changer de session.",
