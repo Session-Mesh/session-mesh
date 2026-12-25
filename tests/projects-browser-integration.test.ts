@@ -51,9 +51,13 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       await page.locator('#projects-return').click(); await fixture.continuity(page, sockets, input);
     } finally { await page.close(); }
   });
-  test('edge intents switch only list/mode while excluded controls and clean taps retain access', async () => {
-    const { page, input, sockets } = await fixture.sessionPage(true);
+  const track = '.xterm :is(.scrollbar.vertical, .xterm-scrollbar.xterm-vertical)';
+  for (const preview of [false, true]) test(`edge intents switch only list/mode while excluded controls and clean taps retain access (preview=${preview})`, async () => {
+    const { page, input, sockets } = await fixture.sessionPage(true, undefined, false, 'en-US', preview);
     try {
+      assert.equal(await page.evaluate(preview
+        ? 'active.term.constructor === terminalPreview?.Terminal && active.term.constructor !== window.Terminal'
+        : 'active.term.constructor === window.Terminal'), true, 'the requested terminal engine is active');
       await fixture.optIntoLegacy(page);
       await nativeFixture(page);
       const swipe = async (from: number, to: number, dy = 0, selector = '#main') => page.evaluate(({ from, to, dy, selector }) => {
@@ -78,7 +82,7 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       // Keep xterm's auto-hiding track visible so the gesture starts on the
       // track itself, above its thumb, even on a slow browser.
       await page.mouse.move(388, 240);
-      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm .scrollbar.vertical'));
+      await page.waitForFunction(selector => document.elementFromPoint(388, 240)?.matches(selector), track);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 388, y: 240 }] });
       for (const x of [378, 368, 358, 348, 338, 328, 318]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 240 }] });
@@ -89,7 +93,7 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       await page.keyboard.press('Escape'); await fixture.continuity(page, sockets, input);
       // A mouse click on the same track still scrolls towards the top.
       await page.mouse.move(388, 240);
-      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm .scrollbar.vertical'));
+      await page.waitForFunction(selector => document.elementFromPoint(388, 240)?.matches(selector), track);
       await page.mouse.click(388, 240);
       await page.waitForFunction('active.term.buffer.active.viewportY < window.sessionViewport');
       // A height-only refit must keep the clicked line, even with a prior reader anchor.

@@ -86,7 +86,7 @@ export class ProjectsUiFixture {
     }, { catalog, followupContext, translations });
   }
 
-  async sessionPage(mobile=false,catalogOverride?:Record<string,string>,twoSessions=false,locale='en-US') {
+  async sessionPage(mobile=false,catalogOverride?:Record<string,string>,twoSessions=false,locale='en-US',preview=false) {
     const page=await this.browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:900},locale,hasTouch:mobile});
     let sockets=0; const input:(string|Buffer)[]=[]; let inventories=0;const projectRequests:string[]=[];
     let output = (_value:string) => { throw new Error('socket not ready'); };
@@ -101,6 +101,7 @@ export class ProjectsUiFixture {
       {id:'session-one',name:'session-one',kind:'mesh',created:1234,cwd:'/tmp/project',pid:123,label:'Session one',pty_capabilities:['acknowledged_input_v1']},
       {id:'session-two',name:'session-two',kind:'mesh',created:5678,cwd:'/tmp/second',pid:124,label:'Session two',pty_capabilities:['acknowledged_input_v1']},
     ],external:[],home:'/tmp',now:Date.now()/1000,management:{state:'observed',sessions:[]}}}));
+    if (preview) await page.addInitScript(() => localStorage.setItem('mesh.xtermPreview', 'true'));
     await page.goto(this.origin);
     try {
       await page.waitForFunction(expected=>typeof meshContext !== 'undefined' && panes.length > 0 && data.mesh.length===expected,twoSessions?2:1);
