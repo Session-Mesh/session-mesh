@@ -7,7 +7,8 @@ import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import {REPO} from './mesh-server-lib.ts';
+import {REPO, startupState} from './mesh-server-lib.ts';
+import {isBindCollision} from './helpers/bind-retry.ts';
 import {nativeProbe} from './native-probe.ts';
 
 export const MESH_WEB = nativeProbe('MESH_WEB_CMD');
@@ -46,13 +47,20 @@ export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '1
     child.kill('SIGTERM');
     await closed;
   };
+  const start = performance.now();
+  let probes = 0;
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (child.exitCode !== null) break;
+    probes++;
     if (output.includes('mesh-web on') && await accepts(port, host)) return {child, output: () => output, stop};
     await sleep(25);
   }
+  // Capture the state before cleanup can signal the child. Keep its output private.
+  const startup = startupState(child, performance.now() - start, probes);
+  const phase = output.includes('mesh-web on') ? 'TCP' : 'startup banner';
+  const collision = isBindCollision(output);
   await stop();
-  throw new Error(`mesh-web did not listen:\n${output}`);
+  throw new Error(`mesh-web did not listen:\n${startup}, waiting for ${phase}, bindCollision=${collision}`);
 }
 
 /** Send `request` on a new connection; everything received until the peer closes or `quiet` ms pass without a byte.

@@ -12,7 +12,7 @@
 // Needs MESH_CHROMIUM and MESH_PTYHOST_CMD (skipped without the browser).
 import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
-import type {Page} from 'playwright-core';
+import {errors as playwrightErrors, type Page} from 'playwright-core';
 import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 
 const VIEW = {width: 1280, height: 800};
@@ -189,7 +189,11 @@ describe('progressive session list', {skip}, () => {
       // receipt while the stale inventory is still held, even on a busy runner.
       await Promise.all([
         page.waitForResponse(response => response.request().method() === 'POST'
-          && new URL(response.url()).pathname === '/api/organize', {timeout: 5000}),
+          && new URL(response.url()).pathname === '/api/organize', {timeout: 5000}).catch(cause => {
+            if (!(cause instanceof playwrightErrors.TimeoutError)) throw cause;
+            throw new Error(`Rename response timed out: postStarted=${Boolean(postStarted)}, ` +
+              `postFinished=${Boolean(postFinished)}, postStatus=${postStatus}`, {cause});
+          }),
         input.press('Enter'),
       ]);
       await page.waitForFunction(() => document.querySelector('#list input.rename') === null
