@@ -73,6 +73,17 @@ let tracker_scope () =
         (tracker_only ~getenv:(fun _ -> Alcotest.fail "unexpected identity lookup") name))
     ["MESH_SESSION"; "WL_SESSION"; "WL_AGENT"; "CODEX_THREAD_ID"; "OTHER"]
 
+let data_home () =
+  let value = ref None in
+  let getenv key =
+    Alcotest.(check string) "data root" "XDG_DATA_HOME" key;
+    !value
+  in
+  List.iter (fun raw ->
+      value := raw;
+      Alcotest.(check (option string)) "unmodified profile path" raw (read ~getenv xdg_data_home))
+    [None; Some ""; Some "/profile/"; Some " /profile"; Some "/profile"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -80,4 +91,5 @@ let () =
                   Alcotest.test_case "worklog" `Quick worklog;
                   Alcotest.test_case "work identity" `Quick work_identity;
                   Alcotest.test_case "tracker scope" `Quick tracker_scope;
+                  Alcotest.test_case "data home" `Quick data_home;
                   Alcotest.test_case "observation" `Quick observation]]
