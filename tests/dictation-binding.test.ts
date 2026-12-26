@@ -601,9 +601,12 @@ test('AC-7: conditional incarnation binding acknowledgement', {timeout: 30000}, 
     await until(() => JSON.parse(fs.readFileSync(oracle, 'utf8')).rows === 31);
     sendBrowser(good.socket!, 1, Buffer.from(JSON.stringify({t: 'r', rows: 32, cols: 92})));
     sendBrowser(good.socket!, 2, Buffer.from('native-input'));
-    await until(() => {
+    await until(async () => {
       const state = JSON.parse(fs.readFileSync(oracle, 'utf8'));
-      return state.rows === 32 && state.cols === 92 && state.input === 'native-input';
+      if (state.rows !== 32 || state.cols !== 92 || state.input !== 'native-input') return false;
+      // The editor saves its state before the PTY host records the resize output and its geometry.
+      const captured = await nativeReplay(socketPath, {op: 'attach_if', name: 'alpha', created: replacement});
+      return captured.reply.ok === true && captured.replay.includes('RESIZED:32x92');
     });
     const follower = await relay(where.port, token, `&created=${replacement}&pty_size=1`);
     assert.equal(follower.status, 101); connections.push(follower.socket!);
