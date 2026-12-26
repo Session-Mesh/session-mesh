@@ -14,6 +14,7 @@
 import assert from 'node:assert/strict';
 import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
 import {createHmac, randomBytes} from 'node:crypto';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -22,7 +23,8 @@ import {chromium, type Browser, type BrowserContext, type Locator, type Page, ty
 import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import {chromiumLaunchOptions, enableTouch, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
-import {removeScratch, REPO, type Scratch, scratchHome} from './mesh-server-lib.ts';
+import {duringLabStartup, stopLab} from './helpers/local-clients-lab.ts';
+import {REPO, type Scratch, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {type Front, startFront} from './web-front-lib.ts';
 
@@ -110,43 +112,31 @@ socket.on('close', () => setTimeout(() => process.exit(0), 60000));
 
 async function startLab(extension: boolean): Promise<Lab> {
   const where = await scratchHome('lxp-');
-  const runtime = where.env.XDG_RUNTIME_DIR!;
-  fs.mkdirSync(path.join(runtime, 'session-mesh'), {recursive: true, mode: 0o700});
-  fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-  const token = randomBytes(32).toString('hex');
-  fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
-  fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-  const cookie = createHmac('sha256', token).update('session-mesh').digest('hex');
-  const env = {...where.env, ...(extension ? {MESH_LOCAL_EXTENSION: '1'} : {MESH_LOCAL_EXTENSION: undefined})};
-  const hostSocket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
-  const [command, ...args] = nativePtyhost();
-  const host = spawn(command!, args, {cwd: REPO, stdio: 'ignore',
-    env: {PATH: env.PATH, HOME: where.home, XDG_RUNTIME_DIR: runtime, LANG: 'C', SHELL: '/bin/bash'}});
-  try {
+  return duringLabStartup(where.scratch, async resources => {
+    const runtime = where.env.XDG_RUNTIME_DIR!;
+    fs.mkdirSync(path.join(runtime, 'session-mesh'), {recursive: true, mode: 0o700});
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    const token = randomBytes(32).toString('hex');
+    fs.writeFileSync(path.join(where.confDir, 'token'), token + '\n', {mode: 0o600});
+    fs.writeFileSync(path.join(where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    const cookie = createHmac('sha256', token).update('session-mesh').digest('hex');
+    const env: NodeJS.ProcessEnv = {...where.env, ...(extension ? {MESH_LOCAL_EXTENSION: '1'} : {MESH_LOCAL_EXTENSION: undefined})};
+    const hostSocket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
+    const [command, ...args] = nativePtyhost();
+    const host = spawn(command!, args, {cwd: REPO, stdio: 'ignore',
+      env: {PATH: env.PATH, HOME: where.home, XDG_RUNTIME_DIR: runtime, LANG: 'C', SHELL: '/bin/bash'}});
+    resources.host = host;
+    await once(host, 'spawn');
     await waitFor('ptyhost answering', 15_000, async () => {
       if (!fs.existsSync(hostSocket)) return false;
       try { await hostRequest(hostSocket, {op: 'list'}); return true; } catch { return false; }
     });
     const front = await startFront(env, where.port);
+    resources.front = front;
     const socket = path.join(runtime, 'session-mesh', `extension-${where.port}.sock`);
     if (extension) await waitFor('the extension socket', 30_000, () => fs.existsSync(socket));
     return {...where, runtime, token, cookie, socket, hostSocket, host, front};
-  } catch (error) {
-    host.kill('SIGTERM');
-    removeScratch(where.scratch);
-    throw error;
-  }
-}
-
-async function stopLab(lab: Lab | undefined): Promise<void> {
-  if (!lab) return;
-  await lab.front.stop();
-  if (lab.host.exitCode === null && lab.host.signalCode === null) {
-    const gone = new Promise(resolve => lab.host.once('close', resolve));
-    lab.host.kill('SIGTERM');
-    await gone;
-  }
-  removeScratch(lab.scratch);
+  });
 }
 
 async function created(lab: Lab, name: string): Promise<number> {
