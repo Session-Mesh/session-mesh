@@ -21,8 +21,9 @@ import net from 'node:net';
 import path from 'node:path';
 import test, {after} from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
+import {runHistoryServer} from './history-resume-name-lib.ts';
 import {GOLDEN_DIR, renderRecordedMarkdown} from './helpers/golden.ts';
-import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {REPO, listenerReady, removeScratch, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, fakePtyHost, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g3.json');
@@ -595,8 +596,21 @@ function stableEnv(env: string): string {
 test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, async () => {
   const where = await scratchHome('front-g3-', {WL_HOME: undefined});
   const docs = documents();
-  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  let blocker: net.Server | undefined;
+  let started: Awaited<ReturnType<typeof runHistoryServer>> | undefined;
   try {
+    // Reserve an ephemeral port directly, then tell the fixture which address the blocker owns.
+    blocker = net.createServer(socket => socket.destroy());
+    const allocatedPort = await new Promise<number>((resolve, reject) => {
+      blocker!.once('error', reject);
+      blocker!.listen(0, '127.0.0.1', () => {
+        const address = blocker!.address();
+        if (address && typeof address !== 'string') resolve(address.port);
+        else reject(new Error('G3 blocker did not receive a TCP address'));
+      });
+    });
+    where.port = allocatedPort;
+    where.env.MESH_PORT = String(allocatedPort);
     const platform = path.join(where.scratch, 'platform');
     where.env.MESH_MESH_PLATFORM_CMD = fakePlatform(platform, docs);
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
@@ -604,8 +618,11 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
     fs.writeFileSync(path.join(where.confDir, 'accounts-protected.json'), JSON.stringify([path.join(docs, 'traps', 'alias')]));
     fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'),
       JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'scoped.html')]: Date.now() / 1000 + 3600}}));
-    started = await runServer(where);
+    started = await runHistoryServer(where);
     assert.equal(started.result.listened, true, started.result.output);
+    assert.notEqual(where.port, allocatedPort, 'the confirmed bind collision moved the fixture to a new port');
+    assert.equal(blocker.listening, true, 'the foreign listener was not treated as this server');
+    assert.equal(await listenerReady(started.child, where.port), true, 'the child owns the address used by the fixture');
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const generation = path.join(where.confDir, 'cookie-generation');
     if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
@@ -818,6 +835,7 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
     console.log(`G3: ${all.length + 13} vectors, 2 ten-request connections, 3 runs of the accounts program`);
   } finally {
     if (started) await stopServer(started.child);
+    if (blocker?.listening) await new Promise<void>(resolve => blocker!.close(() => resolve()));
     removeScratch(where.scratch);
     fs.rmSync(docs, {recursive: true, force: true});
   }
@@ -828,13 +846,13 @@ test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, asyn
 test('a document a session opens is file-scoped', {timeout: 120_000}, async () => {
   const where = await scratchHome('front-g3-opened-');
   const docs = documents();
-  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  let started: Awaited<ReturnType<typeof runHistoryServer>> | undefined;
   let host: net.Server | undefined;
   try {
     const listing = [{name: 'agent1', created: 1_700_000_000.5, meta: {nonce: NONCE}}];
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
     host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing);
-    started = await runServer(where);
+    started = await runHistoryServer(where);
     assert.equal(started.result.listened, true, started.result.output);
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const recorded = new Recorded(token, docs, where);
