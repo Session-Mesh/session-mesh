@@ -18,7 +18,7 @@ let adapters roots =
 let run _arguments =
   ignore (Unix.umask 0o077);
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
-  match Mesh_agent_roots.of_environment Sys.getenv_opt with
+  match Mesh_agent_roots.of_environment Mesh_environment.directory_source with
   | Error message ->
       prerr_endline ("mesh-sessions: " ^ message);
       exit 78

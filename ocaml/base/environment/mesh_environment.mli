@@ -50,4 +50,7 @@ val update_notice : string option key
 val update_check : bool key
 val update_debug : bool key
 val update_source : ?getenv:(string -> string option) -> string -> string option
+val trace_plugin : string option key
+val history_db : string option key
+val directory_source : string -> string option
 val documentation : unit -> string
