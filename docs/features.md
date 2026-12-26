@@ -1729,6 +1729,13 @@ retains the terminal or document scroll position. A replacement incarnation cann
 an old draft: the text remains available for explicit recovery and is never sent to the
 replacement automatically.
 
+If the network drops while you type in the phone input line, keep the page open. When Mesh
+reconnects in place to the same terminal with a valid sign-in, you can finish the line and
+tap Send. Recovery never sends it for you. This works for a single typed draft with no other
+pending work. Reloading the web app can reopen the same approved terminal, but the unsent
+line stays only in memory and is lost on reload. The saved selection expires with the original
+approval or when you sign out.
+
 If you tap Send while the session list is loading, Mesh briefly holds the line until it can
 confirm the terminal belongs to the selected session. If you switch sessions while waiting,
 Mesh keeps the text and sends it to neither session.

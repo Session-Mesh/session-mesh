@@ -127,6 +127,11 @@ function signedIn(access: PublicAccessToken) {
   let connected: AbortSignal | null = null;
   let replacement: AbortSignal | null = null;
   const currentLifetime = lifetime.signal;
+  // Final page teardown reports transport failure synchronously. Keep the
+  // one-shot navigation hint for the next document. Sign-out still clears it.
+  let leaving = false;
+  window.addEventListener('mesh-runner-page-disposing', () => { leaving = true; },
+    {once: true, signal: currentLifetime});
   const hint = (() => {
     if (window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) { clearResume(); return null; }
     try { return takeResumeHint(authTransactionStorage(window)!); } catch { return null; }
@@ -255,7 +260,7 @@ function signedIn(access: PublicAccessToken) {
             connected = attemptSignal;
             if (activeTarget) void remember(activeTarget);
           } else if (connected === attemptSignal && state === 'failed') {
-            clearResume();
+            if (!leaving) clearResume();
             connected = null;
             if (!token && interactivePage) { signedOut('account.authExpired'); return; }
           }
@@ -270,6 +275,8 @@ function signedIn(access: PublicAccessToken) {
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) => {
+      if (currentLifetime.aborted || (switching && (!token || token.expiresAt <= Date.now()) && !recoveryRedirect))
+        return 'unavailable' as const;
       if (delayedRecovery) clearResume();
       delayedRecovery = undefined;
       // A new choice owns navigation even if it is later cancelled. The old
@@ -315,6 +322,9 @@ function signedIn(access: PublicAccessToken) {
       },
       canResumeSwitch: () => {
         if (redirecting) return 'redirecting' as const;
+        if (switching && !currentLifetime.aborted && delayedRecovery && token &&
+            token.expiresAt > Date.now() + 30_000 && interactivePage?.canResumeDraft?.(delayedRecovery[3]))
+          return true;
         if (!switching || currentLifetime.aborted || !interactivePage?.canLeaveAfterLoss?.()) {
           if (delayedRecovery) clearResume();
           delayedRecovery = undefined;
@@ -331,7 +341,10 @@ function signedIn(access: PublicAccessToken) {
       },
       beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => {
         const page = interactivePage;
-        if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
+        const recoverDraft = recoveryDelay !== undefined && !!target && !!activeTarget &&
+          target.name === activeTarget[3].name && target.created === activeTarget[3].created &&
+          !!token && token.expiresAt > Date.now() + 30_000 + recoveryDelay;
+        if (!page?.canSwitch?.(recoverDraft) || !page.suspendForSwitch || !page.replaceForSwitch ||
             currentLifetime.aborted || switching || redirecting || connected !== signal || signal.aborted) return false;
         // Switching needs a fresh coordinator selection. Keep the current terminal
         // intact until navigation and match the requested incarnation on return.
@@ -393,7 +406,11 @@ function signedIn(access: PublicAccessToken) {
       void reauthenticate(target, 0);
       return;
     }
-    if (!connected || connected.aborted || !interactivePage || switching) {
+    // The coordinator lease can expire while offline, even if it covered
+    // the whole cooldown. Cancel selection without disposing the only copy
+    // of the unsent line. Explicit sign-out still owns document teardown.
+    const holdingDraft = switching && activeTarget && interactivePage?.canResumeDraft?.(activeTarget[3]);
+    if (!holdingDraft && (!connected || connected.aborted || !interactivePage || switching)) {
       signedOut('account.authExpired');
       return;
     }
@@ -403,7 +420,14 @@ function signedIn(access: PublicAccessToken) {
     expiry = null;
     const discovery = document.querySelector<HTMLElement>('#account-remote-discovery');
     if (discovery) discovery.hidden = true;
-    show('account.authTerminalOnly');
+    if (holdingDraft) {
+      delayedRecovery = undefined;
+      clearResume();
+      lifetime.abort();
+      window.dispatchEvent(new Event('mesh-account-expired'));
+      if (activeTarget) interactivePage?.offerExpiredDraft?.(activeTarget[3]);
+    }
+    show(holdingDraft ? 'account.authExpired' : 'account.authTerminalOnly');
     if (signIn) signIn.hidden = false;
   };
   document.addEventListener('visibilitychange', () => {
@@ -450,7 +474,7 @@ if (validConfig && section && signIn && signOut && status) {
   }
   window.addEventListener('mesh-runner-ui-unavailable', () => {
     if (interactiveClaimed && token) showInteractiveRecovery();
-    else if (interactivePage && !token) signedOut('account.authExpired');
+    else if (interactivePage && !token && !lifetime.signal.aborted) signedOut('account.authExpired');
   });
   const canLeaveForSignIn = () => (!token && interactivePage?.canLeaveAfterLoss?.()) ||
     interactivePage?.canSwitch?.() !== false;

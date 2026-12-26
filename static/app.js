@@ -13683,9 +13683,67 @@ async function startMesh(context) {
       canLeaveAfterLoss() {
         return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
       },
-      canSwitch() {
+      // Only a same-page return can keep the unsent line. Leaving the page
+      // (including for sign-in) still requires an empty work guard.
+      /** @param {{name: string, created: number}} target */
+      canResumeDraft(target) {
+        if (!meshPageSuspended || meshPageFinal || meshStopped || !touch ||
+            phoneDrafts.size !== 1 || line.value || ctext.value || linePending || lineRecovery ||
+            lineDirect || lineComposing || recoveredLineTarget) return false;
+        const draft = phoneDrafts.get(JSON.stringify([target.name, target.created]));
+        const holds = reloadHolds();
+        return !!draft?.text && !draft.origin && holds.length === 1 && holds[0].kind === "draft";
+      },
+      /** @param {{name:string, created:number}} target */
+      offerExpiredDraft(target) {
+        if (!this.canResumeDraft?.(target)) return;
+        const key = JSON.stringify([target.name, target.created]);
+        const saved = phoneDrafts.get(key);
+        if (!saved) return;
+        const dialog = document.createElement("dialog");
+        dialog.id = "expired-phone-draft";
+        const title = document.createElement("h2");
+        title.id = "expired-phone-title"; title.textContent = t("account.unsentDraft");
+        dialog.setAttribute("aria-labelledby", title.id);
+        const note = document.createElement("p"); note.textContent = t("account.unsentDraftHelp");
+        const text = document.createElement("textarea");
+        text.readOnly = true; text.rows = 5; text.value = saved.text;
+        text.setAttribute("aria-labelledby", title.id);
+        const status = document.createElement("p"); status.setAttribute("role", "status");
+        const copy = document.createElement("button");
+        copy.className = "btn primary"; copy.textContent = t("compose.copyText");
+        copy.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(saved.text); status.textContent = t("clipboard.copied"); }
+          catch { text.focus(); text.select(); status.textContent = t("compose.copyFailed"); }
+        });
+        const discard = document.createElement("button");
+        discard.className = "btn ghost"; discard.textContent = t("account.discardDraft");
+        discard.addEventListener("click", () => {
+          if (phoneDrafts.get(key) === saved) phoneDrafts.delete(key);
+          dialog.close(); dialog.remove(); reopen.remove();
+          renderReloadStatus();
+        });
+        const reopen = document.createElement("button");
+        reopen.className = "btn"; reopen.textContent = title.textContent;
+        reopen.id = "reopen-phone-draft";
+        reopen.addEventListener("click", () => dialog.showModal());
+        document.getElementById("account-public-sign-in")?.before(reopen);
+        const close = document.createElement("button");
+        close.className = "btn"; close.textContent = t("common.close");
+        close.addEventListener("click", () => dialog.close());
+        dialog.append(title, note, text, status, copy, close, discard);
+        document.body.append(dialog); dialog.showModal();
+      },
+      canSwitch(recoverPhoneDraft = false) {
         if (!localMeshEffectsAllowed() || meshPageFinal) return false;
-        const hold = reloadHolds()[0];
+        const holds = reloadHolds();
+        const hold = holds[0];
+        // During network recovery suspendLocalPage saves an ordinary, unsent
+        // phone line by exact incarnation. Submitted input has separate owners.
+        if (recoverPhoneDraft === true && holds.length === 1 && hold.kind === "draft" &&
+            touch && line.value && document.activeElement === line && phoneDraftKey(active) &&
+            !linePending && !lineRecovery && !lineDirect && !lineComposing && !recoveredLineTarget &&
+            !lineDictationOrigin && !ctext.value && !phoneDrafts.size) return true;
         if (hold) flash(hold.label);
         return !hold;
       },
@@ -13745,7 +13803,11 @@ globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
   selectRunnerSession: remoteRunnerDiscovery.selectRunnerSession });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
-  else disposeLocalPage();
+  else {
+    if (document.body.classList.contains("public-account-auth-enabled"))
+      window.dispatchEvent(new Event("mesh-runner-page-disposing"));
+    disposeLocalPage();
+  }
 });
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
