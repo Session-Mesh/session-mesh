@@ -37,7 +37,7 @@ let default_context ~session_env =
   {
     managed = managed_directory ();
     euid = Unix.geteuid ();
-    host_env = Sys.getenv_opt;
+    host_env = Mesh_environment.home_source;
     session_env;
   }
 
