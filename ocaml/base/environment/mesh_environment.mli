@@ -41,4 +41,5 @@ val session_token : string option key
 val name : 'a key -> string
 val conf_dir : string option key
 val xdg_data_home : string option key
+val trace_journal : string option key
 val documentation : unit -> string
