@@ -172,6 +172,19 @@ let event_settings () =
       Alcotest.(check (option string)) "unrelated" None (getenv "HOME"))
     [None; Some ""; Some "1"; Some " 1"; Some "1 "; Some "0"]
 
+let runtime_paths () =
+  List.iter (fun (name, key) ->
+      Alcotest.(check (option string)) "runtime source" (read key) (runtime_source name);
+      List.iter (fun raw ->
+          let getenv requested =
+            Alcotest.(check string) "variable" name requested;
+            raw
+          in
+          Alcotest.(check (option string)) "raw path" raw (read ~getenv key))
+        [None; Some ""; Some " "; Some "relative"; Some "/tmp"])
+    ["MESH_RUNTIME_DIR", runtime_dir; "XDG_RUNTIME_DIR", xdg_runtime_dir];
+  Alcotest.(check (option string)) "unrelated" None (runtime_source "PATH")
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -188,4 +201,5 @@ let () =
                   Alcotest.test_case "CLI paths" `Quick cli_paths;
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
+                  Alcotest.test_case "runtime directories" `Quick runtime_paths;
                   Alcotest.test_case "observation" `Quick observation]]
