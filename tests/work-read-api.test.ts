@@ -33,51 +33,84 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function start(extra: Record<string, string>): Promise<Running> {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-api-'));
-  const port = await freePort();
-  const conf = path.join(temp, 'conf'), runtime = path.join(temp, 'run'), wl = path.join(temp, 'tracker');
-  fs.mkdirSync(conf, { mode: 0o700 });
-  fs.mkdirSync(runtime, { mode: 0o700 });
-  fs.cpSync(FIXTURE, wl, { recursive: true });
-  fs.writeFileSync(path.join(wl, 'events', '2026-11.hostc.jsonl'), [
-    '{"ts":"2026-11-09T10:01:00Z","task":"T-3c4d","type":"session_linked","agent":"codex","session":"s-new","cwd":"/srv/zed/secretrepo","host":"hostc","repo":"/srv/zed/secretrepo","branch":"feat/x"}',
-    '{"ts":"2026-11-09T10:02:00Z","task":"T-3c4d","type":"question","id":"N-0000abcd","text":"Which slot?","agent":"codex","session":"s-new"}',
-  ].join('\n') + '\n');
-  const env = {
-    PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: temp, XDG_CONFIG_HOME: path.join(temp, 'config'),
-    XDG_CACHE_HOME: path.join(temp, 'cache'), XDG_DATA_HOME: path.join(temp, 'data'), XDG_RUNTIME_DIR: runtime,
-    MESH_CONF_DIR: conf, MESH_CACHE_DIR: path.join(temp, 'cache'), MESH_RUNTIME_DIR: runtime,
-    MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy',
-    WL_HOME: wl, MESH_WORK_READ_CMD: READER, MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
-    // Generous by default: a loaded machine must not turn a real read into a 504.
-    MESH_WORK_READ_TIMEOUT: process.env.MESH_WORK_READ_TIMEOUT ?? '10', ...extra,
-  };
-  let diagnostics = '';
-  prepareStart(conf);
-  const [program, ...args] = serverArgv();
-  const child: ChildProcess = spawn(program!, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (const stream of [child.stdout, child.stderr]) stream?.on('data', data => { diagnostics = (diagnostics + data).slice(-8000); });
-  const origin = `http://127.0.0.1:${port}`;
-  let ready = false;
-  for (let i = 0; i < 200 && !ready; i++) {
-    assert.equal(child.exitCode, null, `server exited: ${diagnostics}`);
-    try { ready = (await fetch(origin + '/login')).ok; } catch { await new Promise(r => setTimeout(r, 50)); }
+async function waitForLogin(child: ChildProcess, origin: string, diagnostics: () => string): Promise<void> {
+  // Allow slow native startup on a busy runner and bound an accepted but silent connection.
+  const deadline = AbortSignal.timeout(30_000);
+  while (!deadline.aborted) {
+    assert.ok(child.exitCode === null && child.signalCode === null, `server exited: ${diagnostics()}`);
+    try {
+      const response = await fetch(origin + '/login', { signal: deadline });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch { /* The listener may not be ready yet. */ }
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
-  assert.ok(ready, `server did not start: ${diagnostics}`);
-  const token = fs.readFileSync(path.join(conf, 'token'), 'utf8').trim();
-  const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = once(child, 'exit');
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
-      await exited;
-      clearTimeout(timer);
-    }
-    fs.rmSync(temp, { recursive: true, force: true });
-  };
-  return { origin, token, stop, temp, wl };
+  assert.fail(`server did not start: ${diagnostics()}`);
 }
+
+async function start(extra: Record<string, string>, wait = waitForLogin): Promise<Running> {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-api-'));
+  let child: ChildProcess | undefined;
+  const stop = async () => {
+    try {
+      if (child?.pid && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        child.kill('SIGTERM');
+        const timer = setTimeout(() => child?.kill('SIGKILL'), 3000);
+        try { await exited; } finally { clearTimeout(timer); }
+      }
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  try {
+    const port = await freePort();
+    const conf = path.join(temp, 'conf'), runtime = path.join(temp, 'run'), wl = path.join(temp, 'tracker');
+    fs.mkdirSync(conf, { mode: 0o700 });
+    fs.mkdirSync(runtime, { mode: 0o700 });
+    fs.cpSync(FIXTURE, wl, { recursive: true });
+    fs.writeFileSync(path.join(wl, 'events', '2026-11.hostc.jsonl'), [
+      '{"ts":"2026-11-09T10:01:00Z","task":"T-3c4d","type":"session_linked","agent":"codex","session":"s-new","cwd":"/srv/zed/secretrepo","host":"hostc","repo":"/srv/zed/secretrepo","branch":"feat/x"}',
+      '{"ts":"2026-11-09T10:02:00Z","task":"T-3c4d","type":"question","id":"N-0000abcd","text":"Which slot?","agent":"codex","session":"s-new"}',
+    ].join('\n') + '\n');
+    const env = {
+      PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: temp, XDG_CONFIG_HOME: path.join(temp, 'config'),
+      XDG_CACHE_HOME: path.join(temp, 'cache'), XDG_DATA_HOME: path.join(temp, 'data'), XDG_RUNTIME_DIR: runtime,
+      MESH_CONF_DIR: conf, MESH_CACHE_DIR: path.join(temp, 'cache'), MESH_RUNTIME_DIR: runtime,
+      MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy',
+      WL_HOME: wl, MESH_WORK_READ_CMD: READER, MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
+      // Generous by default: a loaded machine must not turn a real read into a 504.
+      MESH_WORK_READ_TIMEOUT: process.env.MESH_WORK_READ_TIMEOUT ?? '10', ...extra,
+    };
+    let diagnostics = '';
+    prepareStart(conf);
+    const [program, ...args] = serverArgv();
+    child = spawn(program!, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const stream of [child.stdout, child.stderr]) stream?.on('data', data => { diagnostics = (diagnostics + data).slice(-8000); });
+    await once(child, 'spawn');
+    const origin = `http://127.0.0.1:${port}`;
+    await wait(child, origin, () => diagnostics);
+    const token = fs.readFileSync(path.join(conf, 'token'), 'utf8').trim();
+    return { origin, token, stop, temp, wl };
+  } catch (error) {
+    // A failed before hook never assigns the server that after would stop.
+    await stop();
+    throw error;
+  }
+}
+
+test('a failed readiness check stops the server before start rejects', { skip }, async () => {
+  let spawned: ChildProcess | undefined;
+  try {
+    await assert.rejects(start({}, async child => {
+      spawned = child;
+      throw new Error('forced readiness failure');
+    }), /forced readiness failure/);
+    assert.ok(spawned && (spawned.exitCode !== null || spawned.signalCode !== null));
+  } finally {
+    if (spawned && spawned.exitCode === null && spawned.signalCode === null) spawned.kill('SIGKILL');
+  }
+});
 
 async function call(server: Running, body: unknown, auth: Record<string, string> | null = null, raw?: string) {
   const headers: Record<string, string> = { 'content-type': 'application/json', ...(auth ?? { authorization: `Bearer ${server.token}` }) };
