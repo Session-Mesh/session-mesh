@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {type ChildProcess} from 'node:child_process';
+import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,46 @@ import {test} from 'node:test';
 import {isBindCollision, retryBindCollision} from './helpers/bind-retry.ts';
 import {AgentMesh} from './helpers/agent-mail-mesh.ts';
 import {listensLoopbackFrom} from './helpers/listener-owner.ts';
+import {duringLabStartup} from './helpers/local-clients-lab.ts';
 import {listenerReady, runServer, scratchHome, startMesh, startupState, type Scratch} from './mesh-server-lib.ts';
+
+test('partial Local clients startup waits for host close before removing scratch and preserves the failure', async () => {
+  for (const {stage, rejected, expected} of [
+    {stage: 'setup', rejected: null, expected: []},
+    {stage: 'front', rejected: null, expected: ['SIGTERM', 'close']},
+    {stage: 'extension', rejected: null, expected: ['front', 'SIGTERM', 'close']},
+    {stage: 'extension', rejected: 'front', expected: ['front', 'SIGTERM', 'close']},
+    {stage: 'extension', rejected: 'host', expected: ['front', 'SIGTERM']},
+  ]) {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-local-clients-'));
+    const events: string[] = [];
+    const failure = new Error(stage);
+    try {
+      await assert.rejects(duringLabStartup(scratch, async resources => {
+        if (stage === 'setup') throw failure;
+        const host = Object.assign(new EventEmitter(), {
+          pid: 123, exitCode: null, signalCode: null,
+          kill(signal: string) {
+            events.push(signal);
+            if (rejected === 'host') throw new Error('host stop failed');
+            setImmediate(() => {
+              events.push(fs.existsSync(scratch) ? 'close' : 'removed too soon');
+              host.emit('close');
+            });
+          },
+        });
+        resources.host = host as unknown as ChildProcess;
+        if (stage === 'extension') resources.front = {async stop() {
+          events.push('front');
+          if (rejected === 'front') throw new Error('front stop failed');
+        }};
+        throw failure;
+      }), error => error === failure);
+      assert.deepEqual(events, expected);
+      assert.equal(fs.existsSync(scratch), rejected !== null);
+    } finally { fs.rmSync(scratch, {recursive: true, force: true}); }
+  }
+});
 
 /** mesh-web's output for a bind on a port another listener holds: Eio's io_uring backend (Linux), or its POSIX one
  * (macOS, EIO_BACKEND=posix). */
