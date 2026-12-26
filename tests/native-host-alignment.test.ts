@@ -14,7 +14,9 @@ import {test} from 'node:test';
 const REPO = path.resolve(import.meta.dirname, '..');
 
 test('the client environment list equals the native host whitelist', () => {
-  const source = fs.readFileSync(path.join(REPO, 'ocaml', 'lib', 'mesh_ptyhost.ml'), 'utf8');
+  const source = fs.readFileSync(path.join(REPO, 'ocaml', 'base', 'environment', 'mesh_environment.ml'), 'utf8');
+  assert.match(fs.readFileSync(path.join(REPO, 'ocaml', 'lib', 'mesh_ptyhost.ml'), 'utf8'),
+    /let whitelist = Mesh_environment\.pty_inherited/);
   const block = /let whitelist =\s*\[([^\]]*)\]/.exec(source)?.[1] ?? '';
   const native = [...block.matchAll(/"([^"]+)"/g)].map(match => match[1]!);
   assert.ok(native.length > 10, 'the whitelist was found in the OCaml source');
