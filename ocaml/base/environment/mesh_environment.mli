@@ -56,4 +56,6 @@ val directory_source : string -> string option
 val logout_source : string -> string option
 val cli_path_source : ?getenv:(string -> string option) -> string -> string option
 val session_name_source : string -> string option
+val event_debug : bool key
+val event_source : ?getenv:(string -> string option) -> string -> string option
 val documentation : unit -> string

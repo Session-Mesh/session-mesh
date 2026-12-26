@@ -104,7 +104,7 @@ let read_hook env =
   if String.length raw > max_stdin then None else decode_hook raw
 
 let session_token env =
-  match env.getenv "MESH_SESSION_TOKEN" with
+  match Mesh_environment.read ~getenv:env.getenv Mesh_environment.session_token with
   | None -> ""
   | Some v -> Mesh_python_text.unicode_strip v
 
@@ -152,9 +152,9 @@ let main env args =
 let run env args =
   try main env args with
   | T.Hook_failure message ->
-      if env.getenv "MESH_EVENT_DEBUG" = Some "1" then
+      if Mesh_environment.read ~getenv:env.getenv Mesh_environment.event_debug then
         env.eprint ("mesh-event: " ^ message)
   | Stack_overflow | Out_of_memory -> ()
   | exn ->
-      if env.getenv "MESH_EVENT_DEBUG" = Some "1" then
+      if Mesh_environment.read ~getenv:env.getenv Mesh_environment.event_debug then
         env.eprint ("mesh-event: " ^ Printexc.to_string exn)
