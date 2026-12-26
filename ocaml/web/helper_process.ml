@@ -55,6 +55,18 @@ let drain flow =
 
 let code_of = function `Exited c -> c | `Signaled s -> -s
 
+module For_testing = struct
+  type event = Reading | Await_exit | Timed_out
+
+  let observer : (event -> unit) Eio.Fiber.key = Eio.Fiber.create_key ()
+  let observe_whole notify fn = Eio.Fiber.with_binding observer notify fn
+
+  let notify output event =
+    match output with
+    | Whole -> (match Eio.Fiber.get observer with Some f -> f event | None -> ())
+    | First_line _ | Bounded _ -> ()
+end
+
 let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
   Eio.Switch.run @@ fun sw ->
   let in_r, in_w = Eio_unix.pipe sw and out_r, out_w = Eio_unix.pipe sw in
@@ -115,7 +127,9 @@ let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
                     match output with
                     | Whole | Bounded _ ->
                         let limit = match output with Bounded { limit } -> Some limit | Whole | First_line _ -> None in
+                        For_testing.notify output Reading;
                         let out = read_all ?limit out_r in
+                        For_testing.notify output Await_exit;
                         let status = Eio.Process.await process in
                         exited := true;
                         Ok (code_of status, out)
@@ -132,5 +146,7 @@ let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
                         Ok (code_of status, line))
               with
               | exception Over_limit -> No_answer
-              | Error `Timeout -> No_answer
+              | Error `Timeout ->
+                  For_testing.notify output Timed_out;
+                  No_answer
               | Ok (code, output) -> Exited { code; output }))

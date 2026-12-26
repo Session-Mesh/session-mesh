@@ -44,3 +44,11 @@ val run :
     [/dev/null]; [Some] writes the bytes then closes its input. With
     [First_line] the program gets its own process group ([start_new_session]).
     {b post} the program has been killed when it had not exited. *)
+
+module For_testing : sig
+  type event = Reading | Await_exit | Timed_out
+
+  val observe_whole : (event -> unit) -> (unit -> 'a) -> 'a
+  (** Observe a [Whole] call in the current fiber. [Timed_out] refers to the
+      shared response and exit deadline, never to cleanup. *)
+end
