@@ -64,7 +64,7 @@
  (name test_launch_accounts)
  (modules test_launch_accounts)
  (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_lifecycle alcotest fmt yojson eio eio_main))
+ (libraries mesh_web_lifecycle alcotest fmt yojson eio eio_main eio.mock))
 
 (test
  (name test_session_self_accounts)
