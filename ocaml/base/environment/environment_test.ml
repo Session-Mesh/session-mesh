@@ -283,6 +283,20 @@ let platform_settings () =
     [None, true; Some "", true; Some " Off ", false; Some "0", false;
      Some "false", false; Some "NO", false; Some "other", true]
 
+let lifecycle_settings () =
+  let value = ref "" in
+  let getenv _ = Some !value in
+  let lookup = lifecycle_source ~getenv in
+  Alcotest.(check (option string)) "empty work root" (Some "") (lookup "WL_HOME");
+  value := "/new";
+  List.iter (fun k ->
+      Alcotest.(check (option string)) k (Some !value) (lookup k))
+    (["WL_HOME"; "MESH_MESH_PLATFORM_CMD"; "MESH_MESH_HISTORY_CMD";
+      "CLAUDE_CONFIG_DIR"; "CODEX_HOME"; "MESH_BIN_DIR"; "MESH_OPAM_SWITCH";
+      "OPAM_SWITCH_PREFIX"; "OPAMROOT"] @ List.map name pty_inherited);
+  List.iter (fun k -> Alcotest.(check (option string)) k None (lookup k))
+    ["MESH_SESSION_TOKEN"; "MESH_NOTES_TOKEN_FILE"; "MESH_WORK_INSTANCE_REGISTRATION"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -300,6 +314,7 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "lifecycle" `Quick lifecycle_settings;
                   Alcotest.test_case "platform" `Quick platform_settings;
                   Alcotest.test_case "web workers" `Quick web_workers;
                   Alcotest.test_case "history paths" `Quick history_paths;
