@@ -462,6 +462,12 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       id: `aaaaaaaa-bbbb-cccc-eeee-${String(i).padStart(12, '0')}`, label: `Scroll ${String(i).padStart(2, '0')}`}));
     await sessionsFixture(page, () => [liveSession(many[1]!, 'touch-live')]);
     await seed(page, many);
+    // At the scroll limit the expanded Mesh section can push the last pin
+    // above the viewport. Fold only that section, keeping all 24 pins.
+    await page.locator('#list .group[data-group="mesh"]').tap();
+    await page.locator('#list [data-add-folder]').waitFor({state: 'detached'});
+    await waitOrder(page, many.map(pin => pin.label));
+    await unchangedContext(f);
     const cdp = await page.context().newCDPSession(page);
     const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: {x: number; y: number; id?: number}[]) => {
       await cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(p => ({id: 1, ...p}))});
@@ -471,6 +477,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       const start = await position(await pinButton(page, many[0]!.label));
       const list = await page.locator('#list').boundingBox();
       assert.ok(list);
+      const lastPin = await row(page, many.at(-1)!.label).boundingBox();
+      assert.ok(lastPin && lastPin.y >= list.y + list.height, 'the last pin starts offscreen');
       const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
       await send('touchStart', [start]);
       await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
