@@ -463,7 +463,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await sessionsFixture(page, () => [liveSession(many[1]!, 'touch-live')]);
     await seed(page, many);
     const cdp = await page.context().newCDPSession(page);
-    const send = async (type: string, points: {x: number; y: number; id?: number}[]) => {
+    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: {x: number; y: number; id?: number}[]) => {
       await cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(p => ({id: 1, ...p}))});
     };
     const edgeDrag = async () => {
@@ -492,22 +492,55 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     try {
       // Reach an initially offscreen last row through edge autoscrolling alone.
       await edgeDrag();
+      let reachable = false;
       for (let attempt = 0; attempt < 50; attempt++) {
-        const reachable = await row(page, many.at(-1)!.label).evaluate(el => {
+        reachable = await row(page, many.at(-1)!.label).evaluate(el => {
           const box = el.getBoundingClientRect(), list = document.querySelector('#list')!;
           const bounds = list.getBoundingClientRect();
-          return box.bottom <= Math.min(innerHeight, bounds.bottom) && box.top >= bounds.top
+          const ready = box.bottom <= Math.min(innerHeight, bounds.bottom) && box.top >= bounds.top
             && list.scrollTop >= list.scrollHeight - list.clientHeight - 1;
+          if (!ready) return false;
+          // Observe the last move and release before the document handlers change
+          // the marker or redraw the rows. No round trip between move and release.
+          const trace: Record<string, unknown> = {};
+          (window as unknown as {pinDropTrace: typeof trace}).pinDropTrace = trace;
+          const events = new AbortController();
+          const record = (event: PointerEvent) => {
+            if (!event.isPrimary || event.pointerType !== 'touch') return;
+            const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest('.pin-row');
+            const rows = Array.from(list.querySelectorAll('.pin-row'));
+            const rect = hit?.getBoundingClientRect();
+            trace[event.type] = {
+              x: event.clientX, y: event.clientY, row: hit ? rows.indexOf(hit) : -1,
+              midpoint: rect ? rect.top + rect.height / 2 : null,
+              remaining: list.scrollHeight - list.clientHeight - list.scrollTop,
+              before: rows.findIndex(r => r.classList.contains('pin-drop-before')),
+              after: rows.findIndex(r => r.classList.contains('pin-drop-after')),
+            };
+            if (event.type === 'pointerup') events.abort();
+          };
+          for (const type of ['pointermove', 'pointerup'] as const) {
+            window.addEventListener(type, record, {capture: true, passive: true, signal: events.signal});
+          }
+          return true;
         });
         if (reachable) break;
         await page.waitForTimeout(100);
       }
+      assert.ok(reachable, 'edge autoscroll reached the bottom with the last pin fully visible');
       const last = await position(row(page, many.at(-1)!.label), 0.9);
       assert.ok(last.y < 800, 'last target became reachable');
       await send('touchMove', [last]);
       await send('touchEnd', []);
       const ordered = [...many.slice(1), many[0]!];
-      await waitOrder(page, ordered.map(p => p.label));
+      try {
+        await waitOrder(page, ordered.map(p => p.label));
+      } catch (error) {
+        const trace = await page.evaluate(() => (window as unknown as {pinDropTrace: unknown}).pinDropTrace)
+          .catch(() => null);
+        console.error('CHECK-8 drop geometry', {last, trace});
+        throw error;
+      }
       await settledScroll(page);
       await unchangedContext(f);
       assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true);
