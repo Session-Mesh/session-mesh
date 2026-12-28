@@ -113,8 +113,10 @@ before(async () => {
       }},
     });
     lab.panel = panel;
-    document.querySelector('#open').textContent = t('backendAccounts.title');
-    document.querySelector('#open').onclick = event => { void panel.open(event.currentTarget); };
+    const openButton = document.querySelector('#open');
+    openButton.onclick = event => { void panel.open(event.currentTarget); };
+    openButton.textContent = t('backendAccounts.title');
+    openButton.disabled = false;
   `}, bundle: true, format: 'esm', target: 'es2022', write: false});
   const js = built.outputFiles[0]!.text;
   server = createServer((req, res) => {
@@ -123,7 +125,7 @@ before(async () => {
     if (url.pathname === '/component.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(js); }
     else if (url.pathname === '/panel.css') { res.setHeader('Content-Type', 'text/css'); res.end(readFileSync(`${root}/static/backend-account-panel.css`)); }
     else if (url.pathname === '/catalog.json') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(catalogs[url.searchParams.get('lang') ?? 'en'])); }
-    else { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/panel.css"></head><body><button id="open"></button><main></main><script type="module" src="/component.js"></script></body></html>'); }
+    else { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/panel.css"></head><body><button id="open" disabled></button><main></main><script type="module" src="/component.js"></script></body></html>'); }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address(); assert.ok(address && typeof address === 'object'); base = `http://127.0.0.1:${address.port}`;
