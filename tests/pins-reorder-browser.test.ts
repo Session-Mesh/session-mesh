@@ -492,14 +492,18 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     try {
       // Reach an initially offscreen last row through edge autoscrolling alone.
       await edgeDrag();
-      let reachable = false;
+      let geometry: Record<string, number> | null = null;
       for (let attempt = 0; attempt < 50; attempt++) {
-        reachable = await row(page, many.at(-1)!.label).evaluate(el => {
+        geometry = await row(page, many.at(-1)!.label).evaluate(el => {
           const box = el.getBoundingClientRect(), list = document.querySelector('#list')!;
           const bounds = list.getBoundingClientRect();
           const ready = box.bottom <= Math.min(innerHeight, bounds.bottom) && box.top >= bounds.top
             && list.scrollTop >= list.scrollHeight - list.clientHeight - 1;
-          if (!ready) return false;
+          if (!ready) return {
+            scrollTop: list.scrollTop, max: list.scrollHeight - list.clientHeight,
+            rowTop: box.top, rowBottom: box.bottom, listTop: bounds.top, listBottom: bounds.bottom,
+            viewportTop: 0, viewportBottom: innerHeight,
+          };
           // Observe the last move and release before the document handlers change
           // the marker or redraw the rows. No round trip between move and release.
           const trace: Record<string, unknown> = {};
@@ -522,12 +526,12 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
           for (const type of ['pointermove', 'pointerup'] as const) {
             window.addEventListener(type, record, {capture: true, passive: true, signal: events.signal});
           }
-          return true;
+          return null;
         });
-        if (reachable) break;
+        if (geometry === null) break;
         await page.waitForTimeout(100);
       }
-      assert.ok(reachable, 'edge autoscroll reached the bottom with the last pin fully visible');
+      assert.equal(geometry, null, `edge autoscroll reached the bottom with the last pin fully visible: ${JSON.stringify(geometry)}`);
       const last = await position(row(page, many.at(-1)!.label), 0.9);
       assert.ok(last.y < 800, 'last target became reachable');
       await send('touchMove', [last]);
