@@ -8,7 +8,7 @@ import {createServer, type IncomingMessage, type ServerResponse} from 'node:http
 import {readFile, realpath} from 'node:fs/promises';
 import {isAbsolute, relative, resolve} from 'node:path';
 import {test as nodeTest} from 'node:test';
-import {chromium, type Browser, type Page, type WebSocketRoute} from 'playwright-core';
+import {chromium, type Browser, type Page, type Response as BrowserResponse, type WebSocketRoute} from 'playwright-core';
 import {chromiumLaunchOptions, enableTouch} from '../tests/helpers/browser-launch.ts';
 
 // Application script-scope bindings, resolved in the page (not Node).
@@ -178,6 +178,28 @@ async function setupMedia(page: Page): Promise<void> {
     };
   });
 }
+// Observe the initial navigation without probing the page or waiting for additional events.
+async function openFixture(page: Page, base: string): Promise<void> {
+  let documentResponse = false, domContentLoaded = false, load = false;
+  const onResponse = (response: BrowserResponse) => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) documentResponse = true;
+  };
+  const onDom = () => { domContentLoaded = true; };
+  const onLoad = () => { load = true; };
+  page.on('response', onResponse);
+  page.on('domcontentloaded', onDom);
+  page.on('load', onLoad);
+  try {
+    await page.goto(`${base}/#A`);
+  } catch (cause) {
+    throw new Error(`Fixture navigation failed: documentResponse=${documentResponse}, DOMContentLoaded=${domContentLoaded}, load=${load}`, {cause});
+  } finally {
+    page.off('response', onResponse);
+    page.off('domcontentloaded', onDom);
+    page.off('load', onLoad);
+  }
+}
+
 export type BrowserContextOptions = {hasTouch?: boolean; isMobile?: boolean; viewport?: {width: number; height: number}};
 export async function harness(run: (page: Page, api: FakeDictationApi, sockets: Sockets, writes: Writes) => Promise<void>, pending = false, locale = 'fr', geometry: ReplayGeometry | null = {rows: 24, cols: 80}, browserContext: BrowserContextOptions = {}): Promise<void> {
   assert.ok(executablePath, 'MESH_CHROMIUM must name an executable when browser tests are required');
@@ -213,7 +235,7 @@ export async function harness(run: (page: Page, api: FakeDictationApi, sockets: 
       });
       if (browserContext.hasTouch) await enableTouch(page);
       await setupMedia(page);
-      await page.goto(`${base}/#A`);
+      await openFixture(page, base);
       await page.waitForFunction(() => typeof MeshI18n !== 'undefined' && MeshI18n.loaded === true);
       if (!pending) await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && dictationInventoryReady
         && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
