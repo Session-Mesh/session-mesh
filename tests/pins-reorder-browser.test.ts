@@ -189,6 +189,50 @@ async function reloadOrder(page: Page, expected: string[], mobile = false): Prom
   await waitOrder(page, expected);
 }
 
+async function prepareEdgeDrag(f: Fixture, expanded: boolean) {
+  const {page} = f;
+  const many = Array.from({length: 24}, (_, i): Pin => ({agent: 'claude',
+    id: `aaaaaaaa-bbbb-cccc-eeee-${String(i).padStart(12, '0')}`, label: `Scroll ${String(i).padStart(2, '0')}`}));
+  await sessionsFixture(page, () => [liveSession(many[1]!, 'touch-live')]);
+  await seed(page, many);
+  const addFolder = page.locator('#list [data-add-folder]');
+  if (expanded) {
+    assert.ok(await addFolder.isVisible(), 'Mesh starts expanded');
+  } else {
+    // At the scroll limit the expanded Mesh section can push the last pin
+    // above the viewport. Fold only that section, keeping all 24 pins.
+    await page.locator('#list .group[data-group="mesh"]').tap();
+    await addFolder.waitFor({state: 'detached'});
+  }
+  await waitOrder(page, many.map(pin => pin.label));
+  await unchangedContext(f);
+  const cdp = await page.context().newCDPSession(page);
+  const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: {x: number; y: number; id?: number}[]) => {
+    await cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(p => ({id: 1, ...p}))});
+  };
+  const edgeDrag = async () => {
+    await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
+    const start = await position(await pinButton(page, many[0]!.label));
+    const list = await page.locator('#list').boundingBox();
+    assert.ok(list);
+    const lastPin = await row(page, many.at(-1)!.label).boundingBox();
+    assert.ok(lastPin && lastPin.y >= list.y + list.height, 'the last pin starts offscreen');
+    const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
+    await send('touchStart', [start]);
+    await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
+    await send('touchMove', [{x: start.x, y: start.y + 16}]);
+    await send('touchMove', [end]);
+    if (expanded) await page.waitForFunction(() => {
+      const list = document.querySelector('#list')!;
+      return list.scrollTop >= list.scrollHeight - list.clientHeight - 1;
+    });
+    else await page.waitForTimeout(300);
+    assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 30, 'real touch edge hold scrolls the long list');
+    return end;
+  };
+  return {many, cdp, send, edgeDrag};
+}
+
 const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture: Fixture) => Promise<void>}> = {
   'CHECK-1': {check: async f => {
     const {page} = f;
@@ -458,36 +502,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-8': {phone: true, check: async f => {
     const {page} = f;
-    const many = Array.from({length: 24}, (_, i): Pin => ({agent: 'claude',
-      id: `aaaaaaaa-bbbb-cccc-eeee-${String(i).padStart(12, '0')}`, label: `Scroll ${String(i).padStart(2, '0')}`}));
-    await sessionsFixture(page, () => [liveSession(many[1]!, 'touch-live')]);
-    await seed(page, many);
-    // At the scroll limit the expanded Mesh section can push the last pin
-    // above the viewport. Fold only that section, keeping all 24 pins.
-    await page.locator('#list .group[data-group="mesh"]').tap();
-    await page.locator('#list [data-add-folder]').waitFor({state: 'detached'});
-    await waitOrder(page, many.map(pin => pin.label));
-    await unchangedContext(f);
-    const cdp = await page.context().newCDPSession(page);
-    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: {x: number; y: number; id?: number}[]) => {
-      await cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points.map(p => ({id: 1, ...p}))});
-    };
-    const edgeDrag = async () => {
-      await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const start = await position(await pinButton(page, many[0]!.label));
-      const list = await page.locator('#list').boundingBox();
-      assert.ok(list);
-      const lastPin = await row(page, many.at(-1)!.label).boundingBox();
-      assert.ok(lastPin && lastPin.y >= list.y + list.height, 'the last pin starts offscreen');
-      const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
-      await send('touchStart', [start]);
-      await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
-      await send('touchMove', [{x: start.x, y: start.y + 16}]);
-      await send('touchMove', [end]);
-      await page.waitForTimeout(300);
-      assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 30, 'real touch edge hold scrolls the long list');
-      return end;
-    };
+    const {many, cdp, send, edgeDrag} = await prepareEdgeDrag(f, false);
     const scrollOverLabel = async () => {
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
       const scrollStart = await position(row(page, many[2]!.label).locator('.name'));
@@ -640,6 +655,45 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await waitOrder(page, finalOrder);
       await scrollOverLabel();
       await waitOrder(page, finalOrder);
+    } finally { await cdp.detach(); await page.unrouteAll({behavior: 'ignoreErrors'}); }
+  }},
+  'CHECK-8-expanded': {phone: true, check: async f => {
+    const {page} = f;
+    const {many, cdp, send, edgeDrag} = await prepareEdgeDrag(f, true);
+    try {
+      const edge = await edgeDrag();
+      const target = row(page, many.at(-1)!.label);
+      const list = page.locator('#list');
+      const {top, bottom, limit} = await list.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        return {top: Math.max(0, bounds.top), bottom: Math.min(innerHeight, bounds.bottom), limit: el.scrollTop};
+      });
+      // The trailing Mesh rows can leave the last pin inside the upper
+      // autoscroll band at the bottom. Reverse with the same held finger.
+      const band = Math.min(48, (bottom - top) / 4);
+      const middle = (top + bottom) / 2;
+      assert.ok((await position(target)).y < middle, 'expanded Mesh puts the last pin above the centre');
+      await send('touchMove', [{x: edge.x, y: top + band * 0.75}]);
+      await page.waitForFunction(y => {
+        const last = document.querySelectorAll('#list .pinned-sessions .pin-row');
+        const box = last[last.length - 1]!.getBoundingClientRect();
+        return box.top + box.height / 2 >= y;
+      }, middle);
+      await send('touchMove', [{x: edge.x, y: middle}]);
+      const drop = await position(target, 0.9);
+      assert.ok(drop.y > top + band && drop.y < bottom - band, 'drop point is outside both scroll bands');
+      await send('touchMove', [drop]);
+      await target.and(page.locator('.pin-drop-after')).waitFor({state: 'visible'});
+      assert.ok(await list.evaluate(el => el.scrollTop) < limit, 'the held touch scrolled back from the bottom');
+      const box = await target.boundingBox();
+      assert.ok(box && box.y >= top && box.y + box.height <= bottom, 'the last pin is fully visible');
+      assert.ok(drop.y >= box.y + box.height / 2 && drop.y < box.y + box.height, 'release in the lower half');
+      await send('touchEnd', []);
+      await waitOrder(page, [...many.slice(1), many[0]!].map(pin => pin.label));
+      await settledScroll(page);
+      await unchangedContext(f);
+      assert.ok(await page.locator('#list [data-add-folder]').isVisible(), 'Mesh stays expanded');
+      assert.equal(await page.locator('.ctx-menu').count(), 0);
     } finally { await cdp.detach(); await page.unrouteAll({behavior: 'ignoreErrors'}); }
   }},
   'CHECK-9': {check: async f => {
