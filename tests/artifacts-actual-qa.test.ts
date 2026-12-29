@@ -9,6 +9,7 @@ import path from 'node:path';
 import http from 'node:http';
 import os from 'node:os';
 import {TerminalMesh, skip} from './terminal-browser-lib.ts';
+import {waitForFixtureGate, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 declare const active: {send(s:string):void};
 const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 
@@ -66,7 +67,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
   const shellQuote=(value:string)=>"'"+value.replaceAll("'","'\"'\"'")+"'";
   fs.writeFileSync(worker,`#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(workerScript)}\n`,{mode:0o700});
   const mesh=new TerminalMesh({MESH_BOARD_MCP_CMD:helper,MESH_ARTIFACTS_CMD:worker,MESH_NOTES_TOKEN_FILE:bearer,MESH_NOTES_MCP_URL:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/mcp`});
-  try {
+  await withFixtureCleanup(async () => {
     await mesh.start();await mesh.newShell('qa-artifacts');
     let page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
     const tokenFile=path.join(mesh.home,'session-token');
@@ -209,8 +210,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await open();await checkLinks(true);await close();
     holdRevoke = true;
     const revocation = op('revoke_share',{id:'qa-share'});
-    void revocation.catch(() => {});
-    await revokeStarted;
+    await waitForFixtureGate(revokeStarted, revocation, 'revoke_share');
     const sessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
     const old=sessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(old);
     const killed=await fetch(mesh.base+'/api/kill/qa-artifacts',{method:'POST',headers:ownerHeaders,body:JSON.stringify({created:old.created})});assert.equal(killed.status,200);
@@ -219,5 +219,10 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
     await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
     assert.deepEqual(calls,['create_note','create_note','create_note','mint_share','revoke_share','create_note','mint_share','mint_share','mint_share','revoke_share']);
-  } finally {releaseRevoke();await mesh.stop();await new Promise<void>(r=>upstream.close(()=>r()));fs.rmSync(fixture,{recursive:true,force:true});}
+  }, () => [
+    releaseRevoke,
+    () => mesh.stop(),
+    () => new Promise<void>((resolve, reject) => upstream.close(error => error ? reject(error) : resolve())),
+    () => fs.rmSync(fixture,{recursive:true,force:true}),
+  ]);
 });

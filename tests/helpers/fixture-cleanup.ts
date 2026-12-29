@@ -8,6 +8,14 @@ export function childClosed(child: ChildProcess): Promise<void> {
   return new Promise(resolve => child.once('close', () => resolve()));
 }
 
+/** A held operation must reach its fixture gate before it can finish. */
+export async function waitForFixtureGate(started: Promise<void>, operation: Promise<unknown>, label: string): Promise<void> {
+  await Promise.race([
+    started,
+    operation.then(() => { throw new Error(`${label} completed before reaching the fixture gate`); }),
+  ]);
+}
+
 /** Attempt every cleanup in order, preserving the body error and each cleanup error. */
 export async function withFixtureCleanup(body: () => Promise<void>, cleanup: () => (() => void | Promise<void>)[]): Promise<void> {
   const errors: unknown[] = [];
