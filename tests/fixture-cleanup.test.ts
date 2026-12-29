@@ -7,7 +7,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {childClosed, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
+import {childClosed, waitForFixtureGate, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
+
+test('fixture gate surfaces early failure or completion and leaves a held result observable', async () => {
+  const pending = new Promise<void>(() => {});
+  const failure = new Error('operation failed');
+  await assert.rejects(waitForFixtureGate(pending, Promise.reject(failure), 'operation'), error => error === failure);
+  await assert.rejects(waitForFixtureGate(pending, Promise.resolve('unexpected'), 'operation'), {
+    message: 'operation completed before reaching the fixture gate',
+  });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const operation = held.then(() => 'recorded');
+  await waitForFixtureGate(Promise.resolve(), operation, 'operation');
+  release();
+  assert.equal(await operation, 'recorded');
+});
 
 test('fixture cleanup waits for a finite child final write before deleting its home', {timeout: 10_000}, async () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fixture-cleanup-'));
