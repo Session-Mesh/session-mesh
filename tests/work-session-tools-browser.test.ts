@@ -311,18 +311,27 @@ test('real pane Tools canonical selector fences delayed reads/saves and refreshe
     // The hint must wait, not clear the intent or replay it.
     await choose.selectOption(relay);
     await pane.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});
-    let drop=true;
+    let drop=true, attachStatus=0;
     await page.route('**/api/session-project-tools/v1',async route=>{
       const body=route.request().postDataJSON();
       if(drop && body?.op==='work-tools' && body.action==='attach') {
-        drop=false;writes.push(body);await route.fetch();await route.abort();return;
+        drop=false;writes.push(body);attachStatus=(await route.fetch()).status();await route.abort();return;
       }
       await route.fallback();
     });
     await pane.getByRole('button',{name:'Attach session tools',exact:true}).click();
     await pane.getByRole('button',{name:'Check uncertain save',exact:true}).click({trial:true});
-    await project.getByRole('button',{name:'Refresh',exact:true}).evaluate((b:HTMLButtonElement)=>b.click());
-    await project.getByRole('button',{name:'Detach session tools',exact:true}).waitFor({state:'attached'});
+    // The existing read counter covers both mounted views of this project.
+    const readsBeforeClick=reads;
+    const refresh=await project.getByRole('button',{name:'Refresh',exact:true}).evaluate((b:HTMLButtonElement)=>{
+      const disabledBefore=b.disabled;
+      b.click();
+      return {disabledBefore,disabledAfter:b.disabled};
+    });
+    await project.getByRole('button',{name:'Detach session tools',exact:true}).waitFor({state:'attached'}).catch(cause=>{
+      const progress={attachStatus,...refresh,projectReadObserved:reads>readsBeforeClick};
+      throw new Error(`Detach unavailable after Refresh: ${JSON.stringify(progress)}`,{cause});
+    });
     await page.waitForFunction(()=>!document.querySelector<HTMLButtonElement>('.work-project > .work-session-tools > button:nth-last-child(3)')?.disabled);
     await project.getByRole('button',{name:'Detach session tools',exact:true}).evaluate((b:HTMLButtonElement)=>b.click());
     await project.getByRole('button',{name:'Detach session tools',exact:true}).waitFor({state:'detached'});
