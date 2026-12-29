@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
-import {isBindCollision} from './helpers/bind-retry.ts';
+import {isBindCollision, SideStartupError} from './helpers/bind-retry.ts';
 import {freePort, REPO, startupState, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
@@ -166,10 +166,10 @@ export class Side {
       this.where.env.MESH_PORT = String(this.where.port);
       return this.listen(retries - 1);
     }
-    const startup = startupState(child, performance.now() - start, probes);
     const phase = output.includes('mesh-web on') ? 'TCP' : 'startup banner';
+    const error = new SideStartupError(this.probe, startupState(child, performance.now() - start, probes), phase, output);
     await stop();
-    throw new Error(`${this.probe} did not listen:\n${startup}, waiting for ${phase}\n${output}`);
+    throw error;
   }
 
   async stopServer(): Promise<void> { await this.server?.stop(); this.server = null; }

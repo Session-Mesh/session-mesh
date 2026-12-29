@@ -14,7 +14,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
-import {isBindCollision} from './helpers/bind-retry.ts';
+import {SideStartupError} from './helpers/bind-retry.ts';
 import {Side} from './web-front-sides-lib.ts';
 import {accepts, exchange, parseResponse, sleep} from './web-front-lib.ts';
 
@@ -71,7 +71,8 @@ test('front startup and restart leave an occupied fixture port to its owner', as
         where.port = address.port;
         where.env.MESH_PORT = String(address.port);
         if (start === 0) {
-          await assert.rejects(side.startServer(), (error: Error) => isBindCollision(error.message));
+          await assert.rejects(side.startServer(), (error: unknown) =>
+            error instanceof SideStartupError && error.bindCollision);
           assert.equal(where.port, address.port);
         }
         await side.startServerOnAvailablePort();
