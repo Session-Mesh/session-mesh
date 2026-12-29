@@ -295,6 +295,7 @@ test('native Claude launches get the wake socket of their own incarnation', {
     if (front) {
       await front.stopServer().catch(() => undefined);
       await front.stopHost().catch(() => undefined);
+      await front.endSessions();
       removeScratch(front.where.scratch);
     }
     removeScratch(bin);
