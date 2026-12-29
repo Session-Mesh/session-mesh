@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {isBindCollision, retryBindCollision} from './helpers/bind-retry.ts';
+import {isBindCollision, retryBindCollision, SideStartupError} from './helpers/bind-retry.ts';
 import {AgentMesh} from './helpers/agent-mail-mesh.ts';
 import {listensLoopbackFrom} from './helpers/listener-owner.ts';
 import {duringLabStartup} from './helpers/local-clients-lab.ts';
@@ -117,6 +117,22 @@ test('only mesh-web bind collisions match', () => {
   assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Permission denied, "bind", "")'), false);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EACCES, "bind", "")'), false);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "connect", "")'), false);
+});
+
+test('Side startup reports a bounded category and never includes child output', () => {
+  for (const [output, cause] of [
+    ['', 'no_output'],
+    ['mesh-web: MESH_PORT must be a port number (private marker)', 'invalid_configuration'],
+    ['mesh-web: cannot create the token: private marker', 'token_creation_failed'],
+    ['session-mesh: refusing to start: another process owns the session-request store, private marker', 'store_busy'],
+    [collision('posix') + ' private marker', 'bind_collision'],
+    ['private marker', 'unrecognized_output'],
+  ] as const) {
+    const error = new SideStartupError('MESH_WEB_CMD', 'running, 10101ms, probes=400', 'startup banner', output);
+    assert.equal(error.message,
+      `MESH_WEB_CMD did not listen:\nrunning, 10101ms, probes=400, waiting for startup banner, cause=${cause}`);
+    assert.equal(error.bindCollision, cause === 'bind_collision');
+  }
 });
 
 test('agent mail starts a fresh server on bind collision and stops before launching agents on other errors', async () => {
