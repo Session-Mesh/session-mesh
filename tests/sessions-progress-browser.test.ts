@@ -191,6 +191,7 @@ describe('progressive session list', {skip}, () => {
         const observer = PerformanceObserver.supportedEntryTypes.includes('longtask')
           ? new PerformanceObserver(list => record(list.getEntries())) : null;
         observer?.observe({type: 'longtask'});
+        // False means no overlapping entry was observed by sampling time. The renderer may still have stalled.
         probe.taskOverlap = (start, end) => {
           if (!observer) return null;
           record(observer.takeRecords());
@@ -231,7 +232,7 @@ describe('progressive session list', {skip}, () => {
           overlap: probe.taskOverlap(start, probe.renameTicks[i + 1]!)};
       });
       assert.ok(heartbeat < 1000, `the browser thread responds (${heartbeat} ms), ` +
-        `POST=${postFinished - postStarted} ms, gapStart=+${gapStart} ms, longTaskOverlap=${overlap ?? 'unsupported'}`);
+        `POST=${postFinished - postStarted} ms, gapStart=+${gapStart} ms, observedLongTaskOverlap=${overlap ?? 'unsupported'}`);
       const label = await page.locator('#list .item[data-id="beta"] .name').innerText();
       console.log(`rename POST ${postFinished-postStarted} ms, heartbeat ${Math.round(heartbeat)} ms, label while blocked: ${label}`);
       assert.equal(label,'renamed synthetic session','successful rename is visible before a delayed listing');
