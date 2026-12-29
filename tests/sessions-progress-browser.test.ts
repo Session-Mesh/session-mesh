@@ -177,8 +177,26 @@ describe('progressive session list', {skip}, () => {
       });
       await page.evaluate(() => { void refresh(); });
       await Promise.race([started, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('inventory not intercepted')), 10_000))]);
+      type RenameProbe = {
+        renameTicks: number[];
+        renameTimer: number;
+        taskOverlap: (start: number, end: number) => boolean | null;
+      };
       await page.evaluate(() => {
-        const probe = window as unknown as {renameTicks: number[]; renameTimer: number};
+        const probe = window as unknown as RenameProbe;
+        const tasks: Array<{start: number; end: number}> = [];
+        const record = (entries: PerformanceEntry[]) => {
+          for (const entry of entries) tasks.push({start: entry.startTime, end: entry.startTime + entry.duration});
+        };
+        const observer = PerformanceObserver.supportedEntryTypes.includes('longtask')
+          ? new PerformanceObserver(list => record(list.getEntries())) : null;
+        observer?.observe({type: 'longtask'});
+        probe.taskOverlap = (start, end) => {
+          if (!observer) return null;
+          record(observer.takeRecords());
+          observer.disconnect();
+          return tasks.some(task => task.start < end && task.end > start);
+        };
         probe.renameTicks = [performance.now()];
         probe.renameTimer = window.setInterval(() => probe.renameTicks.push(performance.now()),50);
       });
@@ -201,13 +219,19 @@ describe('progressive session list', {skip}, () => {
         && (window as unknown as {renameTicks: number[]}).renameTicks.length >= 2, undefined, {timeout: 5000});
       assert.ok(postStarted && postFinished, 'organize completed while the inventory is held');
       assert.equal(postStatus,200,'organize succeeded');
-      const heartbeat = await page.evaluate(() => {
-        const probe = window as unknown as {renameTicks: number[]; renameTimer: number};
+      const {heartbeat, gapStart, overlap} = await page.evaluate(() => {
+        const probe = window as unknown as RenameProbe;
         window.clearInterval(probe.renameTimer);
         if (probe.renameTicks.length < 2) throw new Error('heartbeat did not run');
-        return Math.max(...probe.renameTicks.slice(1).map((tick,i) => tick - probe.renameTicks[i]!));
+        const gaps = probe.renameTicks.slice(1).map((tick,i) => tick - probe.renameTicks[i]!);
+        const heartbeat = Math.max(...gaps);
+        const i = gaps.indexOf(heartbeat);
+        const start = probe.renameTicks[i]!;
+        return {heartbeat, gapStart: Math.round(start - probe.renameTicks[0]!),
+          overlap: probe.taskOverlap(start, probe.renameTicks[i + 1]!)};
       });
-      assert.ok(heartbeat < 1000, `the browser thread responds (${heartbeat} ms)`);
+      assert.ok(heartbeat < 1000, `the browser thread responds (${heartbeat} ms), ` +
+        `POST=${postFinished - postStarted} ms, gapStart=+${gapStart} ms, longTaskOverlap=${overlap ?? 'unsupported'}`);
       const label = await page.locator('#list .item[data-id="beta"] .name').innerText();
       console.log(`rename POST ${postFinished-postStarted} ms, heartbeat ${Math.round(heartbeat)} ms, label while blocked: ${label}`);
       assert.equal(label,'renamed synthetic session','successful rename is visible before a delayed listing');
