@@ -349,7 +349,12 @@ exit 0`;
 
   test('--uninstall refuses and preserves a custom regular backend plist before stopping jobs', () => {
     const fx = installed();
-    assert.equal(pair(fx, 'enable').status, 0);
+    const enabled = pair(fx, 'enable');
+    const code = enabled.error && 'code' in enabled.error ? enabled.error.code : undefined;
+    const failure = !enabled.error ? 'none' : code === 'ETIMEDOUT' ? 'timeout' : code === 'ENOBUFS' ? 'buffer_limit' : 'other';
+    const signal = enabled.signal === null ? 'none'
+      : enabled.signal === 'SIGTERM' || enabled.signal === 'SIGKILL' ? enabled.signal : 'other';
+    assert.equal(enabled.status, 0, `pair enable: error=${failure}, signal=${signal}`);
     const backend = plistFile(fx, BACKEND);
     legacyBackendPlist(fx, path.join(fx.root, 'custom-backend.py'));
     const before = fs.readFileSync(backend, 'utf8');
