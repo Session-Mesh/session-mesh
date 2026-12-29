@@ -179,7 +179,7 @@ async function setupMedia(page: Page): Promise<void> {
   });
 }
 // Observe the initial navigation without probing the page or waiting for additional events.
-async function openFixture(page: Page, base: string): Promise<void> {
+export async function openFixture(page: Page, base: string): Promise<void> {
   let documentResponse = false, domContentLoaded = false, load = false;
   const onResponse = (response: BrowserResponse) => {
     if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) documentResponse = true;

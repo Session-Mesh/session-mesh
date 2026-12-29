@@ -4,10 +4,11 @@
 // Actual application assets with test-owned API/media/socket peers; not phone or native-PTY proof.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {test, harness, select, wire, type Sockets, type Writes} from '../checks/dictation-browser-fixture.ts';
+import {test, harness, openFixture, select, wire, type Sockets, type Writes} from '../checks/dictation-browser-fixture.ts';
 import {KNOWN_AGENT_TYPES} from '../static/known-sessions.ts';
 import type {Page} from 'playwright-core';
 import {waitFor} from './ptyhost-wire-lib.ts';
+import {launchBrowser} from './browser-fixtures/batch2-support.ts';
 
 declare const inlineDictation: any;
 declare const active: any;
@@ -605,4 +606,26 @@ test('AC-12: A and B complete while C stays unchanged', async () => {
     assert.equal(sockets.get('A')?.length,1); assert.equal(sockets.get('B')?.length,1);
     assert.equal(api.jobs.length,2); assert.equal(api.uploads.length,2);
   });
+});
+
+test('dictation fixture reports the document and DOM milestones when navigation fails before load', async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    // Intercept everything. Leaving the image pending prevents load without delaying DOMContentLoaded.
+    await page.route('**/*', async route => {
+      if (route.request().isNavigationRequest()) {
+        await route.fulfill({contentType: 'text/html', body: '<!doctype html><img src="/held.png">'});
+      }
+    });
+    const closeAfterDom = page.waitForEvent('domcontentloaded').then(() => page.close());
+    await Promise.all([
+      closeAfterDom,
+      assert.rejects(openFixture(page, 'http://fixture.invalid'), (error: unknown) => {
+        assert.ok(error instanceof Error && error.cause instanceof Error);
+        assert.equal(error.message, 'Fixture navigation failed: documentResponse=true, DOMContentLoaded=true, load=false');
+        return true;
+      }),
+    ]);
+  } finally { await browser.close(); }
 });
