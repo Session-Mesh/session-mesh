@@ -9,11 +9,23 @@ export function childClosed(child: ChildProcess): Promise<void> {
 }
 
 /** A held operation must reach its fixture gate before it can finish. */
-export async function waitForFixtureGate(started: Promise<void>, operation: Promise<unknown>, label: string): Promise<void> {
-  await Promise.race([
-    started,
-    operation.then(() => { throw new Error(`${label} completed before reaching the fixture gate`); }),
-  ]);
+export async function waitForFixtureGate(started: Promise<void>, operation: Promise<unknown>, label: string,
+                                        signal: AbortSignal): Promise<void> {
+  let onAbort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, {once: true});
+  });
+  try {
+    await Promise.race([
+      cancelled,
+      started,
+      operation.then(() => { throw new Error(`${label} completed before reaching the fixture gate`); }),
+    ]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 /** Attempt every cleanup in order, preserving the body error and each cleanup error. */

@@ -15,7 +15,7 @@ const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 
 // Auto-discovered by test-local-node.sh and the existing CI Node browser inventory
 // (terminal-browser-lib import). No manual browser/macOS allow-list is required.
-test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, desktop/mobile EN/FR', {timeout:180000,skip}, async () => {
+test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, desktop/mobile EN/FR', {timeout:180000,skip}, async ({signal}) => {
   const calls:string[] = []; let outage=false; let failStorage=()=>{};
   let holdRevoke = false, releaseRevoke = () => {}, revokeReached = () => {};
   const pendingRevoke = new Promise<void>(resolve => {releaseRevoke = resolve;});
@@ -86,8 +86,8 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     };
     const denied=await fetch(mesh.base+'/api/session-artifacts/@self/notes',{method:'POST',headers:{Authorization:'MeshSession '+token,'Content-Type':'application/json'},body:JSON.stringify({tool:'create_note',arguments:{path:'qa.md',content:'synthetic'}})});
     assert.equal(denied.status,403);assert.equal(calls.length,0);await grant();
-    const op=async(tool:string,args:unknown)=>{
-      const res=await fetch(mesh.base+'/api/session-artifacts/@self/notes',{method:'POST',headers:{Authorization:'MeshSession '+token,'Content-Type':'application/json'},body:JSON.stringify({tool,arguments:args})});
+    const op=async(tool:string,args:unknown,requestSignal:AbortSignal|null=null)=>{
+      const res=await fetch(mesh.base+'/api/session-artifacts/@self/notes',{signal:requestSignal,method:'POST',headers:{Authorization:'MeshSession '+token,'Content-Type':'application/json'},body:JSON.stringify({tool,arguments:args})});
       const text=await res.text();assert.equal(res.status,200,tool+' failed with status '+res.status);return JSON.parse(text);
     };
     const open=async()=>{
@@ -209,11 +209,11 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     assert.ok(!fs.existsSync(dropRecord));
     await open();await checkLinks(true);await close();
     holdRevoke = true;
-    const revocation = op('revoke_share',{id:'qa-share'});
-    await waitForFixtureGate(revokeStarted, revocation, 'revoke_share');
-    const sessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
+    const revocation = op('revoke_share',{id:'qa-share'},signal);
+    await waitForFixtureGate(revokeStarted, revocation, 'revoke_share', signal);
+    const sessions=await (await fetch(mesh.base+'/api/sessions',{signal,headers:ownerHeaders})).json();
     const old=sessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(old);
-    const killed=await fetch(mesh.base+'/api/kill/qa-artifacts',{method:'POST',headers:ownerHeaders,body:JSON.stringify({created:old.created})});assert.equal(killed.status,200);
+    const killed=await fetch(mesh.base+'/api/kill/qa-artifacts',{signal,method:'POST',headers:ownerHeaders,body:JSON.stringify({created:old.created})});assert.equal(killed.status,200);
     releaseRevoke();
     assert.deepEqual(await revocation,{status:'success',catalogue:'recorded'});
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});

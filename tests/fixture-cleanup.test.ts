@@ -9,19 +9,32 @@ import path from 'node:path';
 import test from 'node:test';
 import {childClosed, waitForFixtureGate, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 
-test('fixture gate surfaces early failure or completion and leaves a held result observable', async () => {
+test('fixture gate surfaces early failure or completion and leaves a held result observable', async ({signal}) => {
   const pending = new Promise<void>(() => {});
   const failure = new Error('operation failed');
-  await assert.rejects(waitForFixtureGate(pending, Promise.reject(failure), 'operation'), error => error === failure);
-  await assert.rejects(waitForFixtureGate(pending, Promise.resolve('unexpected'), 'operation'), {
+  await assert.rejects(waitForFixtureGate(pending, Promise.reject(failure), 'operation', signal), error => error === failure);
+  await assert.rejects(waitForFixtureGate(pending, Promise.resolve('unexpected'), 'operation', signal), {
     message: 'operation completed before reaching the fixture gate',
   });
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const operation = held.then(() => 'recorded');
-  await waitForFixtureGate(Promise.resolve(), operation, 'operation');
+  await waitForFixtureGate(Promise.resolve(), operation, 'operation', signal);
   release();
   assert.equal(await operation, 'recorded');
+});
+
+test('fixture gate cancellation reaches cleanup even when neither promise settles', async () => {
+  const pending = new Promise<void>(() => {});
+  const controller = new AbortController();
+  const reason = new Error('test cancelled');
+  let cleaned = false;
+  const body = () => waitForFixtureGate(pending, pending, 'operation', controller.signal);
+  const result = withFixtureCleanup(body, () => [() => { cleaned = true; }]);
+  controller.abort(reason);
+  await assert.rejects(result, error => error === reason);
+  assert.ok(cleaned);
+  await assert.rejects(body(), error => error === reason);
 });
 
 test('fixture cleanup waits for a finite child final write before deleting its home', {timeout: 10_000}, async () => {
