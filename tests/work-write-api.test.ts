@@ -20,6 +20,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { startMesh as startHarness, type Mesh as HarnessMesh } from './http-harness.ts';
+import { startupState } from './mesh-server-lib.ts';
 import { placeholderProgram, type Placeholder } from './helpers/placeholder-program.ts';
 import { prepareStart, serverArgv } from './helpers/harness-backend.ts';
 
@@ -90,19 +91,24 @@ async function start(extra: Record<string, string>, prepare?: (wl: string) => vo
       MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
       MESH_WORK_READ_TIMEOUT: process.env.MESH_WORK_READ_TIMEOUT ?? '30', ...extra,
     };
-    let diagnostics = '';
     prepareStart(conf);
     const [program, ...args] = serverArgv();
     const spawned: ChildProcess = spawn(program!, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     child = spawned;
-    for (const stream of [spawned.stdout, spawned.stderr]) stream?.on('data', data => { diagnostics = (diagnostics + data).slice(-8000); });
+    // Drain both pipes without retaining potentially sensitive process output.
+    for (const stream of [spawned.stdout, spawned.stderr]) stream?.resume();
     const origin = `http://127.0.0.1:${port}`;
+    const started = performance.now();
     let ready = false;
-    for (let i = 0; i < 400 && !ready; i++) {
-      assert.equal(spawned.exitCode, null, `server exited: ${diagnostics}`);
-      try { ready = (await fetch(origin + '/login')).ok; } catch { await new Promise(r => setTimeout(r, 50)); }
+    let probes = 0, fetchErrors = 0;
+    const diagnostics = () => startupState(spawned, performance.now() - started, probes)
+      + `, fetchErrors=${fetchErrors}, httpResponses=${probes - fetchErrors}`;
+    for (; probes < 400 && !ready; probes++) {
+      assert.equal(spawned.exitCode, null, spawned.exitCode === null ? '' : `server exited: ${diagnostics()}`);
+      try { ready = (await fetch(origin + '/login')).ok; }
+      catch { fetchErrors++; await new Promise(r => setTimeout(r, 50)); }
     }
-    assert.ok(ready, `server did not start: ${diagnostics}`);
+    assert.ok(ready, ready ? '' : `server did not start: ${diagnostics()}`);
     const token = fs.readFileSync(path.join(conf, 'token'), 'utf8').trim();
     // The owner cookie at generation 0 (the contract tests/http-harness.ts also relies on).
     const cookie = `mesh_auth=${createHmac('sha256', token).update('session-mesh').digest('hex')}`;
