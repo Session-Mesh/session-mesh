@@ -30,6 +30,15 @@ export function accepts(port: number, host = '127.0.0.1'): Promise<boolean> {
 
 export type Front = {child: ChildProcess; output: () => string; stop: () => Promise<void>};
 
+// Only return fixed labels. Even a single line of startup output can contain private paths or values.
+function startupCause(output: string, collision: boolean): string {
+  if (collision) return 'bind_collision';
+  if (/^mesh-web: cannot create the token:/m.test(output)) return 'token_creation_failed';
+  if (/^mesh-web: (?:MESH_PORT must be|refusing MESH_HOST=|agent-hooks\.json cannot be read:)/m.test(output)) return 'invalid_configuration';
+  if (/^session-mesh: refusing to start: another process owns the session-request store/m.test(output)) return 'store_busy';
+  return 'unknown';
+}
+
 /** mesh-web with `env` (MESH_PORT and the runtime directory set by the caller), once it accepts on `port`. [program]: mesh-web
  * itself by default; MESH_FORWARD_WEB, the same front without the store's owner, forwards the listing and the lifecycle
  * routes (the tests of the forwarding, whose backend is a double). */
@@ -59,8 +68,9 @@ export async function startFront(env: NodeJS.ProcessEnv, port: number, host = '1
   const startup = startupState(child, performance.now() - start, probes);
   const phase = output.includes('mesh-web on') ? 'TCP' : 'startup banner';
   const collision = isBindCollision(output);
+  const cause = startupCause(output, collision);
   await stop();
-  throw new Error(`mesh-web did not listen:\n${startup}, waiting for ${phase}, bindCollision=${collision}`);
+  throw new Error(`mesh-web did not listen:\n${startup}, waiting for ${phase}, bindCollision=${collision}, cause=${cause}`);
 }
 
 /** Send `request` on a new connection; everything received until the peer closes or `quiet` ms pass without a byte.

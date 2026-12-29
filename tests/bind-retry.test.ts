@@ -184,6 +184,25 @@ test('normal startMesh still calls prepare once and never retries an explicit po
   assert.equal(fs.existsSync(f.scratches[0]!), false);
 });
 
+test('startFront reports a bounded cause without exposing child output', async () => {
+  const {startFront} = await import('./web-front-lib.ts');
+  for (const [line, cause] of [
+    ['mesh-web: MESH_PORT must be a port number', 'invalid_configuration'],
+    ['mesh-web: cannot create the token:', 'token_creation_failed'],
+    ['session-mesh: refusing to start: another process owns the session-request store', 'store_busy'],
+    [collision('posix'), 'bind_collision'],
+    ['unrecognized error', 'unknown'],
+  ] as const) {
+    const wrap = [process.execPath, '-e', 'console.error(process.env.FIXTURE_ERROR); process.exitCode = 2'];
+    await assert.rejects(startFront({FIXTURE_ERROR: line + ' private-marker'}, 0, '127.0.0.1', wrap), (error: Error) => {
+      assert.match(error.message, /^mesh-web did not listen:\nexit 2, \d+ms, probes=\d+, waiting for startup banner, bindCollision=(true|false), cause=[a-z_]+$/);
+      assert.ok(error.message.endsWith(`bindCollision=${cause === 'bind_collision'}, cause=${cause}`));
+      assert.ok(!error.message.includes('private-marker'));
+      return true;
+    });
+  }
+});
+
 test('startup diagnostics distinguish signal, exit and running before cleanup', () => {
   assert.equal(startupState({exitCode: null, signalCode: 'SIGTERM'}, 12.6, 1), 'SIGTERM, 13ms, probes=1');
   assert.equal(startupState({exitCode: 0, signalCode: null}, 15, 0), 'exit 0, 15ms, probes=0');
