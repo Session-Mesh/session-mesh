@@ -562,7 +562,8 @@ test('AC-9: input interference and authenticated lifecycle cleanup', async () =>
     await mode(_sockets,'A');
     await page.route('**/api/transcribe', route => route.fulfill({status:401, json:{error:{code:'authentication'}}}));
     await hold(page,'A');
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => inlineDictation.reason(inlineDictation.session('A', 1)) === 'unavailable',
+      undefined, {timeout: 5000});
     assert.equal(await page.evaluate(() => inlineDictation.reason(inlineDictation.session('A',1))), 'unavailable', '401 revokes controller authority');
     assert.equal(await page.evaluate(() => (window as any).micStreams[0].getTracks().every((t:MediaStreamTrack)=>t.readyState==='ended')), true);
     assert.deepEqual(payload(writes,'A:0'), []); assert.equal(api.uploads.length,0);
