@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Page, Request, Response } from 'playwright-core';
 import { REPO, TerminalMesh, skip as noBrowser } from './terminal-browser-lib.ts';
 
 const READER = process.env.MESH_WORK_READ_CMD || path.join(REPO, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
@@ -544,7 +544,7 @@ describe('the Projects view comes back as it was left', { skip }, () => {
     await closePage(page);
   });
 
-  test('rail refresh reports a failed read and clears it after recovery', { timeout: 300_000 }, async () => {
+  test('rail refresh reports a failed read and clears it after recovery', { timeout: 300_000 }, async t => {
     const page = await signIn(1440, []);
     await toProjects(page, false);
     await page.locator('.work-overview-product[data-product="relay"]').click();
@@ -556,7 +556,46 @@ describe('the Projects view comes back as it was left', { skip }, () => {
     });
     await page.locator('.work-rail-refresh-status').waitFor({ state: 'visible', timeout: 35_000 });
     await page.unrouteAll({ behavior: 'wait' });
-    await page.locator('.work-rail-refresh-status').waitFor({ state: 'hidden', timeout: 35_000 });
+    const readProgress = () => ({ started: 0, finished: 0, failed: 0, lastStatus: null as number | null });
+    const reads = { products: readProgress(), projects: readProgress(), 'open-questions': readProgress() };
+    const tracked = new WeakMap<Request, ReturnType<typeof readProgress>>();
+    const increment = (count: number) => Math.min(count + 1, 100);
+    const onRequest = (request: Request): void => {
+      if (!request.url().endsWith('/api/work/v1') || request.method() !== 'POST') return;
+      let op: unknown;
+      try { op = request.postDataJSON()?.op; } catch { return; }
+      if (op !== 'products' && op !== 'projects' && op !== 'open-questions') return;
+      const progress = reads[op];
+      tracked.set(request, progress);
+      progress.started = increment(progress.started);
+    };
+    const onResponse = (response: Response): void => {
+      const progress = tracked.get(response.request());
+      if (progress) progress.lastStatus = response.status();
+    };
+    const onFinished = (request: Request): void => {
+      const progress = tracked.get(request);
+      if (progress) progress.finished = increment(progress.finished);
+    };
+    const onFailed = (request: Request): void => {
+      const progress = tracked.get(request);
+      if (progress) progress.failed = increment(progress.failed);
+    };
+    page.on('request', onRequest);
+    page.on('response', onResponse);
+    page.on('requestfinished', onFinished);
+    page.on('requestfailed', onFailed);
+    try {
+      await page.locator('.work-rail-refresh-status').waitFor({ state: 'hidden', timeout: 35_000 });
+    } catch (error) {
+      t.diagnostic(`Rail reads after removing the fixture fault: ${JSON.stringify(reads)}`);
+      throw error;
+    } finally {
+      page.off('request', onRequest);
+      page.off('response', onResponse);
+      page.off('requestfinished', onFinished);
+      page.off('requestfailed', onFailed);
+    }
     await closePage(page);
   });
 
