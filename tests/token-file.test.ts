@@ -12,6 +12,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {type Mesh, runServer, scratchHome, startMesh, stopServer} from './mesh-server-lib.ts';
+import {withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 
 const MIN_TOKEN_CHARS = 32;
 
@@ -22,12 +23,15 @@ async function startWithTokenFile(content: string): Promise<{listened: boolean; 
   fs.writeFileSync(tokenFile, content, {mode: 0o600});
   const {child, result} = await runServer(where);
   let emptyLogin: number | null = null;
-  if (result.listened) {
-    // 302 with a cookie is a login; 200 is the login page again
-    emptyLogin = (await fetch(`http://127.0.0.1:${where.port}/login?token=`, {redirect: 'manual'})).status;
-    await stopServer(child);
-  }
-  fs.rmSync(where.scratch, {recursive: true, force: true});
+  await withFixtureCleanup(async () => {
+    if (result.listened) {
+      // 302 with a cookie is a login; 200 is the login page again
+      emptyLogin = (await fetch(`http://127.0.0.1:${where.port}/login?token=`, {redirect: 'manual'})).status;
+    }
+  }, () => [
+    () => { if (result.listened) return stopServer(child); },
+    () => fs.rmSync(where.scratch, {recursive: true, force: true}),
+  ]);
   return {...result, emptyLogin, tokenFile};
 }
 
