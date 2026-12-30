@@ -726,7 +726,11 @@ runs on it, and no job that provides a required name can be skipped (see "Failed
   (`gh-readonly-queue/<base>/pr-<number>-<sha>`, a strict pattern; no match is an error), reads the pull
   request through the API with the job's read-only token (`pull-requests: read`, named only in that
   step), requires its base to be the one the queue built on, and applies the same functions
-  (`semverLabelProblems`, `releaseGuardProblems`) as at the pull request's own event. The labels and
+  (`semverLabelProblems`, `releaseGuardProblems`) as at the pull request's own event. A layer of a
+  stack, whose own base is the layer below it, is accepted when `stack.base.ref` of the same API
+  answer is the queue's branch: that branch's rules apply to it, and on `main` neither it nor
+  the layer directly below, read through the API too, may carry `semver: patch` or change a CLA
+  register file (their backport is not established when layers land together). The labels and
   the base are read when the queue runs the checks (once per `merge_group` event); a change made
   after that read does not rerun them and does not fail the queued entry. A label removed or
   duplicated before the read is refused; so is a changed description of a backport. A refusal or an
