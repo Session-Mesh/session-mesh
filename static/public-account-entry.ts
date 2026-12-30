@@ -62,7 +62,14 @@ function showInteractiveRecovery() {
   reload.type = 'button'; reload.className = 'btn';
   reload.dataset.i18n = 'account.remoteRetryPage';
   reload.textContent = window.MeshI18n.t(reload.dataset.i18n);
-  reload.addEventListener('click', () => window.location.reload());
+  reload.addEventListener('click', () => {
+    const held = interactivePage?.savedDraftTarget?.();
+    if (!held) return window.location.reload();
+    // Closing the local copy dialog does not discard the only unsent draft.
+    const reopen = document.getElementById('reopen-phone-draft');
+    if (reopen) reopen.click();
+    else interactivePage?.offerExpiredDraft?.(held, true);
+  });
   notice.append(message, reload);
   (section.querySelector('#account-remote-title')?.parentElement ?? section).append(notice);
   interactiveRecovery = notice;
