@@ -287,8 +287,27 @@ describe('a terminal through a transport adapter', {skip}, () => {
           assert.equal(await dialog.locator('textarea').inputValue(), 'unsent note');
           assert.equal(await typed(page, 0), '');
           assert.equal(await page.evaluate(() => (window as any).nextTransport.terminals.length), 0);
+          const reload = page.locator('.account-remote-recovery button');
+          if (reason === 'disconnect') {
+            // Mount the real reconnect action against the same in-memory page.
+            const entry = fs.readFileSync(path.join(STATIC, 'public-account-entry.ts'), 'utf8');
+            const account = await build({stdin: {resolveDir: STATIC, loader: 'ts',
+              contents: entry + '\nwindow.started.then(page => { interactivePage = page; showInteractiveRecovery(); });'},
+              bundle: true, write: false});
+            await page.addScriptTag({content: account.outputFiles[0]!.text});
+            await dialog.locator('button:not(.primary):not(.ghost)').click();
+            assert.equal(await dialog.isVisible(), false);
+            await reload.click();
+            await dialog.waitFor({state: 'visible'});
+            assert.equal(await dialog.locator('textarea').inputValue(), 'unsent note');
+            assert.equal(await typed(page, 0), '');
+          }
           await dialog.locator('.ghost').click();
           assert.equal(await page.evaluate(async () => (await started as any).savedDraftTarget()), null);
+          if (reason === 'disconnect') {
+            await Promise.all([page.waitForEvent('load', {timeout: 5000}), reload.click()]);
+            assert.equal(await dialog.count(), 0);
+          }
         } finally { await page.close(); }
       });
     }
