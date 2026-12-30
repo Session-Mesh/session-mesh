@@ -470,6 +470,9 @@ test('project workspaces persist presentation, scope sessions and link a launch 
         id, model: id, preset: 'codex', action: 'create', state: 'pending', source: {id: session.name, created: session.created},
       });
       let requests: ReturnType<typeof pending>[] = [];
+      // This fixture supplies the approval queue through its listing. An empty
+      // live projection from the real server would supersede those synthetic rows.
+      await phone.routeWebSocket('**/ws/control/events', socket => socket.close());
       await phone.route('**/api/sessions*', async route => {
         const response = await route.fetch();
         await route.fulfill({response, json: {...await response.json(), sessionRequests: requests}});
