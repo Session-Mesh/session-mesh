@@ -536,7 +536,9 @@ let controlInstance = null;
 let controlOpenFresh = false, controlOpenClockOffset = 0;
 
 function controlEventsAllowed() {
-  return localMeshEffectsAllowed() && !meshPageFinal && persistsInBrowser();
+  // A resumed page still has its pre-freeze listing. Online and visibility
+  // callbacks must respect the same inventory barrier as pageshow.
+  return localMeshEffectsAllowed() && !meshPageFinal && persistsInBrowser() && !meshPageCache?.awaitingControlInventory;
 }
 function stopControlEvents() {
   clearTimeout(controlRetry); controlRetry = undefined;
@@ -9050,6 +9052,14 @@ function openIdentityStatus(o, controlled, anchor, adjacent = null) {
   if (!anchor && !adjacent) return "ready";   // existing not-shown behavior
   if (adjacent && Number.isFinite(adjacent.created) && adjacent.created !== o.identity) return "stale";
   const connection = anchor?.conn;
+  // A pending binding is still provisional. A refused binding stays detached
+  // until the user selects a terminal, even if a replacement has the same name.
+  if (controlled && anchor?.cachedTerminalMoveBlockedId === o.session && !connection) {
+    for (const binding of meshPageCache?.bindings ?? []) {
+      if (binding.pane === anchor && cachedTerminalCurrent(binding)) return "waiting";
+    }
+    return "stale";
+  }
   if (connection?.terminal?.isBound(connection.name, connection.created)) {
     if (connection.name !== o.session || connection.created !== o.identity) return "stale";
     if (typeof o.target === "string") return "ready";
@@ -14180,7 +14190,7 @@ function suspendLocalPage() {
     .map(binding => [binding.pane, {...binding}]));
   for (const pane of panes) if (pane.conn) bindings.set(pane, {pane, id: pane.id,
     name: pane.conn.name, created: pane.conn.created});
-  meshPageCache = {bindings: [...bindings.values()], focus};
+  meshPageCache = {bindings: [...bindings.values()], focus, awaitingControlInventory: bindings.size > 0};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
   invalidatePhoneKeysInventory();
   stopControlEvents();
@@ -14230,7 +14240,8 @@ function restorePendingCachedTerminals() {
   const cached = meshPageCache;
   meshPageCache = null;
   const bindings = cached.bindings.filter(binding => restoreCachedTerminal(binding, cached.focus, cached.focusRevision));
-  if (bindings.length) meshPageCache = {...cached, bindings};
+  if (bindings.length) meshPageCache = {...cached, bindings, awaitingControlInventory: false};
+  if (cached.awaitingControlInventory) startControlEvents();
 }
 function cachedTerminalCurrent({pane, id, view}) {
   return panes.includes(pane) && pane.id === id && !pane.actionDisposed && pane.actionView === view;

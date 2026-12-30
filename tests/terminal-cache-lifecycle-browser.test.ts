@@ -76,3 +76,61 @@ test('observed unknown created preserves original positive cached identity witho
     assert.equal(await page.evaluate(() => meshPageCache), null);
   }, false, 'en');
 });
+
+// A retained terminal name can still refer to the pre-suspension inventory.
+// Hold the first resumed inventory and deliver a real control frame as soon as
+// the browser connects. Visibility and online callbacks can also initiate it.
+declare const controlSocket: WebSocket|null, lastOpen: number|null;
+declare const controlInstance: string|null;
+declare const controlProjection: {opens?: unknown[]};
+
+for (const state of ['same', 'replaced', 'unknown']) test(`cache resume checks the anchor before control opens (${state})`, async () => {
+  await harness(async (page, api) => {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
+    const sockets: string[] = [];
+    await page.routeWebSocket('**/ws/control/events', socket => {
+      sockets.push('connected');
+      const now = Date.now() / 1000;
+      socket.send(JSON.stringify({type: 'control', instance: 'resume-fixture', now, opens: [
+        {kind: 'file', session: 'A', target: '/synthetic.html', seq: 10, at: now, identity: 1},
+      ]}));
+    });
+    let unblock!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => {unblock = resolve;});
+    const held = new Promise<void>(resolve => {entered = resolve;});
+    const row = api.inventory.mesh.find(row => row.name === 'A')!;
+    if (state === 'replaced') row.created = 9;
+    if (state === 'unknown') delete (row as any).created;
+    await page.route('**/api/sessions*', async route => {
+      entered();
+      await gate;
+      await route.fulfill({json: api.inventory});
+    });
+    try {
+      await page.evaluate(() => {
+        (window as any).received = [];
+        (window as any).openWeb = (target: string) => (window as any).received.push(target);
+        window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+        window.dispatchEvent(new Event('online'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await held;
+      assert.equal(await page.evaluate(() => controlSocket === null), true,
+        'the cached listing cannot authorize a control reconnect');
+      assert.equal(sockets.length, 0);
+      unblock();
+      await page.waitForFunction(() => controlInstance === 'resume-fixture' && controlProjection.opens?.length === 1);
+      if (state === 'unknown') {
+        assert.deepEqual(await page.evaluate(() => (window as any).received), []);
+        assert.equal(await page.evaluate(() => lastOpen), 0);
+        row.created = 1;
+        await page.evaluate(() => refresh());
+      }
+      await page.waitForFunction(() => lastOpen === 10);
+      await page.evaluate(() => refresh());
+      assert.equal(sockets.length, 1, 'a resumed page reconnects once');
+      assert.deepEqual(await page.evaluate(() => (window as any).received),
+        state === 'replaced' ? [] : ['/synthetic.html'], 'only the confirmed original receives the open once');
+    } finally {unblock(); await page.unrouteAll({behavior: 'wait'});}
+  }, false, 'en');
+});

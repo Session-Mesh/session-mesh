@@ -53,8 +53,11 @@ unreadable store's field is omitted and the page retains its previous value for 
 Open requests are ordered by `seq`. A session-scoped control open gives its incarnation in `identity`
 (the session creation timestamp). The page handles eligible opens after its start, once the workspace
 is restored, and deduplicates replayed entries. The queue retains at most twenty entries; transient
-commands expire after twelve seconds. Approval decisions and lease claims still go through their
-existing HTTP routes.
+commands expire after twelve seconds. On return from the browser's page cache, a page with
+saved terminal bindings waits for an observed inventory before reconnecting the control socket.
+An open for a terminal with an unknown incarnation waits in sequence. A refused restore cannot
+redirect an open to a replacement with the same name. Approval decisions and lease claims still
+go through their existing HTTP routes.
 
 The inventory continues to include the legacy control fields. Once the page receives a control field
 on the socket, that field's older inventory projection cannot override it, including during
