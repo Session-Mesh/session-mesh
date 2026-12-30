@@ -158,6 +158,21 @@ let test_answer_reaches_the_request () =
           expect "the cache was written"
             (Sys.file_exists (Filename.concat fixture.scratch "cache/update-check.json"))))
 
+(* Redirection creates the file before echo writes the complete PID line. *)
+let curl_pid_line contents =
+  match String.split_on_char '\n' contents with
+  | [ digits; "" ] -> (
+      match int_of_string_opt digits with
+      | Some pid when pid > 0 && string_of_int pid = digits -> Some pid
+      | _ -> None)
+  | _ -> None
+
+let test_curl_pid_line () =
+  List.iter
+    (fun contents -> expect "no complete PID" (curl_pid_line contents = None))
+    [ ""; "12"; "\n"; "0\n"; "-1\n"; "bad\n"; "12\n34\n" ];
+  expect "complete PID" (curl_pid_line "123\n" = Some 123)
+
 (* A request that never ends: the host serves meanwhile, and stopping it does
    not wait for the request, which is killed. *)
 let test_hanging_request_never_blocks () =
@@ -175,8 +190,13 @@ let test_hanging_request_never_blocks () =
         (fun () ->
           wait_answering fixture.socket_path;
           let pid_file = Filename.concat fixture.scratch "curl.pid" in
-          ignore (wait_until "curl started" 10. (fun () -> Sys.file_exists pid_file));
-          let curl_pid = int_of_string (String.trim (read_file pid_file)) in
+          let observed = ref None in
+          ignore
+            (wait_until "curl started" 10. (fun () ->
+                 if Sys.file_exists pid_file then
+                   observed := curl_pid_line (read_file pid_file);
+                 Option.is_some !observed));
+          let curl_pid = Option.get !observed in
           let started = Unix.gettimeofday () in
           for _ = 1 to 20 do
             expect "no notice, no delay"
@@ -239,6 +259,9 @@ let () =
          (Array.sub Sys.argv 2 (Array.length Sys.argv - 2)))
     "PTY host update check"
     [
+      ( "fixture",
+        [ Alcotest.test_case "wait for a complete curl PID line" `Quick
+            test_curl_pid_line ] );
       ( "host",
         [
           Alcotest.test_case "the answer reaches update_notice and the log"
