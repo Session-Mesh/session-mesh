@@ -391,6 +391,8 @@ describe('the restored session keeps its forge watches', () => {
   test('an unreadable watch store prevents a missing conversation from falling back to a shell', TIMEOUT,
     () => withMailLab(async lab => {
       fs.rmSync(path.join(lab.mesh.home, '.claude/projects/-home-x', `${SID}.jsonl`));
+      // The server listens before it creates its watch store: corrupting the file earlier lets that creation overwrite it.
+      assert.equal((await lab.sessionsJson()).status, 200);
       const store = path.join(lab.mesh.confDir, 'forge-watch');
       fs.mkdirSync(store, {recursive: true, mode: 0o700});
       fs.writeFileSync(path.join(store, 'watch.sqlite3'), 'not a database', {mode: 0o600});
