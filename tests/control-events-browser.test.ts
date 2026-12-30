@@ -100,7 +100,9 @@ test('mail approval reaches desktop and mobile independently of inventory, and a
         await page.goto(`${lab.mesh.base}/#beta`);
         await page.waitForFunction(() => inventoryObserved && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
       }
+      await desktop.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
       const holds = await Promise.all(pages.map(holdInventory));
+      await desktop.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
       try {
         await Promise.all(holds.map(hold => hold.held));
         await desktop.bringToFront();

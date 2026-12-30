@@ -80,7 +80,7 @@ test('observed unknown created preserves original positive cached identity witho
 // A retained terminal name can still refer to the pre-suspension inventory.
 // Hold the first resumed inventory and deliver a real control frame as soon as
 // the browser connects. Visibility and online callbacks can also initiate it.
-declare const controlSocket: WebSocket|null, lastOpen: number|null;
+declare const lastOpen: number|null;
 declare const controlInstance: string|null;
 declare const controlProjection: {opens?: unknown[]};
 
@@ -115,11 +115,11 @@ for (const state of ['same', 'replaced', 'unknown']) test(`cache resume checks t
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await held;
-      assert.equal(await page.evaluate(() => controlSocket === null), true,
-        'the cached listing cannot authorize a control reconnect');
-      assert.equal(sockets.length, 0);
-      unblock();
       await page.waitForFunction(() => controlInstance === 'resume-fixture' && controlProjection.opens?.length === 1);
+      assert.deepEqual(await page.evaluate(() => (window as any).received), []);
+      assert.equal(await page.evaluate(() => lastOpen), 0);
+      unblock();
+      await page.waitForFunction(() => !meshPageCache?.awaitingControlInventory);
       if (state === 'unknown') {
         assert.deepEqual(await page.evaluate(() => (window as any).received), []);
         assert.equal(await page.evaluate(() => lastOpen), 0);
@@ -128,7 +128,7 @@ for (const state of ['same', 'replaced', 'unknown']) test(`cache resume checks t
       }
       await page.waitForFunction(() => lastOpen === 10);
       await page.evaluate(() => refresh());
-      assert.equal(sockets.length, 1, 'a resumed page reconnects once');
+      assert.equal(sockets.length, 2, 'pageshow connects and online replaces the socket');
       assert.deepEqual(await page.evaluate(() => (window as any).received),
         state === 'replaced' ? [] : ['/synthetic.html'], 'only the confirmed original receives the open once');
     } finally {unblock(); await page.unrouteAll({behavior: 'wait'});}

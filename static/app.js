@@ -536,9 +536,7 @@ let controlInstance = null;
 let controlOpenFresh = false, controlOpenClockOffset = 0;
 
 function controlEventsAllowed() {
-  // A resumed page still has its pre-freeze listing. Online and visibility
-  // callbacks must respect the same inventory barrier as pageshow.
-  return localMeshEffectsAllowed() && !meshPageFinal && persistsInBrowser() && !meshPageCache?.awaitingControlInventory;
+  return localMeshEffectsAllowed() && !meshPageFinal && persistsInBrowser();
 }
 function stopControlEvents() {
   clearTimeout(controlRetry); controlRetry = undefined;
@@ -9047,6 +9045,8 @@ function consumeOpens() {
 /** @param {any} o @param {boolean} controlled @param {any} anchor @param {any} adjacent */
 function openIdentityStatus(o, controlled, anchor, adjacent = null) {
   if (o.session == null) return o.identity === undefined ? "ready" : "stale";
+  // Keep the ordered queue at this anchor while approvals flow independently.
+  if (controlled && meshPageCache?.awaitingControlInventory) return "waiting";
   if (o.identity === undefined) return controlled ? "stale" : "ready";
   if (typeof o.session !== "string" || !Number.isFinite(o.identity) || o.identity <= 0) return "stale";
   if (!anchor && !adjacent) return "ready";   // existing not-shown behavior
@@ -14241,7 +14241,6 @@ function restorePendingCachedTerminals() {
   meshPageCache = null;
   const bindings = cached.bindings.filter(binding => restoreCachedTerminal(binding, cached.focus, cached.focusRevision));
   if (bindings.length) meshPageCache = {...cached, bindings, awaitingControlInventory: false};
-  if (cached.awaitingControlInventory) startControlEvents();
 }
 function cachedTerminalCurrent({pane, id, view}) {
   return panes.includes(pane) && pane.id === id && !pane.actionDisposed && pane.actionView === view;
