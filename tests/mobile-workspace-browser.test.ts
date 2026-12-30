@@ -143,7 +143,17 @@ test('phone navigation preserves IME, independent drafts and scroll, and fits th
     await page.locator('#btn-mobile-panels').click();
     await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child').filter({hasText: 'mobile-a'}).click();
     assert.equal(await field(page).inputValue(), 'draft 漢');
-    assert.equal(await page.evaluate(() => active.term.buffer.active.viewportY), oldScroll);
+    // setActive restores the draft synchronously and the reader on the next frame.
+    // Wait for stable geometry and scroll agreement independently of the expected row.
+    const onReturn = await page.evaluate(() => active.term.buffer.active.viewportY);
+    await waitForTermFit(page);
+    const settled = await page.evaluate(() => ({
+      row: active.term.buffer.active.viewportY,
+      baseY: active.term.buffer.active.baseY,
+      marker: active.conn?.preserveViewport?.marker?.line ?? null,
+      followOutput: active.conn?.followOutput,
+    }));
+    assert.equal(settled.row, oldScroll, JSON.stringify({oldScroll, onReturn, settled}));
     // Chromium can discard the scroll offset when a hidden frame loses its layout box.
     const checkBackground = async () => assert.deepEqual(await frame.evaluate(el => {
       const current = document.activeElement;
