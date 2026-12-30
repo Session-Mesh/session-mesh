@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { Page, Request, Response } from 'playwright-core';
+import { withFixtureCleanup } from './helpers/fixture-cleanup.ts';
 import { REPO, TerminalMesh, skip as noBrowser } from './terminal-browser-lib.ts';
 
 const READER = process.env.MESH_WORK_READ_CMD || path.join(REPO, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
@@ -706,37 +707,59 @@ describe('the Projects view comes back as it was left', { skip }, () => {
     fs.appendFileSync(path.join(scratch, 'tracker', 'events', '2026-11.hostq.jsonl'),
       extra.map(event => JSON.stringify(event)).join('\n') + '\n');
     const page = await signIn(1440, []);
-    await toProjects(page, false);
-    const toggle = page.locator('.work-qsection-toggle');
-    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-    await page.locator('.work-qmore-button').waitFor();
-    let release!: () => void, observed!: () => void, held = false;
+    let release!: () => void, sawProjects!: () => void, sawQuestions!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const pending = new Promise<void>(resolve => { observed = resolve; });
-    await page.route('**/api/work/v1', async route => {
-      if (!held && JSON.parse(route.request().postData() ?? '{}').op === 'open-questions') {
-        held = true;
-        const response = await route.fetch();
-        observed();
-        await gate;
-        return route.fulfill({ response });
+    const projectsReady = new Promise<void>(resolve => { sawProjects = resolve; });
+    const questionsReady = new Promise<void>(resolve => { sawQuestions = resolve; });
+    let cycle: 'products' | 'projects' | 'questions' | 'held' = 'products';
+    const waitForStage = async (ready: Promise<void>, stage: string) => {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([ready, new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error(`Rail refresh did not reach ${stage} (waiting for ${cycle})`)), 35_000);
+        })]);
+      } finally {
+        clearTimeout(timeout);
       }
-      return route.continue();
-    });
-    const railRead = workResponse(page, 'projects');
-    await pending;
-    await page.locator('.work-qmore-button').click();
-    await page.waitForFunction(() => document.querySelectorAll('.work-qrow').length > 20);
-    const badge = page.locator('#work-rail [data-key="product:relay"] .work-tree-questions');
-    const afterMore = await badge.textContent();
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await railRead;
-    const processed = workResponse(page, 'projects');
-    release();
-    await processed;
-    assert.equal(await badge.textContent(), afterMore);
-    await page.unrouteAll({ behavior: 'wait' });
-    await closePage(page);
+    };
+    await withFixtureCleanup(async () => {
+      await toProjects(page, false);
+      const toggle = page.locator('.work-qsection-toggle');
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+      await page.locator('.work-qmore-button').waitFor();
+      await page.route('**/api/work/v1', async route => {
+        const request = JSON.parse(route.request().postData() ?? '{}');
+        // A rail poll dispatches products, projects and its first questions page
+        // in that order. Polls do not overlap, and holding questions keeps this poll open.
+        if (cycle === 'products' && request.op === 'products') cycle = 'projects';
+        else if (cycle === 'projects' && request.op === 'projects') {
+          cycle = 'questions';
+          await route.fulfill({ response: await route.fetch() });
+          sawProjects();
+          return;
+        } else if (cycle === 'questions' && request.op === 'open-questions' && !request.args?.after) {
+          cycle = 'held';
+          const response = await route.fetch();
+          sawQuestions();
+          await gate;
+          return route.fulfill({ response });
+        }
+        return route.continue();
+      });
+      await waitForStage(questionsReady, 'the held questions response');
+      await page.locator('.work-qmore-button').click();
+      await page.waitForFunction(() => document.querySelectorAll('.work-qrow').length > 20);
+      const badge = page.locator('#work-rail [data-key="product:relay"] .work-tree-questions');
+      const afterMore = await badge.textContent();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await waitForStage(projectsReady, 'the Projects response in the held poll');
+      const processed = workResponse(page, 'projects').catch(cause => {
+        throw new Error('Rail refresh did not start a later Projects read after releasing questions', {cause});
+      });
+      release();
+      await processed;
+      assert.equal(await badge.textContent(), afterMore);
+    }, () => [release, () => closePage(page)]);
   });
 
   test('a background refresh does not cancel a slow requested question page', { timeout: 120_000 }, async () => {
