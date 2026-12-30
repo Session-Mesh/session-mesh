@@ -7,6 +7,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {chromium, type Page, type Route} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {assertGitHubTokenLink} from './helpers/forge-watch-token.ts';
 import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 
 const chromiumPath = process.env.MESH_CHROMIUM || '';
@@ -112,15 +113,8 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     const input = dialog.getByLabel('New token', {exact: true});
     await named.click();
     assert.equal(await dialog.getByRole('heading', {name: /forge.invalid/}).count(), 0);
-    const create = dialog.getByRole('link', {name: 'Create a GitHub token'});
-    const link = new URL((await create.getAttribute('href'))!);
-    assert.equal(link.origin, 'https://github.com');
-    assert.equal(link.pathname, '/settings/personal-access-tokens/new');
-    assert.equal(link.searchParams.get('expires_in'), '90');
-    assert.equal(link.searchParams.get('pull_requests'), 'read');
-    assert.equal(link.searchParams.get('actions'), 'read');
-    assert.equal(await create.getAttribute('rel'), 'noopener noreferrer');
-    assert.equal(await create.getAttribute('target'), '_blank');
+    await assertGitHubTokenLink(dialog);
+    assert.match(await dialog.innerText(), /private issues.*repository.*Issues: Read-only/);
     assert.equal(await input.getAttribute('type'), 'password');
 
     await input.fill(fixtureToken);
@@ -567,6 +561,7 @@ test('configuration manages multiple accounts, defaults, project selection and m
 
     await accounts.getByRole('button', {name: 'Add account'}).click();
     await accounts.getByLabel('Forge host', {exact: true}).selectOption('github.com');
+    await assertGitHubTokenLink(accounts);
     await accounts.getByLabel(/Account alias/).fill('personal');
     await accounts.getByLabel('New token', {exact: true}).fill(fixtureToken);
     await accounts.getByRole('button', {name: 'Save token', exact: true}).click();

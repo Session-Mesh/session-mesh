@@ -98,9 +98,13 @@ OS trust store. The pilot supports GitHub.com, GitLab.com and HTTPS hostnames wi
 GitHub Enterprise or GitLab API paths.
 
 A token reads every repository it can reach. Use one restricted to the repositories agents may
-watch: a fine-grained GitHub token, or a GitLab project or group token. On GitHub, give the token
-Actions read access to receive workflow results. On GitLab, `read_api` can read approval and pipeline
-data where the account can see it.
+watch: a fine-grained GitHub token, or a GitLab project or group token. On GitLab, `read_api` can
+read approval and pipeline data where the account can see it.
+
+On GitHub, set **Issues**, **Pull requests** and **Actions** to **Read-only**. The setup notice
+and **Configuration > Forges > Accounts** both preselect these permissions and a 90-day expiration.
+Select the repositories to watch on GitHub. For private issues, check that the token has access
+to the repository as well as read access to Issues.
 
 ### Several accounts on one forge
 
@@ -128,9 +132,11 @@ the same API host.
 In the local Mesh interface, open **Configuration** and choose **Forges**.
 Select the row for the host and account you want to renew.
 
-- **GitHub.com** opens the fine-grained token form with Pull requests and Actions read access, and
-  a 90-day expiration. Select the repositories on GitHub, then enter the replacement into
-  Mesh. Mesh checks that the new token and the current token belong to the same GitHub account.
+- **GitHub.com** opens the fine-grained token form with read-only access to **Issues**,
+  **Pull requests** and **Actions** and a 90-day expiration. Mesh does not change existing tokens
+  automatically. If your token lacks Issues read access, create a new token, select the repositories
+  on GitHub and save the replacement in Mesh. Mesh checks that the new token and the current token
+  belong to the same GitHub account.
   Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
 - **GitLab.com** can rotate the current active token before expiration if it has the `self_rotate`
   or `api` scope. Use a token with `read_api` and `self_rotate` for this workflow. The new token is requested

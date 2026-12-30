@@ -6,6 +6,8 @@ import type { ShellSection } from './settings-shell.ts';
 
 const path = '/api/forge-watch';
 const github = 'github.com', gitlab = 'gitlab.com';
+export const githubTokenUrl = 'https://github.com/settings/personal-access-tokens/new'
+  + '?name=Session%20Mesh%20forge%20watch&expires_in=90&pull_requests=read&actions=read&issues=read';
 type Alias = string | null;
 type Account = { host: string; account: Alias; revision: string; automaticWatch: boolean; gitlab: GitLab | null };
 type GitLab = { available: boolean; active: boolean; expiresAt: string | null; selfRotate: boolean; dueReminder: string | null };
@@ -375,7 +377,7 @@ export class ForgeConfigPanel {
     if (host !== github && host !== gitlab) return;
     if (replace) this.guide.append(this.make('p', 'mute', t(host === github ? 'forgeRenew.githubHint' : 'forgeConfig.gitlabHint')));
     const link = this.make('a', 'btn ghost', t(host === github ? 'forgeRenew.githubCreate' : 'forgeWatch.createGitLabToken'));
-    link.href = host === github ? 'https://github.com/settings/personal-access-tokens/new?name=Session%20Mesh%20forge%20watch&expires_in=90&pull_requests=read&actions=read'
+    link.href = host === github ? githubTokenUrl
       : 'https://gitlab.com/-/user_settings/personal_access_tokens';
     link.target = '_blank'; link.rel = 'noopener noreferrer'; this.guide.append(link);
   }
