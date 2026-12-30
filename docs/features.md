@@ -1211,8 +1211,10 @@ request is quiet. Closed and merged requests are checked hourly. See
 
 In **Configuration > Forges**, add GitHub.com and GitLab.com credentials, set a default per
 host, choose a project account, and change automatic-watch policy for each account. An alias
-is immutable. GitHub replacement and manual GitLab replacement check that the new token belongs
-to the same account. Eligible GitLab tokens can self-rotate; Configuration shows expiry and
+is immutable. The GitHub setup and renewal links preselect read-only access to Issues, Pull
+requests and Actions for 90 days. If your token lacks Issues access, create a new token and
+replace the one in Mesh. For GitHub and manual GitLab replacements, Mesh checks that the new
+token belongs to the same account. Eligible GitLab tokens can self-rotate. Configuration shows expiry and
 Mesh sends reminders for non-rotatable active tokens when push is enabled and subscribed.
 See [Credential renewal](configuration.md#renew-a-credential).
 

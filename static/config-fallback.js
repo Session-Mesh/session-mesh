@@ -213,7 +213,7 @@ window.MeshConfigFallback = {
   "forgeRenew.title": "Forge watch credentials",
   "forgeRenew.default": "Default account",
   "forgeRenew.account": "Account {account}",
-  "forgeRenew.githubHint": "Sign in to GitHub with the same account as the existing token, then select the repositories to watch.",
+  "forgeRenew.githubHint": "Create a new token with the same GitHub account and select the repositories to watch. For private issues, check repository access and set Issues: Read-only. Mesh leaves your current token unchanged until you save the new one.",
   "forgeRenew.githubCreate": "Create a GitHub token",
   "forgeRenew.githubReplace": "Replace token",
   "forgeRenew.githubToken": "New token",

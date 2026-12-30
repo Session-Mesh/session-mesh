@@ -8154,6 +8154,7 @@ const forgeWatchRequestGate = ownerApproval({
 let forgeWatchAutoApprove = false;
 const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
 const forgeWatchStartupMessage = $("#forge-watch-startup-message");
+$("#forge-watch-github-token").href = MeshPaneActions.githubTokenUrl;
 const forgeWatchTokenLinks = forgeWatchStartupNotice.querySelectorAll("a");
 const forgeWatchStartupMessages = new Map([
   ["credentials-missing", "forgeWatch.startupCredentialsMissing"],

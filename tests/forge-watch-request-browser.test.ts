@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chromium, type BrowserContext, type Page} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {assertGitHubTokenLink} from './helpers/forge-watch-token.ts';
 
 const CHROMIUM = process.env.MESH_CHROMIUM || '';
 const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'set MESH_CHROMIUM to exercise the forge watch dialog' : false;
@@ -60,16 +61,12 @@ test('the startup notice shows only known forge watch setup problems',
       await notice.waitFor();
       assert.match(await notice.innerText(),
         /Forge watch is off.*forge-watch\/tokens.*0700.*read-only token.*private file \(0600\).*github\.com.*restart mesh-web/s);
-      const links = [
-        ['Create a GitHub token', 'https://github.com/settings/personal-access-tokens/new'],
-        ['Create a GitLab personal token', 'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=read_api'],
-      ] as const;
-      for (const [name, href] of links) {
-        const link = notice.getByRole('link', {name});
-        assert.equal(await link.getAttribute('href', {timeout: 3000}), href);
-        assert.equal(await link.getAttribute('target'), '_blank');
-        assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
-      }
+      await assertGitHubTokenLink(notice);
+      const gitlab = notice.getByRole('link', {name: 'Create a GitLab personal token'});
+      assert.equal(await gitlab.getAttribute('href', {timeout: 3000}),
+        'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=read_api');
+      assert.equal(await gitlab.getAttribute('target'), '_blank');
+      assert.equal(await gitlab.getAttribute('rel'), 'noopener noreferrer');
       const show = async (settings: object) => { forgeWatch = settings; await page.evaluate(() => refresh()); };
 
       await show({enabled: false, startupNotice: 'credentials-directory'});

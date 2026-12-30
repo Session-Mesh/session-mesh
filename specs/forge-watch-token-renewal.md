@@ -11,8 +11,9 @@ This change builds on the named accounts in #724.
   filesystem path. The row stays disabled after the server rejects its revision. Reopening the
   dialog enables the row when Mesh loads a different revision. A confirmed renewal remains visible
   alongside any error refreshing the list.
-- For GitHub.com, the page opens GitHub's fine-grained token form with Pull requests read access
-  and a 90-day expiration preselected. The owner selects the repositories on GitHub and pastes the
+- For GitHub.com, setup and renewal open GitHub's fine-grained token form with read-only access
+  to Issues, Pull requests and Actions and a 90-day expiration preselected. Existing tokens keep
+  their permissions. The owner selects the repositories on GitHub and pastes the
   replacement in Mesh. Mesh uses the fixed GitHub `GET /user` endpoint to confirm that the old and
   new tokens identify the same GitHub account before an atomic replacement. This checks identity.
   Repository access and organization approval still depend on the permissions granted on GitHub.

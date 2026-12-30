@@ -2996,7 +2996,7 @@
   "forgeRenew.title": "Identifiants de suivi de forge",
   "forgeRenew.default": "Compte par défaut",
   "forgeRenew.account": "Compte {account}",
-  "forgeRenew.githubHint": "Connecte-toi à GitHub avec le compte du jeton actuel, puis sélectionne les dépôts à suivre.",
+  "forgeRenew.githubHint": "Crée un nouveau jeton avec le même compte GitHub et sélectionne les dépôts à suivre. Pour les issues privées, vérifie l’accès au dépôt et choisis « Issues: Read-only ». Mesh conserve le jeton actuel tant que tu n’as pas enregistré le nouveau.",
   "forgeRenew.githubCreate": "Créer un jeton GitHub",
   "forgeRenew.githubReplace": "Remplacer le jeton",
   "forgeRenew.githubToken": "Nouveau jeton",
