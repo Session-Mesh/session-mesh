@@ -11,6 +11,7 @@ import {Agents, pageDoc, showLayout, waitLayout, webId} from './browser-fixtures
 import {AgentMesh} from './helpers/agent-mail-mesh.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
+declare const meshPageCache: {awaitingControlInventory: boolean, bindings: unknown[]}|null;
 declare const inventoryObserved: boolean;
 declare const restoringWorkspace: boolean;
 declare const controlInstance: string|null;
@@ -106,6 +107,8 @@ test('mail approval reaches desktop and mobile independently of inventory, and a
       try {
         await Promise.all(holds.map(hold => hold.held));
         await desktop.bringToFront();
+        assert.ok(await desktop.evaluate(() => meshPageCache?.awaitingControlInventory && meshPageCache.bindings.length > 0),
+          'a saved terminal must still be waiting for fresh inventory before consent arrives');
         const id = await lab.send(lab.agents.alpha!, lab.agents.beta!, 'synthetic control approval');
         const request = (await lab.consent()).requests.find(value => value.message_id === id);
         assert.ok(request);
