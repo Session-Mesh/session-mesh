@@ -185,6 +185,16 @@ let runtime_paths () =
     ["MESH_RUNTIME_DIR", runtime_dir; "XDG_RUNTIME_DIR", xdg_runtime_dir];
   Alcotest.(check (option string)) "unrelated" None (runtime_source "PATH")
 
+let stop_grace () =
+  List.iter (fun (raw, expected) ->
+      let getenv name =
+        Alcotest.(check string) "stop setting" "MESH_PTYHOST_AGENT_STOP_GRACE" name;
+        raw
+      in
+      Alcotest.(check (float 0.)) "stop grace" expected (read ~getenv agent_stop_grace))
+    [None, 3.; Some "", 3.; Some "0", 0.; Some " 0.5 ", 0.5; Some "3", 3.;
+     Some "-1", 3.; Some "3.1", 3.; Some "nan", 3.; Some "inf", 3.]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -202,4 +212,5 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "agent stop grace" `Quick stop_grace;
                   Alcotest.test_case "observation" `Quick observation]]

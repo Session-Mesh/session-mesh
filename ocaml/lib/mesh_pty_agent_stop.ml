@@ -97,15 +97,7 @@ let clear_line = "\x05\x15"
 
 type timing = { grace : float; kill_wait : float; poll : float }
 
-let configured_grace () =
-  match
-    Option.bind (Sys.getenv_opt "MESH_PTYHOST_AGENT_STOP_GRACE") (fun value ->
-        float_of_string_opt (String.trim value))
-  with
-  | Some seconds when Float.is_finite seconds && seconds >= 0. && seconds <= 3.
-    ->
-      seconds
-  | _ -> 3.
+let configured_grace () = Mesh_environment.read Mesh_environment.agent_stop_grace
 
 let default_timing =
   { grace = configured_grace (); kill_wait = 1.; poll = 0.05 }
