@@ -54,7 +54,7 @@ let run_mcp () =
   Work_mcp.Work_identity.scrub_environment ();
   let server = Work_mcp.Work_server.server () in
   let server =
-    match Sys.getenv_opt "MESH_MCP_TRACE_JOURNAL" with
+    match Mesh_environment.read Mesh_environment.trace_journal with
     | Some path when path <> "" && not (Filename.is_relative path) ->
         Mcp_kit.Server.with_observer server (Mesh_trace_journal.observer_anonymous ())
     | _ -> server
@@ -88,7 +88,7 @@ let run_logout args =
   let output =
     { Mesh_logout_all.out = line "stdout" stdout; err = line "stderr" stderr }
   in
-  match Mesh_logout_all.run ~getenv:Sys.getenv_opt ~args output with
+  match Mesh_logout_all.run ~getenv:Mesh_environment.logout_source ~args output with
   | code -> code
   | exception Write_failed (name, message) ->
       report_failed_write name message;

@@ -4,7 +4,6 @@ ocaml/history/mesh_history_index.ml
 ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml
 ocaml/platform/mesh_platform.ml
-ocaml/runner/bin/mesh_runner_main.ml
 ocaml/runner_commands/open_native.ml
 ocaml/runner_commands/platform_native.ml
 ocaml/web/files_routes.ml

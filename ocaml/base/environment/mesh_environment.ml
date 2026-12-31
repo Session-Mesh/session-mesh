@@ -189,7 +189,7 @@ let raw_setting name timing help = {
 }
 
 let port = raw_setting "MESH_PORT" Mixed
-    "Board MCP uses 7690 if absent. Otherwise it parses an OCaml integer in 1–65535. Empty is invalid for Board MCP. Rename uses 7690 for an empty value."
+    "Board MCP uses 7690 if absent. Otherwise it parses an OCaml integer in 1–65535. Empty is invalid for Board MCP. Rename and logout use 7690 for an empty value."
 
 let notes_url = raw_setting "MESH_NOTES_MCP_URL" Per_use
     "Required Notes endpoint without query or fragment. Validated by the connector."
@@ -234,6 +234,9 @@ let directory_source name =
   else if name = conf_dir.name then read conf_dir
   else if name = cache_dir.name then read cache_dir
   else None
+
+let logout_source name =
+  if name = port.name then read port else directory_source name
 
 (* Attach and rename expand a present but empty HOME to the root, while
    an absent HOME still triggers the account lookup in Mesh_paths. *)
