@@ -2187,9 +2187,17 @@ class Pane {
   }
   // The size the pane's area fits, without applying it; null when it cannot be measured.
   fitSize() {
+    // A hidden pane has no layout: its computed height is not a length. Older fit addons then
+    // propose NaN; newer ones propose their minimum, 2 columns by 1 row, which looks measured.
+    if (!Number.isFinite(parseFloat(getComputedStyle(this.termEl).height))) return null;
     let size = null;
     try { size = this.fit.proposeDimensions(); } catch {}
     return Number.isInteger(size?.rows) && Number.isInteger(size?.cols) ? { rows: size.rows, cols: size.cols } : null;
+  }
+  // Give xterm the size the pane's area fits; without a measurable area it keeps its size.
+  applyFit() {
+    if (!this.fitSize()) return;
+    try { this.fit.fit(); } catch {}
   }
   // True when another device owns the size: xterm takes the PTY's size, clipped by the pane
   // (the bottom rows kept when it is taller), and the banner offers to take the size back.
@@ -2555,7 +2563,7 @@ class Pane {
   refit() {
     if (this.conn?.replaySize) return;   // leaveReplayGeometry refits once the replay is parsed
     if (this.termEl.hidden || this.followPtySize(this.conn)) return;
-    try { this.fit.fit(); } catch {}
+    this.applyFit();
     this.restoreReaderViewport();
     this.sendSize();
   }
@@ -4156,14 +4164,14 @@ class Pane {
     requestAnimationFrame(() => {
       if (c.closed || this.conn !== c) return;
       this.termEl.hidden = false;
-      try { this.fit.fit(); } catch {}
+      this.applyFit();
       // A hidden xterm needs a settled layout before its glyph geometry is
       // usable.  Keep its temporary default size private and, importantly,
       // do not create the WebSocket (whose URL also carries the dimensions)
       // until the measured geometry is ready.
       c.initTimer = setTimeout(() => {
         if (c.closed || this.conn !== c) return;
-        try { this.fit.fit(); } catch {}
+        this.applyFit();
         c.initializing = false;
         open();
       }, 100);

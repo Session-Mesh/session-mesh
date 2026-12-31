@@ -48,6 +48,7 @@ function harness(capabilities: string[] = [], options: TestTransportOptions = {}
     rowAuthoritative: () => true, paneTargets: {identity: (id: string) => ({name: id, created: CREATED})},
     requestAnimationFrame: (callback: () => void) => { frames.push(callback); return frames.length; },
     cancelAnimationFrame: () => {},
+    getComputedStyle: () => ({height: '600px'}),
     setTimeout: (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, {callback, delay}); return id; },
     clearTimeout: (id: number) => timers.delete(id),
   });
@@ -63,7 +64,7 @@ function harness(capabilities: string[] = [], options: TestTransportOptions = {}
     limitedBanner: {hidden: true}, limitedKeyboard: {hidden: true},
     termEl: {hidden: false, classList: {remove() {}}, removeAttribute() {}},
     term: {rows: 24, cols: 80, reset() {}, write(_data: unknown, done?: () => void) { done?.(); }},
-    fit: {fit() { pane.term.rows = 30; pane.term.cols = 100; }},
+    fit: {proposeDimensions: () => ({rows: 30, cols: 100}), fit() { pane.term.rows = 30; pane.term.cols = 100; }},
     setConn: (text: string, bad?: boolean) => states.push([text, bad]),
     renderRetainedInput: () => {},
     output: (value: string | Uint8Array, done?: () => void) => {

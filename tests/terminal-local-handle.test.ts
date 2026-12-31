@@ -47,6 +47,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
     data: {mesh: [{id: 'shell/name', created: 42}]},
     requestAnimationFrame: callback => { frames.push(callback); return frames.length; },
     cancelAnimationFrame: () => {},
+    getComputedStyle: () => ({height: '600px'}),
     setTimeout: (callback, delay) => { const id = ++serial; timers.set(id, {callback, delay}); return id; },
     clearTimeout: id => timers.delete(id),
   });
@@ -66,7 +67,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
     limitedKeyboard: {hidden: true},
     termEl: {hidden: false, classList: {remove() {}}, removeAttribute() {}},
     term: {rows: 24, cols: 80, reset() { this.rows = 24; this.cols = 80; }, write(_data, done) { done?.(); }},
-    fit: {fit() { fits++; pane.term.rows = 37; pane.term.cols = 143; }},
+    fit: {proposeDimensions: () => ({rows: 37, cols: 143}), fit() { fits++; pane.term.rows = 37; pane.term.cols = 143; }},
     setConn: (text, bad) => states.push([text, bad]),
     renderRetainedInput: () => {},
     output: (value, done) => {

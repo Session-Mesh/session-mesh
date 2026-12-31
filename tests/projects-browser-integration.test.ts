@@ -78,7 +78,7 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       // Keep xterm's auto-hiding track visible so the gesture starts on the
       // track itself, above its thumb, even on a slow browser.
       await page.mouse.move(388, 240);
-      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm .scrollbar.vertical'));
+      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm :is(.scrollbar.vertical, .xterm-scrollbar.xterm-vertical)'));
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 388, y: 240 }] });
       for (const x of [378, 368, 358, 348, 338, 328, 318]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 240 }] });
@@ -89,7 +89,7 @@ describe('integrated Projects typed settings and intentional edge navigation', {
       await page.keyboard.press('Escape'); await fixture.continuity(page, sockets, input);
       // A mouse click on the same track still scrolls towards the top.
       await page.mouse.move(388, 240);
-      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm .scrollbar.vertical'));
+      await page.waitForFunction(() => document.elementFromPoint(388, 240)?.matches('.xterm :is(.scrollbar.vertical, .xterm-scrollbar.xterm-vertical)'));
       await page.mouse.click(388, 240);
       await page.waitForFunction('active.term.buffer.active.viewportY < window.sessionViewport');
       // A height-only refit must keep the clicked line, even with a prior reader anchor.
