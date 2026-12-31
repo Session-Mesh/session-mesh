@@ -106,14 +106,14 @@ let startup_failure message =
 
 let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
   let ok = function Ok v -> v | Error m -> startup_failure m in
-  let getenv = Sys.getenv_opt in
+  let getenv = Mesh_environment.lifecycle_source in
   let process_env =
     List.map
       (fun kv ->
         match String.index_opt kv '=' with
         | Some i -> (String.sub kv 0 i, String.sub kv (i + 1) (String.length kv - i - 1))
         | None -> (kv, ""))
-      (Array.to_list (Unix.environment ()))
+      (Array.to_list (Mesh_environment.snapshot ()))
   in
   let configuration =
     match o.configuration with
@@ -130,7 +130,7 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     | exception Sys_error message -> startup_failure ("agent-hooks.json cannot be read: " ^ message)
   in
   let install =
-    match Launch_install.load ~env:getenv ~source_dir:o.install_dir ~hooks with
+    match Launch_install.load_from_process ~source_dir:o.install_dir ~hooks with
     | Ok i -> i
     | Error e -> startup_failure (Launch_install.error_message e)
   in

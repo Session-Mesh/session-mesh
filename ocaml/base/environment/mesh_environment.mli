@@ -86,3 +86,4 @@ val image_source : ?getenv:(string -> string option) -> string -> string option
 val launch_source : ?getenv:(string -> string option) -> string -> string option
 val project_hooks_enabled : ?getenv:(string -> string option) ->
   normalize:(string -> string option) -> string -> bool
+val lifecycle_source : ?getenv:(string -> string option) -> string -> string option
