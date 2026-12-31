@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
+import {withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {request as hostRequest} from './ptyhost-wire-lib.ts';
@@ -251,7 +252,7 @@ test('native Claude launches get the wake socket of their own incarnation', {
 }, async () => {
   const {bin, PATH, MESH_BIN_DIR} = installFakeClaude();
   let front: Side | undefined;
-  try {
+  await withFixtureCleanup(async () => {
     const where = await scratchHome('cw-', {PATH, MESH_BIN_DIR});
     const side = new Side('front', where);
     front = side;
@@ -291,12 +292,15 @@ test('native Claude launches get the wake socket of their own incarnation', {
       sockets.push(socket);
     }
     assert.equal(new Set(sockets).size, 2, 'Claude sessions have distinct sockets');
-  } finally {
-    if (front) {
+  }, () => [
+    async () => {
+      if (!front) return;
       await front.stopServer().catch(() => undefined);
       await front.stopHost().catch(() => undefined);
+      // Keep the home if a session may still be writing to it.
+      await front.endSessions();
       removeScratch(front.where.scratch);
-    }
-    removeScratch(bin);
-  }
+    },
+    () => removeScratch(bin),
+  ]);
 });
