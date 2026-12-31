@@ -11,6 +11,8 @@ import os from 'node:os';
 import {TerminalMesh, skip} from './terminal-browser-lib.ts';
 import {waitForFixtureGate, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 declare const active: {send(s:string):void};
+declare const startControlEvents: () => void;
+declare const stopControlEvents: () => void;
 const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 
 // Auto-discovered by test-local-node.sh and the existing CI Node browser inventory
@@ -125,9 +127,16 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     assert.deepEqual(await op('create_note',{path:'unknown.md',content:'synthetic'}),{status:'uncertain'});
     await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await artifacts(page).locator('a').count(),0);await close();
     assert.deepEqual(await op('create_note',{path:'qa.md',content:'synthetic'}),{status:'success',catalogue:'recorded'});
-    await open();await checkLinks(false);await close();
+    // The panel stays open: a share minted while the owner is looking at it must appear in place.
+    await open();await checkLinks(false);
+    let reads=0;
+    page.on('request',request=>{if(new URL(request.url()).pathname==='/api/session-artifacts') reads++;});
+    // Inventory answers alone never read the catalogue again; the control socket announces the change.
+    await page.waitForResponse(response=>new URL(response.url()).pathname==='/api/sessions');
+    assert.equal(reads,0);
     const minted=await op('mint_share',{path:'qa.md',label:'QA'});
     assert.deepEqual(minted,{status:'success',catalogue:'recorded'});
+    await checkLinks(true);assert.equal(reads,1);await close();
     const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
     const ownerSessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
     const session=ownerSessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(session);
@@ -173,8 +182,13 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await open();await checkLinks(true);await close();
     token=await sessionToken();
     await grant();
+    // A change made while the control socket is down reaches the open panel on reconnection.
+    await open();await checkLinks(true);
+    await page.evaluate(()=>stopControlEvents());
     assert.equal((await op('revoke_share',{id:'qa-share'})).catalogue,'recorded');
-    await open();await page.getByText(/revoked|révoqué/i).last().waitFor();await checkLinks(false);await close();
+    await checkLinks(true);
+    await page.evaluate(()=>startControlEvents());
+    await page.getByText(/revoked|révoqué/i).last().waitFor();await checkLinks(false);await close();
     const conf=path.join(mesh.home,'.config/session-mesh');failStorage=()=>fs.chmodSync(conf,0o755);
     const partialCreate=await op('create_note',{path:'partial.md',content:'synthetic'});
     assert.equal(partialCreate.status,'success');assert.equal(partialCreate.catalogue,'not-recorded');

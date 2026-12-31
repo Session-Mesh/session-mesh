@@ -368,6 +368,9 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                   aliases))
       in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
+      let control = ref None in
+      let artifact_changes = Artifact_changes.create
+          ~notify:(fun () -> Option.iter Control_events.notify !control) in
       let idle = Listing_idle.create () in
       let state =
         if native_listing || native_events || native_wake then begin
@@ -774,6 +777,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
              Local_extension_routes.routes ~proxy_trust (fun () -> local_extension)
            else [])
         @ Session_artifact_routes.routes ~sw ~clock ~mgr ~conf_dir:config.conf_dir ~install_dir
+            ~changes:artifact_changes
             ~host:(fun body -> Host_request.request pty ~clock body)
         @ forge_watch
         @ (if native_push then Option.fold ~none:[] ~some:(fun owner ->
@@ -832,8 +836,12 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
           ~wake:(fun () -> Option.iter Mail_wake.trigger !wake)
           auth
       in
-      let control = Option.map (fun (w : Front_listing_wiring.wired) ->
-          Control_events.start ~sw ~clock w.control_fields) !sessions in
+      control := Option.map (fun (w : Front_listing_wiring.wired) ->
+          Control_events.start ~sw ~clock
+            (w.control_fields
+            @ [ "artifactChanges",
+                fun () -> Some (Artifact_changes.to_json artifact_changes) ]))
+          !sessions;
       let after_logout_all () =
         Front_terminal.revoke_all terminals Term_session.Logout;
         (* an owner decision: a logout of every device forgets the paired
@@ -894,7 +902,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 forward connection request body pass ~on_status:(fun status ->
                     if status >= 200 && status < 300 then after_logout_all ())
             | Front_auth.Control owner ->
-                (match control with
+                (match !control with
                  | None -> Ws_http.respond ~status:`Not_found ""
                  | Some t -> Front_terminal.handle_control terminals (Control_events.serve t) connection request owner)
             | Front_auth.Terminal owner ->
@@ -903,7 +911,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 Static_files.serve ~fs ~root:static request ~path
             | Front_auth.Native handler ->
                 let response = Route_handler.run handler { connection; request; body } in
-                Option.iter (fun t -> Control_events.after_write t request response) control;
+                Option.iter (fun t -> Control_events.after_write t request response) !control;
                 response)
       in
       (* Before admission nobody is known: an unauthenticated peer must not

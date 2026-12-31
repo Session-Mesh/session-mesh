@@ -146,7 +146,7 @@ let active_session host name created =
         rows
   | Reply _ | Refused _ | Refused_not_text | Unreachable -> false
 
-let handle_notes ~sw ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
+let handle_notes ~sw ~clock ~host ~run ~slots ~changes agent (ctx : Route_handler.context) =
   let cap = 600 * 1024 in
   let session = Auth.agent_session agent in
   let name = Token.Session_name.to_string (Token.live_session session)
@@ -217,6 +217,19 @@ let handle_notes ~sw ~clock ~host ~run ~slots agent (ctx : Route_handler.context
                       if tool = str "revoke_share" then attempt ()
                       else Eio.Time.with_timeout clock 20. attempt
                     in
+                    (* Published here, not with the answer: the write may end
+                       after the caller stopped waiting. An unknown outcome may
+                       have been written, so the page reads again. *)
+                    let unchanged =
+                      match recorded with
+                      | Ok (Some r) ->
+                          List.mem (A.get "catalogue" r)
+                            [ str "not-applicable"; str "not-recorded" ]
+                      | Ok None | Error `Timeout -> false
+                    in
+                    if not unchanged then
+                      if tool = str "revoke_share" then Artifact_changes.all changes
+                      else Artifact_changes.session changes ~name ~created;
                     Eio.Promise.resolve resolve recorded);
                 `Stop_daemon);
             handoff := true;
@@ -349,7 +362,7 @@ let handle_work ~host ~run ~slots _owner (ctx : Route_handler.context) =
   in
   Json_api.respond result
 
-let routes ~sw ~clock ~mgr ~conf_dir ~install_dir ~host =
+let routes ~sw ~clock ~mgr ~conf_dir ~install_dir ~host ~changes =
   let call_worker = worker ~clock ~mgr ~conf_dir ~install_dir in
   let notes_slots = ref 0 and work_slots = ref 0 in
   Route_handler.
@@ -359,7 +372,8 @@ let routes ~sw ~clock ~mgr ~conf_dir ~install_dir ~host =
           handle_list ~host ~run:call_worker );
       Native
         ( Route_registry.post_api_session_notes,
-          handle_notes ~sw ~clock ~host ~run:call_worker ~slots:notes_slots );
+          handle_notes ~sw ~clock ~host ~run:call_worker ~slots:notes_slots
+            ~changes );
       Native
         ( Route_registry.post_api_session_project_tools,
           handle_work ~host ~run:call_worker ~slots:work_slots );

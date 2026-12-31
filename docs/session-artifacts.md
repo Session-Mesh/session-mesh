@@ -6,6 +6,13 @@ switch between the terminal and the catalogue of confirmed connector references.
 The catalogue does not copy note contents, scan conversations, fetch share links
 or widen the separate Projects/Roster artifact permissions.
 
+An open panel is told of changes over the page's
+[control socket](sessions-api.md#interactive-events): when Mesh records or revokes a reference, the
+panel reads the catalogue again, without polling. A change made while the socket is disconnected
+appears once it reconnects. Only operations made through Mesh's own Notes tools
+are recorded: a share minted by a Notes server configured directly in the assistant never reaches
+Mesh and does not appear here.
+
 ## Attach session tools to a Work project
 
 **Tools → Project attachment** lists the same canonical project and product IDs as

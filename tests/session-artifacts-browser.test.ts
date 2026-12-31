@@ -7,7 +7,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
+import { artifactChangeToken, parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
 import { chromiumLaunchOptions } from "./helpers/browser-launch.ts";
 
 const share = {
@@ -92,7 +92,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
       document.querySelector<HTMLButtonElement>("#open")!.onclick = () => {
         panel = w.MeshPaneActions.createSessionArtifactsPanel({
           host: document.querySelector<HTMLElement>("#artifact-host")!,
-          session: {name: "fixture", created: 1}, current: () => w.current,
+          session: {name: "fixture", created: 1}, current: () => w.current, changeToken: () => null,
           translate: key => catalogue[key] ?? key, request: fetch,
         });
         w.revalidate = panel.revalidate;
@@ -201,7 +201,7 @@ test("Repeated share captions have distinct accessible names in English and Fren
               };
               const panel = w.MeshPaneActions.createSessionArtifactsPanel({
                 host: document.querySelector<HTMLElement>("#artifact-host")!,
-                session: {name: "fixture", created: 1}, current: () => true,
+                session: {name: "fixture", created: 1}, current: () => true, changeToken: () => null,
                 translate: key => catalogue[key] ?? key,
                 request: async () => new Response(JSON.stringify({references})),
               });
@@ -246,4 +246,92 @@ test("Repeated share captions have distinct accessible names in English and Fren
       }
     }
   } finally { await browser.close(); }
+});
+
+test("An open Artifacts pane reads again only when a change is announced", {
+  timeout: 20000, skip: !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? "MESH_CHROMIUM required" : false,
+}, async () => {
+  const js = await readFile(new URL("../static/pane-actions.js", import.meta.url), "utf8");
+  const en = JSON.parse(await readFile(new URL("../static/i18n/en.json", import.meta.url), "utf8"));
+  const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM || "", ["--no-sandbox"]));
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    await page.setContent('<div id="artifact-host"></div>');
+    await page.addScriptTag({content: js});
+    type Fixture = {
+      MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
+      references: unknown[] | null; reads: number; token: string | null; row: Element | null;
+      panel: ReturnType<typeof createSessionArtifactsPanel>;
+    };
+    await page.evaluate(({catalogue, references}) => {
+      const w = window as unknown as Fixture;
+      w.references = references;
+      w.reads = 0;
+      w.token = null;
+      w.panel = w.MeshPaneActions.createSessionArtifactsPanel({
+        host: document.querySelector<HTMLElement>("#artifact-host")!,
+        session: {name: "fixture", created: 1}, current: () => true, changeToken: () => w.token,
+        translate: key => catalogue[key] ?? key,
+        request: async () => {
+          w.reads++;
+          return w.references ? new Response(JSON.stringify({references: w.references})) : new Response("", {status: 503});
+        },
+      });
+      return w.panel.reload();
+    }, {catalogue: en, references: [{...note, shares: []}] as unknown[]});
+    const panel = page.getByRole("region", {name: "Artifacts", exact: true});
+    const noteLink = panel.getByRole("link", {name: "Open note"});
+    const shareLink = panel.getByRole("link", {name: "Open share"});
+    const reads = () => page.evaluate(() => (window as unknown as Fixture).reads);
+    const serve = (references: unknown[] | null) =>
+      page.evaluate(value => { (window as unknown as Fixture).references = value; }, references);
+    // One control message, and the read it may start.
+    const announce = (token: string | null) => page.evaluate(async value => {
+      const w = window as unknown as Fixture;
+      w.token = value;
+      w.panel.notified();
+      w.panel.revalidate();
+      for (let n = 0; n < 20; n++) await Promise.resolve();
+    }, token);
+    await noteLink.waitFor();
+    await noteLink.focus();
+    await page.evaluate(() => { (window as unknown as Fixture).row = document.querySelector("li"); });
+
+    await announce(null);
+    assert.equal(await reads(), 1, "nothing announced, nothing read");
+    await announce("one:0");
+    assert.equal(await reads(), 2, "the first notice closes the gap before the socket connected");
+    assert.equal(await page.evaluate(() => (window as unknown as Fixture).row === document.querySelector("li")), true,
+      "an unchanged catalogue is not drawn again");
+    await announce("one:0");
+    assert.equal(await reads(), 2, "a message without a change for this session does not read");
+
+    await serve([note]);
+    await announce("one:1");
+    await shareLink.waitFor();
+    assert.equal(await reads(), 3);
+    assert.equal(await shareLink.getAttribute("href"), share.url);
+    assert.equal(await noteLink.evaluate(link => link === document.activeElement), true, "focus stays on the same link");
+
+    await serve(null);
+    await announce("one:2");
+    await panel.getByText("Artifact references unavailable.", {exact: false}).waitFor();
+    assert.equal(await panel.getByRole("link").count(), 0, "an unconfirmed catalogue shows no link");
+    await serve([note]);
+    await announce("one:2");
+    await shareLink.waitFor();
+    assert.equal(await panel.getByText("Artifact references unavailable.", {exact: false}).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test("A change notice concerns one exact incarnation, or every session", () => {
+  const session = {name: "fixture", created: 1.5};
+  const change = (name: string | null, created: number | null, revision: unknown) => ({session: name, created, revision});
+  assert.equal(artifactChangeToken(null, [], session), null);
+  assert.equal(artifactChangeToken("a", undefined, session), null);
+  assert.equal(artifactChangeToken("a", [change("other", 1.5, 4), change("fixture", 2, 5), null, change("fixture", 1.5, "6")], session), "a:0");
+  assert.equal(artifactChangeToken("a", [change("fixture", 1.5, 3)], session), "a:3");
+  assert.equal(artifactChangeToken("a", [change(null, null, 7), change("fixture", 1.5, 3)], session), "a:7");
+  assert.notEqual(artifactChangeToken("b", [], session), artifactChangeToken("a", [], session), "a restarted server reads again");
 });
