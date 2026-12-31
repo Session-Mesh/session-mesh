@@ -163,6 +163,15 @@ let logout_settings () =
     ["MESH_PORT", port; "HOME", home; "MESH_CONF_DIR", conf_dir; "MESH_CACHE_DIR", cache_dir];
   Alcotest.(check (option string)) "unrelated" None (logout_source "PATH")
 
+let event_settings () =
+  List.iter (fun raw ->
+      let getenv = event_source ~getenv:(fun _ -> raw) in
+      Alcotest.(check bool) "diagnostics" (raw = Some "1") (read ~getenv event_debug);
+      Alcotest.(check (option string)) "untrimmed" raw (read ~getenv session_token);
+      Alcotest.(check (option string)) "port" raw (getenv "MESH_PORT");
+      Alcotest.(check (option string)) "unrelated" None (getenv "HOME"))
+    [None; Some ""; Some "1"; Some " 1"; Some "1 "; Some "0"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -178,4 +187,5 @@ let () =
                   Alcotest.test_case "runner settings" `Quick runner_settings;
                   Alcotest.test_case "CLI paths" `Quick cli_paths;
                   Alcotest.test_case "logout" `Quick logout_settings;
+                  Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "observation" `Quick observation]]
