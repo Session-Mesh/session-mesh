@@ -53,4 +53,6 @@ val update_source : ?getenv:(string -> string option) -> string -> string option
 val trace_plugin : string option key
 val history_db : string option key
 val directory_source : string -> string option
+val cli_path_source : ?getenv:(string -> string option) -> string -> string option
+val session_name_source : string -> string option
 val documentation : unit -> string
