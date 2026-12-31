@@ -9,4 +9,4 @@
  (wrapped false)
  (flags
   (:standard -warn-error +8+9+11+26+27+32+33))
- (libraries mesh_platform mesh_jsonl mesh_safe_file yojson digestif unix))
+ (libraries mesh_environment mesh_platform mesh_jsonl mesh_safe_file yojson digestif unix))
