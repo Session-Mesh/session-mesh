@@ -6,9 +6,9 @@
 (******************************************************************************)
 
 let trace_observer () =
-  match Sys.getenv_opt "MESH_MCP_TRACE_PLUGIN" with
+  match Mesh_environment.read Mesh_environment.trace_plugin with
   | None | Some "" -> (
-      match Sys.getenv_opt "MESH_MCP_TRACE_JOURNAL" with
+      match Mesh_environment.read Mesh_environment.trace_journal with
       | Some path when path <> "" -> Some (Mesh_trace_journal.observer ())
       | _ -> None)
   | Some path -> (
