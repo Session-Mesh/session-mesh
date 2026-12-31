@@ -148,7 +148,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       };
     });
     const sockets: string[] = [];
-    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('websocket', socket => {if (/^\/ws\/[^/]+$/.test(new URL(socket.url()).pathname)) sockets.push(socket.url());});
     await page.waitForFunction(() => active?.inputAck?.state === 'ready');
     const initial = await page.evaluate(() => ({
       url: localTerminalSockets.get(active.conn!.terminal).url, binding: active.inputAck!.binding,

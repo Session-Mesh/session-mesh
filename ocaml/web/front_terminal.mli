@@ -63,3 +63,7 @@ val int_param : string option -> int -> int
 (** [_int_param(value, default)]: Python's [int()] on ASCII text (blanks around,
     one sign, digits with single underscores between them), clamped to 2..1000;
     [default] otherwise. Stricter: non-ASCII digits give [default]. *)
+
+val handle_control :
+  t -> (Ws_conn.t -> Ws_close.t) -> Ws_http.Connection.t -> Http.Request.t ->
+  Auth.owner Auth.request -> Ws_http.response_action

@@ -56,6 +56,8 @@ val discard : t -> now:float -> family -> session:string -> identity:float optio
 (** [discard_board_open], [discard_demo_scene_open]: with an [identity], only
     the commands of that incarnation. *)
 
+val control_snapshot : t -> now:float -> Yojson.Safe.t list
+
 val snapshot : t -> now:float -> live:(string * float) list option -> Yojson.Safe.t list
 (** [snapshot(live)]: prunes (expired commands; with [live], those of another
     incarnation than the listed one), then the queue as pages read it. *)

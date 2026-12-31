@@ -32,8 +32,10 @@ test('conditional bound preserves owned replay, explicit size takeover and later
     const source = words(paragraphs.map(({first, rest}: {first: string; rest: string}) => `${first} ${rest}`).join(' '));
     assert.equal(words(region(await logicalLines(wide)).slice(1, -1).join(' ')), source);
     const frames: (string | Buffer)[] = [];
-    const narrow = await mesh.openPage('binding-width', narrowSize, recordControlMessagesManual, page => page.on('websocket', socket =>
-      socket.on('framereceived', ({payload}) => {if (frames.length < 4) frames.push(payload);})));
+    const narrow = await mesh.openPage('binding-width', narrowSize, recordControlMessagesManual, page => page.on('websocket', socket => {
+      if (new URL(socket.url()).pathname === '/ws/binding-width')
+        socket.on('framereceived', ({payload}) => {if (frames.length < 4) frames.push(payload);});
+    }));
     assert.equal(await narrow.evaluate(() => active.term.cols), produced, 'the second pane follows the first size owner');
     assert.equal(words(region(await logicalLines(narrow)).slice(1, -1).join(' ')), source);
     assert.equal(typeof frames[0], 'string');

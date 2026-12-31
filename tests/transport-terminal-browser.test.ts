@@ -347,6 +347,9 @@ describe('a terminal through a transport adapter', {skip}, () => {
       });
 
     test(`${layout.name}: attach, type and reconnect through the adapter`, {timeout: 60_000}, async () => {
+      // Earlier mixed-adapter tests also open the native page, which may use
+      // the control WebSocket. Monitor only the upgrades during this test.
+      const firstUpgrade = upgrades.length;
       const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
       const page = await context.newPage();
       const errors: string[] = [], sockets: string[] = [];
@@ -391,7 +394,7 @@ describe('a terminal through a transport adapter', {skip}, () => {
           local: Object.entries(localStorage), session: Object.entries(sessionStorage)}));
         for (const secret of ['zqtermsess', 'ZQBANNER', 'zqone', 'zqtwo']) assert.ok(!kept.includes(secret), `${secret} kept: ${kept}`);
         assert.deepEqual(sockets, [], 'no WebSocket in the page');
-        assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
+        assert.deepEqual(upgrades.slice(firstUpgrade), [], 'no WebSocket reaches the page origin');
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

@@ -21,6 +21,8 @@ for (const mobile of [false, true]) {
         const page = await context.newPage();
         let rows: ReturnType<typeof request>[] = [];
         const writes: string[] = [];
+        // Exercise the listing fallback: this fixture owns the pending requests.
+        await page.routeWebSocket("**/ws/control/events", socket => socket.close());
         await page.route("**/api/sessions*", async route => {
           const response = await route.fetch();
           const body = await response.json();

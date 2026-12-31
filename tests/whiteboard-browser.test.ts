@@ -57,6 +57,8 @@ describe('whiteboard', {skip}, () => {
   });
 
   test('agent board open is scoped and never reloads an open board', {timeout: 90000}, async () => {
+    // The malformed queue entries below are injected through the listing.
+    await page.routeWebSocket('**/ws/control/events', socket => socket.close());
     const shown = await start('board-agent-shown');
     const hidden = await start('board-agent-hidden');
     await open_mesh(page, mesh, shown);

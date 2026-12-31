@@ -47,6 +47,7 @@ function page(inventory: (page: Page) => Loader): Page {
     localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     inventoryObserved: false, pendingSessionLinks: new WeakSet(),
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
+    controlProjection: {}, controlOpenFresh: false, controlOpenClockOffset: 0,
     renameReceipts: new Map(),
     restoringWorkspace: false, sessionWorkspaces: null,
     workspaceRestore: false, workspacePendingSelection: null, workspaceLaunchToOpen: null,
@@ -78,6 +79,7 @@ function page(inventory: (page: Page) => Loader): Page {
   vm.runInContext(region('async function loadLocalInventory(', '// The sessions this page wants described first'), context);
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
   vm.runInContext(region('function invalidatePhoneKeysInventory()', 'function syncPhoneKeyBar()'), context);
+  vm.runInContext(region('function considerInteractiveApprovals(', 'const mailboxPanel ='), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
   // This inventory fixture starts in All sessions, with no pending workspace action.

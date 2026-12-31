@@ -151,6 +151,11 @@ let board_updated_and_documents () =
   Alcotest.(check int) "the signal is replaced, not added" 1
     (List.length (Front_state.call hub Front_state.Signals));
   Alcotest.(check int) "a refresh queued" 1 (List.length (snapshot ()));
+  let identity projection = Yojson.Safe.Util.member "identity" (List.hd projection) in
+  Alcotest.(check bool) "control refresh names the queued incarnation" true
+    (identity (Front_state.call hub Front_state.Control_opens) = `Float 5.);
+  Alcotest.(check bool) "legacy refresh keeps its field set" true
+    (identity (snapshot ()) = `Null);
   Alcotest.(check bool) "an invalid envelope" false
     (Front_state.call hub
        (Front_state.Board_updated

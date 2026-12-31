@@ -125,6 +125,8 @@ const ALLOWED: Allowed[] = [
     reason: 'the local adapter: every request of the UI (requestLocal) ends here'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 1,
     reason: 'the local adapter: the only terminal socket, behind its openTerminal (localOpenTerminal)'},
+  {file: 'static/app.js', fn: 'localControlSocket', count: 1,
+    reason: 'the local adapter: one page connection for the native interactive control projections'},
   // Four tokens: the runtime's env.fetch (its type check and its call) and the page's own fetch handed
   // to it (`fetch: root.fetch?.bind(root)`, a key and a value).
   {file: 'static/i18n.js', fn: null, count: 4,
@@ -206,6 +208,9 @@ const SOCKET_ALLOWED: SocketAllowed[] = [
     reason: 'the built QR scanner checks the same media element readiness before frame capture'},
   {file: 'static/app.js', fn: 'localTerminalSocketReady', count: 4, reason: 'the local adapter: a socket is open'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 4, reason: 'the local adapter: it opens the socket ("ws" scheme)'},
+  {file: 'static/app.js', fn: 'localControlSocket', count: 1, reason: 'the local adapter: it opens the page control socket ("ws" scheme)'},
+  {file: 'static/app.js', fn: 'startControlEvents', count: 7, reason: 'the local-only page control channel receives snapshots and observes closure'},
+  {file: 'static/app.js', fn: 'stopControlEvents', count: 3, reason: 'the page control channel closes with the native page lifecycle'},
   {file: 'static/app.js', fn: 'localOpenTerminal', count: 15,
     reason: 'the local adapter: its channel over the socket, and the registry entry for local diagnostics'},
   {file: 'static/app.js', fn: 'localTerminalSocketAlias', count: 5,
