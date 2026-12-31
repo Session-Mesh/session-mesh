@@ -3,9 +3,11 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import {once} from 'node:events';
 import path from 'node:path';
 import {test} from 'node:test';
-import {historyStep, withHistoryLab} from './history-resume-name-lib.ts';
+import {historyHttpState, historyStep, withHistoryLab} from './history-resume-name-lib.ts';
 import {REPO} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 
@@ -92,4 +94,48 @@ test('history diagnostics identify the failed step and preserve the original err
     return true;
   });
   assert.equal(calls, 1);
+});
+
+test('history failure checks HTTP once without credentials or redirects', async t => {
+  const seen: unknown[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push([req.method, req.url, !!req.headers.authorization, !!req.headers.cookie]);
+    res.writeHead(302, {Location: '/private'}).end();
+  });
+  t.after(() => { server.close(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const diagnose = async () => ({phase: 'headers' as const, state: await historyHttpState(address.port)});
+  await historyStep('create', async () => true, diagnose);
+  assert.equal(seen.length, 0);
+  const failure = new Error('transport failed');
+  await assert.rejects(historyStep('create', async () => { throw failure; }, diagnose), (error: Error) => {
+    assert.match(error.message, /\(waiting for headers, server answered\)$/);
+    assert.equal(error.cause, failure);
+    return true;
+  });
+  assert.deepEqual(seen, [['HEAD', '/login', false, false]]);
+});
+
+test('history diagnostics stop even when the server sends no headers', async t => {
+  const server = http.createServer(() => { /* deliberately silent */ });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  assert.equal(await historyHttpState(address.port), 'timeout');
+});
+
+test('history diagnostics cannot mask a failed operation', async () => {
+  const failure = new Error('body failed');
+  await assert.rejects(historyStep('history', async () => { throw failure; }, async () => {
+    throw new Error('private diagnostic detail');
+  }), (error: Error) => {
+    assert.match(error.message, /^History lab history failed after [0-9]+ ms \(diagnosis unavailable\)$/);
+    assert.equal(error.cause, failure);
+    return true;
+  });
 });
