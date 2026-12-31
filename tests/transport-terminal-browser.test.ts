@@ -280,12 +280,64 @@ describe('a terminal through a transport adapter', {skip}, () => {
             const bytes = terminal.sent.find(frame => typeof frame !== 'string') as number[];
             const seq = new DataView(new Uint8Array(bytes).buffer).getInt32(0, false);
             const runtime = await started as any;
-            if (runtime.canSwitch()) throw new Error('switch allowed with pending bytes');
+            if (runtime.canSwitch() || runtime.canSwitch(true)) throw new Error('switch allowed with pending bytes');
             terminal.frame(JSON.stringify({t: 'input_ack', created: 1234, id: terminal.spec.inputAck!.id,
               seq, input_ack: true}));
             return seq;
           }), 1);
-          if (id === 'zqtermsess' && await page.evaluate(() => !!listingOverride)) break;
+          if (id === 'zqtermsess' && await page.evaluate(() => !!listingOverride)) {
+            if (layout.name === 'phone') {
+              const draft = page.locator('#line-text');
+              await draft.fill('unsent note');
+              assert.deepEqual(await page.evaluate(async () => {
+                const runtime = await started as any;
+                return [runtime.canSwitch(), runtime.canSwitch(true)];
+              }), [false, true], 'only network recovery can suspend with an editable phone draft');
+              await page.evaluate(async () => {
+                const runtime = await started as any, w = window as any;
+                runtime.suspendForSwitch();
+                if (runtime.canLeaveAfterLoss() || !runtime.canResumeDraft({name: 'zqtermsess', created: 1234}) ||
+                    runtime.canResumeDraft({name: 'second', created: 1234}) ||
+                    runtime.canResumeDraft({name: 'zqtermsess', created: 1235}))
+                  throw new Error('an unsent line must stay in the same page and terminal incarnation');
+                w.testTransport = w.nextAdapter();
+                await runtime.replaceForSwitch({transport: w.testTransport.transport, storagePrefix: 'adapter'});
+              });
+              await page.evaluate(() => openSession('zqtermsess'));
+              await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: 5000});
+              await page.evaluate(() => {
+                const terminal = testTransport.terminals[0]!;
+                terminal.open();
+                terminal.frame(JSON.stringify({t: 'bound', name: 'zqtermsess', created: 1234}));
+              });
+              assert.equal(await draft.inputValue(), 'unsent note');
+              assert.equal(await page.evaluate(() =>
+                testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string')), false);
+              await page.evaluate(async () => {
+                const runtime = await started as any;
+                runtime.suspendForSwitch();
+                Object.defineProperty(navigator, 'clipboard', {value: {writeText: async (s: string) => {
+                  (window as any).localCopy = s;
+                }}});
+                window.dispatchEvent(new Event('mesh-account-expired'));
+                runtime.offerExpiredDraft({name: 'zqtermsess', created: 1235});
+                if (document.querySelector('#expired-phone-draft')) throw Error('wrong incarnation');
+                runtime.offerExpiredDraft({name: 'zqtermsess', created: 1234});
+              });
+              const recovery = page.locator('#expired-phone-draft');
+              assert.equal(await recovery.locator('textarea').inputValue(), 'unsent note');
+              await recovery.locator('button:not(.primary):not(.ghost)').click();
+              assert.equal(await recovery.isVisible(), false);
+              await page.locator('#reopen-phone-draft').click({timeout: 3000});
+              await recovery.locator('.primary').click();
+              assert.equal(await page.evaluate(() => (window as any).localCopy), 'unsent note');
+              await recovery.locator('.ghost').click();
+              assert.equal(await page.evaluate(async () => (await started as any).canLeaveAfterLoss()), true);
+              assert.equal(await page.evaluate(() =>
+                testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string')), false);
+            }
+            break;
+          }
           await page.evaluate(async name => {
             const runtime = await started as any;
             if (!runtime.canSwitch()) throw new Error('switch blocked');

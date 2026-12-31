@@ -549,6 +549,8 @@ test('account expiry retires discovery but preserves only an established termina
 });
 
 test('after expiry network recovery and explicit switches restore only the requested terminal on the approved runner', {skip}, async () => {
+  const {navigationApproval} = await import('./resume-approval-fixture.ts');
+  const approval = navigationApproval(Math.floor(Date.now() / 1000) + 86400);
   const {build} = await import('esbuild');
   const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
   const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts',
@@ -565,9 +567,10 @@ test('after expiry network recovery and explicit switches restore only the reque
               session = await bridge.chooseSession(runner, window.inventory, signal);
               if (!session) return 'refused';
             }
-            const connection = {verifiedApprovalEnvelope:'approved',session};
+            const connection = {verifiedApprovalEnvelope:window.fixtureApproval,session};
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
+            window.failTerminal = () => bridge.followState(runner, 'failed', signal);
             window.lose = () => bridge.networkLost(signal);
             window.switchTo = (target, delay) => window.login.selectRegistration.beginSwitch(signal, target, delay);
             return 'pending';
@@ -588,20 +591,29 @@ test('after expiry network recovery and explicit switches restore only the reque
       <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section>`}));
     const setup = async (withChooser = false) => {
       await page.goto(origin);
-      await page.evaluate(() => {
+      await page.evaluate(approval => {
+        (window as any).fixtureApproval = approval;
         const w = window as any;
         w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
           clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+        // app.js registers its teardown before the account module is mounted.
+        window.addEventListener('pagehide', () => {
+          window.dispatchEvent(new Event('mesh-runner-page-disposing'));
+          w.failTerminal?.();
+        });
         w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
           resumeRunner: () => w.switchTo({name:'same',created:1.75}, 12000),
-          start: async () => ({canSwitch: () => !w.draft && !w.dead, dispose() {},
+          start: async () => ({canSwitch: (recover = false) => (!w.draft || (recover && w.draft === 'phone')) && !w.dead, dispose() {},
+            offerExpiredDraft: (target: any) => { w.offered = target; },
+            canResumeDraft: (target: any) => w.suspended && w.draft === 'phone' &&
+              target.name === 'same' && target.created === 1.75,
             canLeaveAfterLoss: () => w.suspended && !w.draft,
             suspendForSwitch() { w.suspended = true; }, async replaceForSwitch() { w.suspended = false; }})};
         w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
           resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
-            retained ? {retainedApproval: 'approved'} : null};
+            retained ? {retainedApproval: approval} : null};
         window.addEventListener('mesh-login-ready', (event: any) => {w.login = event.detail;});
-      });
+      }, approval);
       if (withChooser) {
         const chooser = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
           format: 'iife', globalName: 'Chooser', write: false});
@@ -674,7 +686,7 @@ test('after expiry network recovery and explicit switches restore only the reque
       const target = await w.fixtureBridge.chooseSession(runner,
         [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
       return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
-    }), ['reg','approved',{name:'same',created:1.75},false]);
+    }), ['reg',approval,{name:'same',created:1.75},false]);
 
     // Exercise the real chooser and sign-in lifetime together. The first loss
     // occurs offline, the second during cooldown, and the third offline again.
@@ -850,7 +862,74 @@ test('after expiry network recovery and explicit switches restore only the reque
       const target = await w.fixtureBridge.chooseSession(runner,
         [{name:'same',created:1.75},{name:'other',created:4},{name:'other',created:3}], signal, true);
       return [trusted.retainedApproval, target];
-    }), ['approved',{name:'other',created:3}]);
+    }), [approval,{name:'other',created:3}]);
+
+    const connect = async () => {
+      await setup();
+      await page.evaluate(() => (window as any).login.selectRegistration(
+        {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+      await page.waitForFunction(() => !!sessionStorage.getItem('mesh.public-account.resume.v1'));
+    };
+    const hasHint = () => page.evaluate(() => !!sessionStorage.getItem('mesh.public-account.resume.v1'));
+    await connect();
+    assert.deepEqual(await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      const target = {name: 'same', created: 1.75};
+      const manual = w.switchTo(target);
+      const changed = w.switchTo({...target, created: 2}, 12000);
+      const resume = w.switchTo(target, 12000);
+      const ready = w.login.selectRegistration.canResumeSwitch();
+      w.draft = 'other work';
+      return [manual, changed, resume, ready, w.login.selectRegistration.canResumeSwitch()];
+    }), [false, false, true, true, false]);
+    await connect();
+    await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      w.lose();
+    });
+    await page.clock.fastForward(301000);
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any;
+      window.dispatchEvent(new Event('mesh-runner-ui-unavailable'));
+      const signal = new AbortController().signal;
+      return [w.draft, w.offered, w.suspended, w.login.selectRegistration.canResumeSwitch(),
+        await w.login.selectRegistration({runnerId:'run',registrationId:'reg'}, signal),
+        await w.login.readDiscovery(signal).catch((error: Error) => error.message),
+        document.getElementById('account-public-auth-status')?.dataset.i18n];
+    }), ['phone', {name:'same',created:1.75}, true, false, 'unavailable', 'public_account_token_expired', 'account.authExpired']);
+    assert.equal(await hasHint(), false);
+    await Promise.all([page.waitForEvent('load'),
+      page.evaluate(() => document.getElementById('account-public-sign-out')!.click())]);
+    assert.equal(await page.evaluate(() => (window as any).draft), undefined);
+    await connect();
+    await page.clock.fastForward(275000);
+    assert.equal(await page.evaluate(() => {
+      const w = window as any;
+      w.draft = 'phone';
+      w.switchTo({name: 'same', created: 1.75}, 12000);
+      return !!w.suspended;
+    }), false, 'a draft cannot authorize a sign-in redirect');
+    await connect();
+    await page.reload();
+    assert.equal(await hasHint(), true, 'disposing the pane on reload must preserve the navigation hint');
+    await connect();
+    await page.evaluate(() => (window as any).failTerminal());
+    assert.equal(await hasHint(), false, 'a live connection failure clears the navigation hint');
+    await connect();
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.evaluate(() => document.getElementById('account-public-sign-out')!.click()),
+    ]);
+    assert.equal(await hasHint(), false, 'explicit sign-out still clears the navigation hint');
+    await connect();
+    await page.clock.fastForward(86400000);
+    await setup();
+    assert.equal(await page.evaluate(async () => {
+      const selection = (window as any).login.selectRegistration;
+      return !!await selection.resumeRegistration?.([{runnerId:'run',registrationId:'reg'}]);
+    }), false, 'an expired approval must not preselect a runner on reload');
   } finally { await browser.close(); }
 });
 

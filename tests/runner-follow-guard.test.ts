@@ -135,11 +135,16 @@ test('tab resume is single use and bound to the exact approval and fresh session
     resumeTerminal} = await import('../static/runner-resume.ts');
   const target = {name: 'terminal-example', created: 123.00025};
   const row = {runnerId: 'test-runner', registrationId: 'test-registration'};
-  const hint = await makeResumeHint(row, 'account-example', 'approval-example', target);
+  const {navigationApproval} = await import('./resume-approval-fixture.ts');
+  const expiry = Math.floor(Date.now() / 1000) + 60;
+  const approval = navigationApproval(expiry);
+  const hint = await makeResumeHint(row, 'account-example', approval, target);
   let raw: string | null = null;
   const store = {getItem: () => raw, setItem: (_: string, value: string) => { raw = value; }, removeItem: () => { raw = null; }};
+  // A late reconnect must not extend the saved selection for another week.
+  assert.equal(hint.until, expiry * 1000);
   saveResumeHint(store, hint);
-  for (const value of [...Object.values(target), ...Object.values(row), 'account-example', 'approval-example'])
+  for (const value of [...Object.values(target), ...Object.values(row), 'account-example', approval])
     assert.equal(String(raw).includes(String(value)), false);
   assert.deepEqual(takeResumeHint(store), hint);
   assert.equal(takeResumeHint(store), null);
@@ -147,10 +152,10 @@ test('tab resume is single use and bound to the exact approval and fresh session
   assert.equal(await resumeRegistration(hint, [other, row]), row);
   assert.equal(await resumeRegistration(hint, [other]), undefined);
   assert.equal(await resumeRegistration(hint, [row, row]), undefined);
-  assert.equal(await sameResumeApproval(hint, row, 'account-example', 'approval-example'), true);
-  assert.equal(await sameResumeApproval(hint, row, 'other', 'approval-example'), false);
+  assert.equal(await sameResumeApproval(hint, row, 'account-example', approval), true);
+  assert.equal(await sameResumeApproval(hint, row, 'other', approval), false);
   assert.equal(await sameResumeApproval(hint, row, 'account-example', 'replaced'), false);
-  assert.equal(await sameResumeApproval(hint, other, 'account-example', 'approval-example'), false);
+  assert.equal(await sameResumeApproval(hint, other, 'account-example', approval), false);
   const fresh = {...target, created: 123.00026};
   assert.equal(await resumeTerminal(hint, [fresh]), undefined);
   assert.deepEqual(await resumeTerminal(hint, [fresh, target]), target);
@@ -191,4 +196,83 @@ test('foreground recovery notices missed ICE events without restarting a healthy
       lifetime.abort();
     }
   }
+});
+
+test('offline and ICE share the grace period without retiring a healthy peer', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const end of ['healthy', 'recovered', 'logout', 'disconnected', 'online']) {
+    const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+    const lifetime = new AbortController();
+    const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+      iceConnectionState: 'connected' as RTCIceConnectionState});
+    const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+    view.dispatchEvent(new Event('offline'));
+    t.mock.timers.tick(5000);
+    if (end === 'online') view.dispatchEvent(new Event('online'));
+    if (end !== 'healthy') peer.iceConnectionState = 'disconnected';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    t.mock.timers.tick(2999);
+    assert.equal(loss.aborted, false);
+    if (end === 'recovered') peer.iceConnectionState = 'connected';
+    if (end === 'logout') lifetime.abort();
+    t.mock.timers.tick(1);
+    assert.equal(loss.aborted, end === 'disconnected', end);
+    lifetime.abort();
+  }
+});
+
+test('a late ICE disconnect counts elapsed offline time until online clears it', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  t.mock.method(performance, 'now', () => Date.now());
+  for (const end of ['expired', 'partial', 'online', 'logout']) {
+    const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+    const lifetime = new AbortController();
+    const peer = Object.assign(new EventTarget(), {connectionState: 'connected' as RTCPeerConnectionState,
+      iceConnectionState: 'connected' as RTCIceConnectionState});
+    const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+    view.dispatchEvent(new Event('offline'));
+    t.mock.timers.tick(end === 'partial' ? 5000 : 8000);
+    view.dispatchEvent(new Event('pageshow'));
+    view.dispatchEvent(new Event('offline'));
+    assert.equal(loss.aborted, false, 'offline alone must leave a healthy peer connected');
+    if (end === 'online') view.dispatchEvent(new Event('online'));
+    if (end === 'logout') lifetime.abort();
+    peer.iceConnectionState = 'disconnected';
+    peer.dispatchEvent(new Event('iceconnectionstatechange'));
+    assert.equal(loss.aborted, end === 'expired', end);
+    if (end !== 'expired') {
+      t.mock.timers.tick(end === 'partial' ? 2999 : 7999);
+      assert.equal(loss.aborted, false, end);
+      t.mock.timers.tick(1);
+      assert.equal(loss.aborted, end !== 'logout', end);
+    }
+    lifetime.abort();
+  }
+});
+
+test('going offline during initial ICE gathering does not retire the first connection', async t => {
+  const {watchNetworkHandoff} = await import('../static/browser-runner-follow.ts');
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const view = Object.assign(new EventTarget(), {document: Object.assign(new EventTarget(), {hidden: false})});
+  const lifetime = new AbortController();
+  const peer = Object.assign(new EventTarget(), {connectionState: 'new' as RTCPeerConnectionState,
+    iceConnectionState: 'new' as RTCIceConnectionState});
+  const loss = watchNetworkHandoff(peer, lifetime.signal, view);
+  view.dispatchEvent(new Event('offline'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  peer.connectionState = 'connecting';
+  peer.iceConnectionState = 'checking';
+  view.dispatchEvent(new Event('offline'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  view.dispatchEvent(new Event('online'));
+  peer.connectionState = 'connected';
+  peer.iceConnectionState = 'connected';
+  peer.dispatchEvent(new Event('iceconnectionstatechange'));
+  t.mock.timers.tick(8000);
+  assert.equal(loss.aborted, false);
+  lifetime.abort();
 });
