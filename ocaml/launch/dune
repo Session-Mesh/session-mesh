@@ -6,6 +6,7 @@
  (name mesh_launch)
  (wrapped false)
  (libraries
+  mesh_environment
   mesh_agent_codex
   mesh_resume_profile
   mesh_python_text

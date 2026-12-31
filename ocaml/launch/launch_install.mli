@@ -43,6 +43,9 @@ val mesh_executable :
 (** [agentmcp.mesh_executable(name)], read now: the bundled program when
     [MESH_BIN_DIR] is set or it is a file, else the opam switch's. *)
 
+val load_from_process : source_dir:string -> hooks:Launch_json.t -> (t, error) result
+(** Read installation settings and the project switch named by the hook table. *)
+
 val load :
   env:(string -> string option) ->
   source_dir:string ->

@@ -442,6 +442,42 @@ let artifact_env ?(getenv = Sys.getenv_opt) ~for_work () =
   List.filter_map (fun key ->
       Option.map (fun v -> (key.name, v)) (getenv key.name)) keys
 
+let claude_config = raw_setting "CLAUDE_CONFIG_DIR" Per_use
+    "Carry uses an absolute override or falls back to ~/.claude."
+let codex_home = raw_setting "CODEX_HOME" Per_use
+    "Carry uses an absolute override or falls back to ~/.codex."
+let image_test_hosts = raw_setting "MESH_UPDATE_IMAGE_TEST_HOSTS" Per_use
+    "Nonempty fixture host mappings for the update image fetcher."
+let claude_tui = raw_setting "MESH_CLAUDE_TUI" Startup
+    "Only default selects the default interface. Otherwise use fullscreen."
+let notes_adapter = raw_setting "MESH_NOTES_ADAPTER" Startup
+    "Only 1 enables the notes adapter."
+let project_hooks = {
+  name = "MESH_PROJECT_HOOKS"; timing = Startup; default = true;
+  describe = string_of_bool;
+  parse = (function "0" | "off" | "false" | "no" -> false | _ -> true);
+  help = "Switch named by the project context consumer in agent-hooks.json. Trimmed 0, off, false and no disable it, ignoring case.";
+}
+
+let carry_source ?(getenv = Sys.getenv_opt) name =
+  scoped [home; claude_config; codex_home] getenv name
+
+let image_source ?(getenv = Sys.getenv_opt) name =
+  scoped [image_test_hosts; cache_dir; home] getenv name
+
+let launch_source ?(getenv = Sys.getenv_opt) name =
+  scoped (claude_tui :: notes_adapter :: trace_journal :: trace_plugin :: executable_settings)
+    getenv name
+
+(* The hook table can rename the project switch. Only the switch parser
+   consumes its value, independently of the executable search settings. *)
+let project_hooks_enabled ?getenv ~normalize name =
+  let parse raw = match normalize raw with
+    | None -> true
+    | Some value -> project_hooks.parse value
+  in
+  read ?getenv { project_hooks with name; parse }
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key wl_home; Key wl_host;
@@ -452,7 +488,9 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
                 Key trace_plugin; Key history_db; Key event_debug; Key agent_stop_grace; Key human_lease_grace;
                 Key pty_agent_uid; Key pty_observe_basename; Key history_resume_grace;
-                Key platform_command; Key artifacts_command; Key board_command; Key cert_file; Key cert_dir]
+                Key platform_command; Key artifacts_command; Key board_command; Key cert_file; Key cert_dir;
+                Key claude_config; Key codex_home; Key image_test_hosts;
+                Key claude_tui; Key notes_adapter; Key project_hooks]
   @ List.map (fun key -> Key key) (pty_inherited @ history_roots @ executable_overrides)
 
 let documentation () =
