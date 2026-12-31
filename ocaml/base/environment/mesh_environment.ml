@@ -284,15 +284,67 @@ let agent_stop_grace =
       | _ -> default);
     help = "Trimmed finite seconds from 0 to 3 inclusive before the PTY host escalates an agent stop. Invalid values use the default." }
 
+let pty_agent_uid = raw_setting "MESH_PTY_AGENT_UID" Startup
+    "The host validates the isolated agent identity before launch."
+
+let pty_observe_basename = raw_setting "MESH_PTY_OBSERVE_BASENAME" Startup
+    "An absent basename disables the observation sink."
+
+let human_lease_grace =
+  let default = 600. in
+  { name = "MESH_PTYHOST_HUMAN_LEASE_GRACE"; timing = Per_use;
+    default; describe = Printf.sprintf "%g";
+    parse = (fun raw ->
+      match float_of_string_opt (String.trim raw) with
+      | Some seconds when Float.is_finite seconds && seconds >= 0. -> seconds
+      | _ -> default);
+    help = "Finite nonnegative seconds after disconnect. The host caches the first lookup." }
+
+let inherited name = raw_setting name Per_use
+    "Inherited unchanged by the PTY child when present and not overridden."
+
+let shell = inherited "SHELL"
+
+let whitelist =
+  [
+    "HOME";
+    "USER";
+    "LOGNAME";
+    "PATH";
+    "SHELL";
+    "LANG";
+    "LC_ALL";
+    "LC_CTYPE";
+    "XDG_RUNTIME_DIR";
+    "MESH_RUNTIME_DIR";
+    "XDG_CONFIG_HOME";
+    "XDG_DATA_HOME";
+    "DBUS_SESSION_BUS_ADDRESS";
+    "DISPLAY";
+    "WAYLAND_DISPLAY";
+    "SSH_AUTH_SOCK";
+    "EDITOR";
+    "VISUAL";
+  ]
+
+let pty_inherited =
+  List.map (fun name ->
+      match List.find_opt (fun k -> k.name = name)
+              [home; shell; xdg_runtime_dir; runtime_dir; xdg_data_home] with
+      | Some key -> key
+      | None -> inherited name) whitelist
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
-                Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
+                Key history_command; Key history_disabled; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
-                Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
+                Key session_token; Key conf_dir; Key trace_journal;
                 Key port; Key notes_url; Key notes_token_file;
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
-                Key trace_plugin; Key history_db; Key event_debug; Key runtime_dir; Key xdg_runtime_dir; Key agent_stop_grace]
+                Key trace_plugin; Key history_db; Key event_debug; Key agent_stop_grace; Key human_lease_grace;
+                Key pty_agent_uid; Key pty_observe_basename]
+  @ List.map (fun key -> Key key) pty_inherited
 
 let documentation () =
   let row (Key k) =

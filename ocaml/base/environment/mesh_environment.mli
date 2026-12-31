@@ -63,3 +63,9 @@ val runtime_dir : string option key
 val xdg_runtime_dir : string option key
 val agent_stop_grace : float key
 val documentation : unit -> string
+
+val pty_agent_uid : string option key
+val pty_observe_basename : string option key
+val human_lease_grace : float key
+val shell : string option key
+val pty_inherited : string option key list

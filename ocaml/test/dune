@@ -229,6 +229,7 @@
   mesh_agent
   mesh_agent_resume_preset
   mesh_platform
+  mesh_environment
   mesh_pty_agent_stop
   mesh_project_codec
   mesh_project_store
@@ -332,7 +333,7 @@
 (test
  (name ptyhost_final_refusal_test)
  (modules ptyhost_final_refusal_test ptyhost_final_refusal_impl)
- (libraries mesh_clients mesh_agent mesh_agent_resume_preset mesh_platform mesh_pty_agent_stop
+ (libraries mesh_clients mesh_agent mesh_agent_resume_preset mesh_platform mesh_environment mesh_pty_agent_stop
   mesh_project_codec mesh_project_store mesh_project_observation mesh_pty_processes
   mesh_pty_support mesh_first_interaction mesh_update_host mesh_wire ptyhost_blackbox test_scratch
   yojson eio_main eio.unix alcotest unix))
@@ -350,6 +351,7 @@
   mesh_agent
   mesh_agent_resume_preset
   mesh_platform
+  mesh_environment
   mesh_pty_agent_stop
   mesh_project_codec
   mesh_project_store
@@ -424,6 +426,7 @@
   mesh_agent
   mesh_agent_resume_preset
   mesh_platform
+  mesh_environment
   mesh_pty_agent_stop
   mesh_project_codec
   mesh_project_store
