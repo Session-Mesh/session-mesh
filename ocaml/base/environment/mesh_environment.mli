@@ -42,4 +42,7 @@ val name : 'a key -> string
 val conf_dir : string option key
 val xdg_data_home : string option key
 val trace_journal : string option key
+val port : string option key
+val notes_url : string option key
+val notes_token_file : string option key
 val documentation : unit -> string
