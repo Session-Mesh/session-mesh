@@ -69,3 +69,6 @@ val pty_observe_basename : string option key
 val human_lease_grace : float key
 val shell : string option key
 val pty_inherited : string option key list
+
+val path : string option key
+val history_source : ?getenv:(string -> string option) -> string -> string option
