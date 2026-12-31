@@ -18,7 +18,9 @@ type Pane = {
   id: string;
   term: {input(data: string, user: boolean): void; paste(text: string): void;
     write(data: unknown, done?: () => void): void; modes: {mouseTrackingMode: string};
-    _core: {coreMouseService: {triggerMouseEvent(event: MouseEvent): boolean}}};
+    // xterm 6.1 moves triggerMouseEvent from coreMouseService to _mouseService._triggerMouseEvent.
+    _core: {coreMouseService?: {triggerMouseEvent(event: MouseEvent): boolean};
+      _mouseService?: {_triggerMouseEvent?(event: MouseEvent): boolean}}};
   conn: {terminal: object; replaying?: boolean} | null;
 };
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -135,7 +137,9 @@ describe('input made while a terminal parses its replay', {skip}, () => {
       w.__sends.length = 0;
       w.__held[0]();
       const press = {col: 3, row: 3, x: 0, y: 0, button: 0, action: 1, ctrl: false, alt: false, shift: false};
-      const reported = active.term._core.coreMouseService.triggerMouseEvent(press);
+      const core = active.term._core;
+      const reported = core.coreMouseService ? core.coreMouseService.triggerMouseEvent(press)
+        : core._mouseService!._triggerMouseEvent!(press);
       active.term.paste(paste);
       return {replaying: active.conn!.replaying === true, reported};
     }, PASTE);

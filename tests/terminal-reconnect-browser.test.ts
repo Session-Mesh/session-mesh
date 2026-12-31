@@ -12,7 +12,9 @@ import {countRows, type PaneView, rows, settle, skip, TerminalMesh, typeLine, wa
 
 type Modes = {applicationCursorKeysMode: boolean; applicationKeypadMode: boolean;
   mouseTrackingMode: string; sendFocusMode: boolean};
-type Core = {coreMouseService: {activeEncoding: string}; coreService: {isCursorHidden: boolean}};
+type MouseState = {activeEncoding: string};
+// xterm 6.1 renames coreMouseService to mouseStateService.
+type Core = {coreMouseService?: MouseState; mouseStateService?: MouseState; coreService: {isCursorHidden: boolean}};
 type Buffers = {active: {type: string}; normal: {length: number}};
 type Term = {modes: Modes; _core: Core; buffer: Buffers; write(data: unknown, done?: () => void): void};
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -50,7 +52,7 @@ function inputModes(page: Page) {
   return page.evaluate(() => {
     const {modes, _core: core} = active.term;
     return {cursorKeys: modes.applicationCursorKeysMode, keypad: modes.applicationKeypadMode,
-      mouse: modes.mouseTrackingMode, encoding: core.coreMouseService.activeEncoding,
+      mouse: modes.mouseTrackingMode, encoding: (core.mouseStateService ?? core.coreMouseService)!.activeEncoding,
       focus: modes.sendFocusMode};
   });
 }
