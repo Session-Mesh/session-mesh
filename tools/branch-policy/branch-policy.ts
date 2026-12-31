@@ -23,8 +23,10 @@
 // must then be the one the queue built on, and the layer is judged as a pull request to that branch.
 // To main, neither such a layer nor the one directly below it may carry `semver: patch` or change a
 // CLA register file: the two backport workflows only handle a pull request whose own base is main,
-// and what they read is not established for layers that land together. As every layer above the lowest
-// is judged this way, a batch holds no such change at all; alone, the lowest layer may hold one.
+// and what they read is not established for layers that land together. The layer below must also carry
+// `semver: minor`. As every layer above the lowest is judged this way, a batch holds no such change at
+// all; alone, the lowest layer may hold one. This relies on the queue's setting "Only merge
+// non-failing pull requests" (grouping strategy ALLGREEN): each entry only looks one layer down.
 // What does not parse or cannot be read is an error, never an acceptance.
 // The referenced pull requests and the lists of files are read through the GitHub API with
 // GITHUB_TOKEN, which the workflow gives read access only (GITHUB_REPOSITORY names the repository).
@@ -74,7 +76,8 @@ export const isRegisterFile = (file: string): boolean => REGISTER_FILES.includes
 export type LookupLayer = (branch: string) => Promise<PullRequestFacts>;
 
 // A layer queued to main while its own base is the layer below it: it and that layer may hold nothing
-// that is backported. Nothing is looked up for any other pull request.
+// that is backported, and that layer must carry `semver: minor` (semverLabelProblems judges the
+// queued one). Nothing is looked up for any other pull request.
 export async function queuedLayerProblems(pull: PullRequestFacts, lookupFiles: LookupFiles, lookupLayer: LookupLayer): Promise<string[]> {
   if (pull.layerBelow === undefined || pull.baseRef !== MAIN_BRANCH) return [];
   const problems: string[] = [];
@@ -82,6 +85,9 @@ export async function queuedLayerProblems(pull: PullRequestFacts, lookupFiles: L
     if (layer.number === undefined) throw new Error('a layer of the stack has no number');
     const reason = layer.labels.includes(PATCH_LABEL) ? `carries the label "${PATCH_LABEL}"`
       : (await lookupFiles(layer.number)).some(isRegisterFile) ? 'changes a CLA register file' : null;
+    if (layer !== pull && reason === null && !layer.labels.includes(MINOR_LABEL)) {
+      problems.push(`#${layer.number} does not carry the label "${MINOR_LABEL}": every layer that lands with others must`);
+    }
     if (reason !== null) problems.push(`#${layer.number} ${reason}: it must target main itself and land without the layers above it, so that it is backported`);
   }
   return problems;

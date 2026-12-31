@@ -123,6 +123,44 @@ describe('merge queue entry', () => {
     await assert.rejects(queuedLayerProblems(layer, async () => [], async () => pull('main', [MINOR])), /has no number/);
   });
 
+  test('three layers queued together: every defect of any layer fails the group of at least one entry', async () => {
+    // The queue merges a batch only when every group passed (ALLGREEN), so one failing entry stops it.
+    type Layer = {number: number; branch: string; base: string; labels: string[]; files: string[]};
+    const batch = async (change: (layers: Layer[]) => void) => {
+      const layers = [11, 12, 13].map((number, index): Layer => ({number, branch: `layer-${number}`,
+        base: index === 0 ? 'main' : `layer-${number - 1}`, labels: [MINOR], files: ['src/feature.ts']}));
+      change(layers);
+      const factsOf = (layer: Layer): PullRequestFacts => ({...pull(layer.base, layer.labels), number: layer.number, stackBaseRef: 'main'});
+      const failing: number[] = [];
+      for (const {number} of layers) {
+        const facts = await factsFromQueue({merge_group: {head_ref: `refs/heads/gh-readonly-queue/main/pr-${number}-${SHA}`}},
+          async (asked) => factsOf(layers.find((layer) => layer.number === asked)!));
+        const problems = [...semverLabelProblems(facts), ...await queuedLayerProblems(facts,
+          async (asked) => layers.find((layer) => layer.number === asked)!.files,
+          async (branch) => factsOf(layers.find((layer) => layer.branch === branch)!))];
+        if (problems.length > 0) failing.push(number);
+      }
+      return failing;
+    };
+    assert.deepEqual(await batch(() => {}), []);
+    // Each layer is judged by its own entry and by the one directly above; the lowest may hold a
+    // backported change for itself, so there only the entry above it refuses.
+    for (const [index, own] of [[0, [12]], [1, [12, 13]], [2, [13]]] as const) {
+      assert.deepEqual(await batch((layers) => { layers[index].labels = [PATCH]; }), own, `patch in layer ${index}`);
+      assert.deepEqual(await batch((layers) => { layers[index].files = ['CLA.md']; }), own, `register file in layer ${index}`);
+    }
+    for (const [index, own] of [[0, [11, 12]], [1, [12, 13]], [2, [13]]] as const) {
+      assert.deepEqual(await batch((layers) => { layers[index].labels = []; }), own, `no semver label in layer ${index}`);
+    }
+  });
+
+  test('a layer is refused when the one below it carries no semver label', async () => {
+    const layer = {...pull('main', [MINOR]), number: 12, layerBelow: 'topic-below'};
+    const below = (labels: string[]) => queuedLayerProblems(layer, async () => [], async () => ({...pull('topic-lower', labels), number: 11}));
+    assert.deepEqual(await below([MINOR]), []);
+    for (const labels of [[], ['bug']]) assert.match((await below(labels)).join(), /^#11 does not carry the label "semver: minor"/);
+  });
+
   test('githubLayerLookup finds the one open pull request of a branch, and refuses any other answer', async () => {
     let url = '';
     const read = (status: number, json: unknown) => githubLayerLookup('http://x', 'o/r', 't',

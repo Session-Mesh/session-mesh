@@ -298,7 +298,8 @@ and wait for the checks. On the queue's commit:
   queue's branch name) and apply the same rule to its labels and base as they are when the queue
   runs them. A layer whose own base is the layer below it is accepted only if GitHub reports that
   its stack targets the queue's branch; the rule of that branch then applies to it, and on `main`
-  neither it nor the layer directly below may carry `semver: patch` or change a CLA register file. The labels are read once, at that point: a label removed or added after the checks
+  neither it nor the layer directly below may carry `semver: patch` or change a CLA register file, and
+  the layer below must carry `semver: minor`. The labels are read once, at that point: a label removed or added after the checks
   have read them does not rerun them and does not fail the queued entry. If GitHub's API cannot be
   read or the branch name does not parse, the check fails rather than passes.
 - `PR description (no personal details)` reports a success without checking anything: the check is
