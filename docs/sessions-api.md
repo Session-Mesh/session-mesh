@@ -42,8 +42,8 @@ close these connections along with the terminal sockets. The socket does not acc
 messages from the browser.
 
 The server sends ordered JSON messages with `type: "control"`, a server `instance`, `now` (seconds)
-and the available projection field (`opens`, `sessionRequests`, `agentMailConsent` or
-`forgeWatchRequests`). Each field has an independently scheduled serial reader shared by every
+and the available projection field (`opens`, `sessionRequests`, `agentMailConsent`,
+`forgeWatchRequests` or `artifactChanges`). Each field has an independently scheduled serial reader shared by every
 connected page. The queue and the approval stores are read independently of the session list and of
 one another. A successful relevant write requests fresh reads. A bounded periodic reconciliation also
 covers changes such as request expiry. An unchanged field is suppressed for existing subscribers.
@@ -59,6 +59,12 @@ bindings, the first session-scoped open waits for fresh inventory and keeps late
 An open for a terminal with an unknown incarnation waits in sequence. A refused restore cannot
 redirect an open to a replacement with the same name. Approval decisions and lease claims still
 go through their existing HTTP routes.
+
+`artifactChanges` says which session [artifact catalogues](session-artifacts.md) changed since the
+server started: rows of `session`, `created` and an increasing `revision`, with a null `session` when
+every catalogue may have changed. It holds no reference and no link. An open Artifacts panel reads its
+catalogue again, through `GET /api/session-artifacts`, when the revision for its session changes. This
+field is not in the inventory.
 
 The inventory continues to include the legacy control fields. Once the page receives a control field
 on the socket, that field's older inventory projection cannot override it, including during

@@ -525,7 +525,7 @@ let pageSignals = null;
 // It then survives a disconnect and cannot be overwritten by an older inventory answer.
 /** @type {Record<string, any[]>} */
 const controlProjection = {};
-const CONTROL_FIELDS = ["opens", "sessionRequests", "agentMailConsent", "forgeWatchRequests"];
+const CONTROL_FIELDS = ["opens", "sessionRequests", "agentMailConsent", "forgeWatchRequests", "artifactChanges"];
 /** @type {WebSocket|null} */
 let controlSocket = null;
 /** @type {number|undefined} */
@@ -589,6 +589,7 @@ function startControlEvents() {
       controlProjection[field] = value;
     }
     data = {...data, ...controlProjection};
+    for (const pane of panes) pane.artifactsPanel?.notified();
     if (!restoringWorkspace) considerInteractiveApprovals(data);
     consumeOpens();
     listBatch.request();
@@ -3517,6 +3518,7 @@ class Pane {
         this.artifactsPanel = MeshPaneActions.createSessionArtifactsPanel({
           host, session: s.session, translate: t, request: requestLocal,
           current: () => this.id === s.id && localMeshEffectsAllowed() && !!artifactSession(s.session),
+          changeToken: () => MeshPaneActions.artifactChangeToken(controlInstance, controlProjection.artifactChanges, s.session),
         });
         void this.artifactsPanel.reload();
       }

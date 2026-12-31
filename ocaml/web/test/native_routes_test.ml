@@ -592,6 +592,31 @@ let json_strings () =
        [ "/a/\xc3\xa9\"x\""; "/b/\xff\xf0\x9f\x98\x80\x7f" ]);
   Alcotest.(check string) "empty" "[]" (G6_routes.json_strings [])
 
+let artifact_change_notices () =
+  let notified = ref 0 in
+  let t = Artifact_changes.create ~notify:(fun () -> incr notified) in
+  let row session created revision =
+    `Assoc [ "session", session; "created", created; "revision", `Int revision ] in
+  let check label expected =
+    Alcotest.(check string) label (Yojson.Safe.to_string (`List expected))
+      (Yojson.Safe.to_string (Artifact_changes.to_json t)) in
+  check "nothing changed" [];
+  Artifact_changes.session t ~name:"a" ~created:1.;
+  Artifact_changes.session t ~name:"a" ~created:2.;
+  Artifact_changes.session t ~name:"a" ~created:1.;
+  check "one row for each incarnation"
+    [ row (`String "a") (`Float 1.) 3; row (`String "a") (`Float 2.) 2 ];
+  Artifact_changes.all t;
+  check "a revocation concerns every session" [ row `Null `Null 4 ];
+  for n = 1 to 65 do Artifact_changes.session t ~name:(string_of_int n) ~created:1. done;
+  (match Artifact_changes.to_json t with
+   | `List (first :: rest) ->
+       Alcotest.(check int) "bounded" 64 (List.length rest);
+       Alcotest.(check bool) "a dropped notice reaches everyone" true
+         (first = row `Null `Null 5)
+   | _ -> Alcotest.fail "notices");
+  Alcotest.(check int) "each change notifies" 69 !notified
+
 let control_delivery () =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
@@ -651,6 +676,7 @@ let () =
     [
       ( "table",
         [
+          Alcotest.test_case "artifact change notices" `Quick artifact_change_notices;
           Alcotest.test_case "control delivery to current and joining pages" `Quick control_delivery;
           Alcotest.test_case "every registry route once" `Quick every_route_once;
           Alcotest.test_case "native set is the cutover list" `Quick native_set;
