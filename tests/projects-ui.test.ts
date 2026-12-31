@@ -294,7 +294,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       minify:true,write:false,target:['es2022'],outfile:path.join(ROOT,'static/projects.js')});
     const {page,input,sockets}=await sessionPage(width===390,undefined,false,built.outputFiles[0].text);
     const bodies:string[]=[];let advertised=false,capBoot='a'.repeat(64),listBoot=capBoot,refused=false,failMembership=false;
-    const project={id:'p',title:'Capability project',folders_total:0,sources_total:0,sessions_total:0,participations_total:0};
+    const project={id:'p',title:'Capability project',folders_total:0,sources_total:0,sessions_total:1,participations_total:0};
     await page.route('**/api/projects/v1',async route=>{
       const body=route.request().postDataJSON();bodies.push(route.request().postData()!);
       const base={kind:'mesh-project-reply',version:1,op:body.op,boot:listBoot,status:'ok',machine_id:'local',revision:'cfg1_'+'b'.repeat(64)};
@@ -304,7 +304,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       assert.equal(body.op,'project_read','no owner write or lifecycle operation');
       if(body.memberships===true&&failMembership)return route.fulfill({status:400,body:'invalid request'});
       await route.fulfill({json:{...base,project,...(body.settings?{observation_settings:{kind:'project',plan:null,repository:null,source_summaries:[]}}:{}),
-        ...(body.memberships===true?{membership:{sessions:[],participations:[],complete:true,omitted_fields:[]}}:{})}});
+        ...(body.memberships===true?{membership:{sessions:[{name:'session-one',created:1,machine_id:'foreign'}],participations:[],complete:true,omitted_fields:[]}}:{})}});
     });
     const open=async()=>{
       const delivered=page.waitForResponse(response=>response.url().endsWith('/api/projects/v1')&&
@@ -317,6 +317,10 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       await open();assert.deepEqual(detailBodies(),['{"op":"project_read","version":1,"project_id":"p"}']);
       await page.locator('#projects-return').click();await continuity(page,sockets,input,false);
       advertised=true;await open();assert.equal(JSON.parse(detailBodies().at(-1)!).memberships,true,'synthetic exact capability enables flag');
+      await page.locator('[data-cockpit-tab="sessions"]').click();
+      const recorded=page.locator('.project-membership-row').filter({hasText:'session-one'});
+      await recorded.locator('summary').click();
+      assert.equal(await recorded.locator('.mesh-session-link').count(),0,'a foreign recorded incarnation is not a live session reference');
       await page.locator('#projects-return').click();
       listBoot='c'.repeat(64);await open();assert.equal(detailBodies().at(-1),'{"op":"project_read","version":1,"project_id":"p"}','stale-boot capability cannot authorize flag');
       await page.locator('#projects-return').click();
@@ -720,6 +724,29 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       assert.equal(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
       await page.locator('#projects-return').click(); await continuity(page,sockets,input);
     } finally { await page.close(); }
+  });
+
+  test('the legacy Projects README renders explicit Mesh references',async()=>{
+    const {page}=await sessionPage(false);
+    try {
+      const value:any=catalog(); value.schema_version=2; value.features=['project-metadata/1'];
+      const text='# Session links\n\nRead [session](mesh://session-one) or session-one. Unknown mesh://no-such-session.';
+      value.projects[0].repository={url:'https://example.test/repository',observation:{
+        status:'valid',assembled_at:NOW,method:'local-origin-head',reason:null,ref:'refs/remotes/origin/release',commit:'a'.repeat(40),
+        readme:{status:'valid',reason:null,path:'README.md',blob:'b'.repeat(40),size:Buffer.byteLength(text),text,truncated:false},
+      }};
+      await page.route('**/api/view',route=>route.fulfill({json:{url:'/view/v2.f.test/catalog.json'}}));
+      await page.route('**/view/v2.f.test/catalog.json',route=>route.fulfill({json:value}));
+      await enter(page,false); await page.locator('#projects-path').fill('/catalog.json'); await page.locator('.projects-load button').click();
+      await page.locator('.projects-readme-disclosure summary').click();
+      const readme=page.locator('.projects-readme-preview[data-markdown-state="rendered"]');
+      const explicit=readme.getByRole('button',{name:'session',exact:true});
+      await explicit.waitFor();
+      assert.equal(await readme.locator('a[href^="mesh:"]').count(),0);
+      assert.equal(await readme.getByRole('button',{name:'session-one',exact:true}).count(),1);
+      await explicit.click();
+      await page.waitForFunction('active?.id === "session-one" && !projecting');
+    } finally {await page.close();}
   });
 
   test('partial and malformed pipeline catalogs preserve exact target, polling and independent output/resize',async()=>{

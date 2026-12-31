@@ -62,8 +62,22 @@ test('Chrome owner membership is independent, inert, bounded and distinct from o
       await page.evaluate(({empty,boot})=>{const s=(window as any).membershipFixture;document.getElementById('host')!.replaceChildren(document.createElement('header'));s.view.mount(document.getElementById('host'),s.detail,'local','revision',false,boot,empty);},{empty,boot});
       assert.equal(await membership.locator('.project-membership-warning').count(),0);assert.equal(await membership.locator('.project-membership-row').count(),0);assert.ok((await membership.textContent())!.includes(messages['projectMembership.empty']));
       const catalog=followupCatalog(roadmapObservation([]));catalog.projects[0]!.sessions=[{name:'observed',created:42}];
+      catalog.projects[0]!.participations=[{id:'foreign-session',recorded_relation:'historical',target:{kind:'mesh',name:'observed',created:42,machine_id:'foreign'}}];
       await page.evaluate(({catalog,boot})=>{const s=(window as any).membershipFixture;document.getElementById('host')!.replaceChildren(document.createElement('header'));s.view.mount(document.getElementById('host'),s.detail,'local','revision',false,boot);s.view.observed(catalog);},{catalog,boot});
       assert.equal(await membership.count(),0);assert.equal(await page.locator('[data-cockpit-section="sessions"]').isVisible(),true,'absent owner metadata retains existing observed presentation');
+      // The overview fallback also displays recorded foreign identities. A live
+      // row sharing the name must never turn that structured metadata into a link.
+      await page.addScriptTag({path:path.join(root,'static/session-ui-links.js')});
+      await page.evaluate(()=>{
+        const doc=document.querySelector<HTMLElement>('#root')!;
+        const refresh=(window as any).MeshSessionUILinks.observeSessionText(document,'#root',()=>[{name:'observed',created:999}],()=>{});
+        const prose=document.createElement('p');prose.id='fixture-prose';prose.textContent='See observed.';doc.append(prose);refresh();
+      });
+      await page.locator('[data-cockpit-tab="overview"]').click();
+      const summary=page.locator('.cockpit-session-summary .cockpit-list-row').filter({hasText:'observed'});
+      await summary.waitFor();
+      assert.equal(await summary.locator('.mesh-session-link').count(),0);
+      assert.equal(await page.locator('#fixture-prose .mesh-session-link').count(),1,'the prose observer is active');
       await page.evaluate(({owner,boot})=>{const s=(window as any).membershipFixture;document.getElementById('host')!.replaceChildren(document.createElement('header'));s.view.mount(document.getElementById('host'),{...s.detail,id:'two'},'local','revision',false,boot,owner);},{owner,boot});
       await page.locator('[data-cockpit-tab="sessions"]').last().click();assert.equal(await page.locator('.project-membership details[open]').count(),0,'different project does not inherit expansion');
     }finally{await page.close();}
