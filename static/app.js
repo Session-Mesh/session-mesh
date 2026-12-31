@@ -525,7 +525,8 @@ let pageSignals = null;
 // It then survives a disconnect and cannot be overwritten by an older inventory answer.
 /** @type {Record<string, any[]>} */
 const controlProjection = {};
-const CONTROL_FIELDS = ["opens", "sessionRequests", "agentMailConsent", "forgeWatchRequests", "artifactChanges"];
+const CONTROL_FIELDS = ["opens", "sessionRequests", "agentMailConsent", "forgeWatchRequests", "artifactChanges",
+  "artifactsUnrecorded"];
 /** @type {WebSocket|null} */
 let controlSocket = null;
 /** @type {number|undefined} */
@@ -3519,6 +3520,7 @@ class Pane {
           host, session: s.session, translate: t, request: requestLocal,
           current: () => this.id === s.id && localMeshEffectsAllowed() && !!artifactSession(s.session),
           changeToken: () => MeshPaneActions.artifactChangeToken(controlInstance, controlProjection.artifactChanges, s.session),
+          unrecordedAt: () => MeshPaneActions.artifactUnrecordedAt(controlProjection.artifactsUnrecorded, s.session),
         });
         void this.artifactsPanel.reload();
       }

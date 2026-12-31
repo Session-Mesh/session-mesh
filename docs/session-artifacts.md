@@ -13,6 +13,12 @@ appears once it reconnects. Only operations made through Mesh's own Notes tools
 are recorded: a share minted by a Notes server configured directly in the assistant never reaches
 Mesh and does not appear here.
 
+If Notes confirms an operation but Mesh fails to save its reference, or cannot confirm that it did,
+the panel says so with the time of the last occurrence. A link may then be missing or out of date:
+check in Notes, and do not have the operation repeated. The warning contains no title or link. It
+concerns that exact session, stays until the session ends or the server restarts, and does not follow
+a restored session.
+
 ## Attach session tools to a Work project
 
 **Tools → Project attachment** lists the same canonical project and product IDs as

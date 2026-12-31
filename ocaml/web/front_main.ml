@@ -840,7 +840,9 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
           Control_events.start ~sw ~clock
             (w.control_fields
             @ [ "artifactChanges",
-                fun () -> Some (Artifact_changes.to_json artifact_changes) ]))
+                (fun () -> Some (Artifact_changes.to_json artifact_changes));
+                "artifactsUnrecorded",
+                fun () -> Some (Artifact_changes.unrecorded_to_json artifact_changes) ]))
           !sessions;
       let after_logout_all () =
         Front_terminal.revoke_all terminals Term_session.Logout;

@@ -190,15 +190,22 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await page.evaluate(()=>startControlEvents());
     await page.getByText(/revoked|révoqué/i).last().waitFor();await checkLinks(false);await close();
     const conf=path.join(mesh.home,'.config/session-mesh');failStorage=()=>fs.chmodSync(conf,0o755);
+    // The owner is told in the open panel; confirmed operations and refusals above gave no warning.
+    const warning=page.locator('.session-artifacts-unrecorded');
+    await open();await checkLinks(false);assert.equal(await warning.textContent(),'');
     const partialCreate=await op('create_note',{path:'partial.md',content:'synthetic'});
     assert.equal(partialCreate.status,'success');assert.equal(partialCreate.catalogue,'not-recorded');
     assert.deepEqual(Object.keys(partialCreate).sort(),['catalogue','status','warning']);
     fs.chmodSync(conf,0o700);
-    await open();await checkLinks(false);await close();
+    await warning.locator('time').waitFor();await checkLinks(false);
+    const warningText=await warning.innerText();
+    assert.match(warningText,/succeeded in Notes|réussi dans Notes/);assert.ok(!/partial|https?:/.test(warningText));
+    await close();
     const partial=await op('mint_share',{path:'qa.md',label:'disk failure'});
     assert.equal(partial.status,'success');assert.equal(partial.catalogue,'not-recorded');
     assert.deepEqual(Object.keys(partial).sort(),['catalogue','status','warning']);
-    await open();await page.getByText('Artifact references unavailable. The terminal is unaffected.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();fs.chmodSync(conf,0o700);
+    await open();await page.getByText('Artifact references unavailable. The terminal is unaffected.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);
+    assert.equal(await warning.locator('time').count(),1,'the warning does not depend on a readable catalogue');await close();fs.chmodSync(conf,0o700);
     outage=true;assert.notEqual((await op('mint_share',{path:'qa.md',label:'outage'})).status,'success');
     const terminalWitness=path.join(mesh.home,'terminal-witness');
     fs.rmSync(terminalWitness,{force:true});
@@ -231,7 +238,8 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     releaseRevoke();
     assert.deepEqual(await revocation,{status:'success',catalogue:'recorded'});
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
-    await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
+    await open();await page.getByText('No confirmed artifact references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);
+    assert.equal(await page.locator('.session-artifacts-unrecorded').textContent(),'','a replacement session inherits no warning');await close();
     assert.deepEqual(calls,['create_note','create_note','create_note','mint_share','revoke_share','create_note','mint_share','mint_share','mint_share','revoke_share']);
   }, () => [
     releaseRevoke,

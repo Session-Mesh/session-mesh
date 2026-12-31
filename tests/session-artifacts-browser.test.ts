@@ -7,7 +7,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { artifactChangeToken, parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
+import { artifactChangeToken, artifactUnrecordedAt, parseSessionReferences, type createSessionArtifactsPanel } from "../static/session-artifacts.ts";
 import { chromiumLaunchOptions } from "./helpers/browser-launch.ts";
 
 const share = {
@@ -92,7 +92,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
       document.querySelector<HTMLButtonElement>("#open")!.onclick = () => {
         panel = w.MeshPaneActions.createSessionArtifactsPanel({
           host: document.querySelector<HTMLElement>("#artifact-host")!,
-          session: {name: "fixture", created: 1}, current: () => w.current, changeToken: () => null,
+          session: {name: "fixture", created: 1}, current: () => w.current, changeToken: () => null, unrecordedAt: () => null,
           translate: key => catalogue[key] ?? key, request: fetch,
         });
         w.revalidate = panel.revalidate;
@@ -201,7 +201,7 @@ test("Repeated share captions have distinct accessible names in English and Fren
               };
               const panel = w.MeshPaneActions.createSessionArtifactsPanel({
                 host: document.querySelector<HTMLElement>("#artifact-host")!,
-                session: {name: "fixture", created: 1}, current: () => true, changeToken: () => null,
+                session: {name: "fixture", created: 1}, current: () => true, changeToken: () => null, unrecordedAt: () => null,
                 translate: key => catalogue[key] ?? key,
                 request: async () => new Response(JSON.stringify({references})),
               });
@@ -261,7 +261,7 @@ test("An open Artifacts pane reads again only when a change is announced", {
     await page.addScriptTag({content: js});
     type Fixture = {
       MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
-      references: unknown[] | null; reads: number; token: string | null; row: Element | null;
+      references: unknown[] | null; reads: number; token: string | null; unrecordedAt: number | null; row: Element | null;
       panel: ReturnType<typeof createSessionArtifactsPanel>;
     };
     await page.evaluate(({catalogue, references}) => {
@@ -269,9 +269,10 @@ test("An open Artifacts pane reads again only when a change is announced", {
       w.references = references;
       w.reads = 0;
       w.token = null;
+      w.unrecordedAt = null;
       w.panel = w.MeshPaneActions.createSessionArtifactsPanel({
         host: document.querySelector<HTMLElement>("#artifact-host")!,
-        session: {name: "fixture", created: 1}, current: () => true, changeToken: () => w.token,
+        session: {name: "fixture", created: 1}, current: () => true, changeToken: () => w.token, unrecordedAt: () => w.unrecordedAt,
         translate: key => catalogue[key] ?? key,
         request: async () => {
           w.reads++;
@@ -322,7 +323,37 @@ test("An open Artifacts pane reads again only when a change is announced", {
     await announce("one:2");
     await shareLink.waitFor();
     assert.equal(await panel.getByText("Artifact references unavailable.", {exact: false}).count(), 0);
+
+    // A reference that was not saved is reported without another read, and whatever the catalogue answers.
+    const warning = panel.locator(".session-artifacts-unrecorded");
+    const unrecorded = (at: number | null) => page.evaluate(value => { (window as unknown as Fixture).unrecordedAt = value; }, at);
+    assert.equal(await warning.textContent(), "");
+    const before = await reads();
+    await unrecorded(1000);
+    await announce("one:2");
+    assert.equal(await reads(), before);
+    assert.ok((await warning.innerText()).startsWith(en["artifacts.unrecorded"]));
+    assert.equal(await warning.getAttribute("role"), "status");
+    assert.equal(await warning.locator("time").getAttribute("datetime"), "1970-01-01T00:16:40.000Z");
+    assert.equal(await shareLink.count(), 1, "the confirmed links stay");
+    await serve(null);
+    await unrecorded(2000);
+    await announce("one:3");
+    await panel.getByText("Artifact references unavailable.", {exact: false}).waitFor();
+    assert.equal(await warning.locator("time").getAttribute("datetime"), "1970-01-01T00:33:20.000Z");
+    await unrecorded(null);
+    await announce("one:3");
+    assert.equal(await warning.textContent(), "");
   } finally { await browser.close(); }
+});
+
+test("An unrecorded operation concerns one exact incarnation", () => {
+  const session = {name: "fixture", created: 1.5};
+  const rows = [null, {session: "other", created: 1.5, at: 3}, {session: "fixture", created: 2, at: 4}];
+  assert.equal(artifactUnrecordedAt(undefined, session), null);
+  assert.equal(artifactUnrecordedAt(rows, session), null);
+  assert.equal(artifactUnrecordedAt([...rows, {session: "fixture", created: 1.5, at: 5}], session), 5);
+  assert.equal(artifactUnrecordedAt([{session: "fixture", created: 1.5, at: "5"}], session), null);
 });
 
 test("A change notice concerns one exact incarnation, or every session", () => {

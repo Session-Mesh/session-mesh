@@ -617,6 +617,33 @@ let artifact_change_notices () =
    | _ -> Alcotest.fail "notices");
   Alcotest.(check int) "each change notifies" 69 !notified
 
+let unrecorded_artifacts () =
+  let notified = ref 0 in
+  let t = Artifact_changes.create ~notify:(fun () -> incr notified) in
+  let row session created at =
+    `Assoc [ "session", `String session; "created", `Float created; "at", `Float at ] in
+  let check label expected =
+    Alcotest.(check string) label (Yojson.Safe.to_string (`List expected))
+      (Yojson.Safe.to_string (Artifact_changes.unrecorded_to_json t)) in
+  check "none" [];
+  Artifact_changes.unrecorded t ~name:"a" ~created:1. ~at:10.;
+  Artifact_changes.unrecorded t ~name:"a" ~created:2. ~at:11.;
+  Artifact_changes.unrecorded t ~name:"a" ~created:1. ~at:12.;
+  check "the latest time of each incarnation" [ row "a" 1. 12.; row "a" 2. 11. ];
+  Alcotest.(check string) "the catalogue is not announced as changed" "[]"
+    (Yojson.Safe.to_string (Artifact_changes.to_json t));
+  Artifact_changes.all t;
+  check "a revocation keeps them" [ row "a" 1. 12.; row "a" 2. 11. ];
+  for n = 1 to 64 do
+    Artifact_changes.unrecorded t ~name:(string_of_int n) ~created:1. ~at:13.
+  done;
+  (match Artifact_changes.unrecorded_to_json t with
+   | `List rows ->
+       Alcotest.(check int) "bounded" 64 (List.length rows);
+       Alcotest.(check bool) "newest first" true (List.hd rows = row "64" 1. 13.)
+   | _ -> Alcotest.fail "rows");
+  Alcotest.(check int) "each one notifies" 68 !notified
+
 let control_delivery () =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
@@ -677,6 +704,7 @@ let () =
       ( "table",
         [
           Alcotest.test_case "artifact change notices" `Quick artifact_change_notices;
+          Alcotest.test_case "unrecorded artifacts" `Quick unrecorded_artifacts;
           Alcotest.test_case "control delivery to current and joining pages" `Quick control_delivery;
           Alcotest.test_case "every registry route once" `Quick every_route_once;
           Alcotest.test_case "native set is the cutover list" `Quick native_set;

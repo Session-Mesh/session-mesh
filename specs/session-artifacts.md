@@ -14,6 +14,7 @@ As an agent using Mesh tools, I can create a Note and explicitly mint a share, w
 4. Given upstream success and disk failure, caller receives upstream success and catalogue warning, with no replay.
 
 5. Given an open Artifacts panel, a reference confirmed or revoked later is announced on the owner control socket, for that exact incarnation or for all sessions on a revocation, and the panel reads its catalogue again without polling. The notice carries no reference or link. An unchanged catalogue is not redrawn. A failed read shows the catalogue as unavailable, with no link, until a later read succeeds.
+6. Given upstream success and a catalogue write that failed or could not be confirmed, the panel of that exact incarnation warns the owner, with the time and without a reference or link, even if the catalogue cannot be read. A write that ends confirmed after the caller stopped waiting gives no warning.
 
 ### US-2: Durable isolated inspection
 
