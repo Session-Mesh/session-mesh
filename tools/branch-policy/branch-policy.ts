@@ -19,6 +19,14 @@
 // its number is parsed from `merge_group.head_ref` (gh-readonly-queue/<base>/pr-<number>-<sha>) with a
 // strict pattern, the pull request is read again through the API (current labels, base, description),
 // its base must still be the one the queue built on, and the same rules are applied to those facts.
+// A layer of a GitHub stack targets the layer below it: the base of its stack, as the API reports it,
+// must then be the one the queue built on, and the layer is judged as a pull request to that branch.
+// To main, neither such a layer nor the one directly below it may carry `semver: patch` or change a
+// CLA register file: the two backport workflows only handle a pull request whose own base is main,
+// and what they read is not established for layers that land together. The layer below must also carry
+// `semver: minor`. As every layer above the lowest is judged this way, a batch holds no such change at
+// all; alone, the lowest layer may hold one. This relies on the queue's setting "Only merge
+// non-failing pull requests" (grouping strategy ALLGREEN): each entry only looks one layer down.
 // What does not parse or cannot be read is an error, never an acceptance.
 // The referenced pull requests and the lists of files are read through the GitHub API with
 // GITHUB_TOKEN, which the workflow gives read access only (GITHUB_REPOSITORY names the repository).
@@ -44,7 +52,9 @@ export const REGISTER_FILES = ['CONTRIBUTORS.md', 'CLA.md', 'CLA-SIGNATORIES.md'
 // GitHub lists at most 3000 files of a pull request, 100 per page.
 const MAX_FILE_PAGES = 30;
 
-export type PullRequestFacts = {baseRef: string; labels: string[]; body: string; number?: number};
+// stackBaseRef: the branch the whole stack targets, for a pull request that belongs to a GitHub stack.
+// layerBelow: the branch of the layer below, for a pull request on the queue that still targets it.
+export type PullRequestFacts = {baseRef: string; labels: string[]; body: string; number?: number; stackBaseRef?: string; layerBelow?: string};
 export type SourcePull = {merged: boolean; baseRef: string; labels: string[]};
 // The pull request of this repository with that number, or null when there is none.
 export type LookupPull = (number: number) => Promise<SourcePull | null>;
@@ -61,6 +71,27 @@ export function semverLabelProblems(pull: PullRequestFacts): string[] {
 }
 
 export const isRegisterFile = (file: string): boolean => REGISTER_FILES.includes(file);
+
+// The open pull request of this repository whose head is that branch; anything but exactly one is an error.
+export type LookupLayer = (branch: string) => Promise<PullRequestFacts>;
+
+// A layer queued to main while its own base is the layer below it: it and that layer may hold nothing
+// that is backported, and that layer must carry `semver: minor` (semverLabelProblems judges the
+// queued one). Nothing is looked up for any other pull request.
+export async function queuedLayerProblems(pull: PullRequestFacts, lookupFiles: LookupFiles, lookupLayer: LookupLayer): Promise<string[]> {
+  if (pull.layerBelow === undefined || pull.baseRef !== MAIN_BRANCH) return [];
+  const problems: string[] = [];
+  for (const layer of [pull, await lookupLayer(pull.layerBelow)]) {
+    if (layer.number === undefined) throw new Error('a layer of the stack has no number');
+    const reason = layer.labels.includes(PATCH_LABEL) ? `carries the label "${PATCH_LABEL}"`
+      : (await lookupFiles(layer.number)).some(isRegisterFile) ? 'changes a CLA register file' : null;
+    if (layer !== pull && reason === null && !layer.labels.includes(MINOR_LABEL)) {
+      problems.push(`#${layer.number} does not carry the label "${MINOR_LABEL}": every layer that lands with others must`);
+    }
+    if (reason !== null) problems.push(`#${layer.number} ${reason}: it must target main itself and land without the layers above it, so that it is backported`);
+  }
+  return problems;
+}
 
 // A source without `semver: patch` is accepted only for a backport that changes the register files
 // and nothing else, from a source that changed one of them.
@@ -128,23 +159,44 @@ export function githubFactsLookup(apiUrl: string, repository: string, token: str
     const body = object(await response.json());
     const labels = Array.isArray(body?.labels) ? body.labels.map((label) => object(label)?.name) : null;
     const baseRef = object(body?.base)?.ref;
+    const stacked = body?.stack !== undefined && body.stack !== null;
+    const stackBaseRef = object(object(body?.stack)?.base)?.ref;
     if (body === null || typeof baseRef !== 'string' || labels === null || !labels.every((name) => typeof name === 'string') ||
-      (body.body !== null && typeof body.body !== 'string') || body.number !== number) {
+      (body.body !== null && typeof body.body !== 'string') || body.number !== number ||
+      (stacked && typeof stackBaseRef !== 'string')) {
       throw new Error(`unexpected answer of GitHub for pull request #${number}`);
     }
-    return {baseRef, labels: labels as string[], body: body.body ?? '', number};
+    const facts: PullRequestFacts = {baseRef, labels: labels as string[], body: body.body ?? '', number};
+    if (stacked) facts.stackBaseRef = stackBaseRef as string;
+    return facts;
+  };
+}
+
+export function githubLayerLookup(apiUrl: string, repository: string, token: string, fetchImpl: typeof fetch = fetch): LookupLayer {
+  return async (branch) => {
+    const query = new URLSearchParams({state: 'open', per_page: '100', head: `${repository.split('/')[0]}:${branch}`});
+    const response = await fetchImpl(`${apiUrl}/repos/${repository}/pulls?${query}`, {headers: API_HEADERS(token)});
+    if (!response.ok) throw new Error(`GitHub answered ${response.status} for the layer below`);
+    const entries: unknown = await response.json();
+    const found = Array.isArray(entries) ? entries.map(object).filter((entry) => object(entry?.head)?.ref === branch) : [];
+    if (found.length !== 1) throw new Error('the layer below is not the branch of exactly one open pull request');
+    const facts = factsFromEvent({pull_request: found[0]});
+    if (facts === null) throw new Error('unexpected answer of GitHub for the layer below');
+    return facts;
   };
 }
 
 // The facts of the queued pull request: its number from the queue's branch name, its labels, base and
-// description from the API now. A pull request whose base is no longer the queue's is an error.
+// description from the API now. A pull request whose base is no longer the queue's is an error, unless
+// it is a layer of a stack to that branch: the rules of that branch then apply to it.
 export async function factsFromQueue(event: unknown, lookup: LookupFacts): Promise<PullRequestFacts> {
   const entry = queueEntryFromEvent(event);
   if (entry === null) throw new Error('merge_group.head_ref is not a merge queue branch of a pull request');
   const facts = await lookup(entry.number);
   if (facts === null) throw new Error(`#${entry.number} is not a pull request of this repository`);
-  if (facts.baseRef !== entry.baseRef) throw new Error(`#${entry.number} no longer targets the branch the queue built on`);
-  return facts;
+  if (facts.baseRef === entry.baseRef) return facts;
+  if (facts.stackBaseRef !== entry.baseRef) throw new Error(`#${entry.number} no longer targets the branch the queue built on`);
+  return {...facts, baseRef: entry.baseRef, layerBelow: facts.baseRef};
 }
 
 // The facts of the pull request in an event file, or null when it is not a pull request event.
@@ -238,10 +290,10 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, lookup?: Looku
       console.error(`${command}: GITHUB_EVENT_PATH is not the event file of a pull request`);
       return 2;
     }
-    if (command === 'semver-label') return report(command, semverLabelProblems(facts));
+    const filesOf = lookupFiles ?? githubFilesLookup(apiUrl, repository, token);
+    if (command === 'semver-label') return report(command, [...semverLabelProblems(facts), ...await queuedLayerProblems(facts, filesOf, githubLayerLookup(apiUrl, repository, token))]);
     if (!facts.baseRef.startsWith(RELEASE_PREFIX)) return report(command, []);
-    return report(command, await releaseGuardProblems(facts, lookup ?? githubLookup(apiUrl, repository, token),
-      lookupFiles ?? githubFilesLookup(apiUrl, repository, token)));
+    return report(command, await releaseGuardProblems(facts, lookup ?? githubLookup(apiUrl, repository, token), filesOf));
   } catch (error) {
     console.error(`${command}: ${error instanceof Error ? error.message : 'cannot read the referenced pull requests'}`);
     return 2;

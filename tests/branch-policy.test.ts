@@ -13,7 +13,7 @@ import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines} from './public-ci-workflow-lib.ts';
 import {checkWorkflow} from './public-ci-workflow-checks.ts';
-import {factsFromEvent, factsFromQueue, githubFactsLookup, githubFilesLookup, githubLookup, MAX_REFERENCES, queueEntryFromEvent, REGISTER_FILES, releaseGuardProblems, semverLabelProblems, type PullRequestFacts,
+import {factsFromEvent, factsFromQueue, githubFactsLookup, githubFilesLookup, githubLayerLookup, githubLookup, MAX_REFERENCES, queuedLayerProblems, queueEntryFromEvent, REGISTER_FILES, releaseGuardProblems, semverLabelProblems, type PullRequestFacts,
   type SourcePull}
   from '../tools/branch-policy/branch-policy.ts';
 
@@ -78,6 +78,109 @@ describe('merge queue entry', () => {
     await assert.rejects(factsFromQueue(entry, lookup([], 'release/latest')), /no longer targets/);
     await assert.rejects(factsFromQueue(entry, async () => null), /not a pull request of this repository/);
     await assert.rejects(factsFromQueue({merge_group: {head_ref: 'x'}}, lookup([])), /not a merge queue branch/);
+  });
+
+  test('a layer of a stack to the queue\'s branch is judged as a pull request to that branch', async () => {
+    const entry = (base: string) => ({merge_group: {head_ref: `refs/heads/gh-readonly-queue/${base}/pr-12-${SHA}`}});
+    const layer = (labels: string[], stackBaseRef?: string) => async () => ({...pull('topic-below', labels), number: 12, stackBaseRef});
+    assert.deepEqual(semverLabelProblems(await factsFromQueue(entry('main'), layer([MINOR], 'main'))), []);
+    assert.match(semverLabelProblems(await factsFromQueue(entry('main'), layer([], 'main')))[0], /carries neither/);
+    assert.match(semverLabelProblems(await factsFromQueue(entry('main'), layer([PATCH, MINOR], 'main')))[0], /carries both/);
+    const backport = await factsFromQueue(entry('release/latest'), layer([MINOR], 'release/latest'));
+    assert.equal((await releaseGuardProblems(backport, async () => null)).length, 2);
+    for (const other of [undefined, 'topic-below', 'release/latest', 'Main']) {
+      await assert.rejects(factsFromQueue(entry('main'), layer([MINOR], other)), /no longer targets/, String(other));
+    }
+  });
+
+  test('a layer queued with the one below it: neither may hold what the backport workflows handle', async () => {
+    const entry = {merge_group: {head_ref: `refs/heads/gh-readonly-queue/main/pr-12-${SHA}`}};
+    const judge = async (labels: string[], files: Record<number, string[]> = {}, belowLabels = [MINOR], base = 'topic-below') => {
+      const calls: (number | string)[] = [];
+      const facts = await factsFromQueue(entry, async () => ({...pull(base, labels), number: 12, stackBaseRef: 'main'}));
+      const problems = await queuedLayerProblems(facts, async (number) => { calls.push(number); return files[number] ?? ['src/feature.ts', 'docs/CLA.md']; },
+        async (branch) => { calls.push(branch); return {...pull('main', belowLabels), number: 11}; });
+      return {problems, calls};
+    };
+    assert.deepEqual(await judge([MINOR]), {problems: [], calls: ['topic-below', 12, 11]});
+    assert.match((await judge([PATCH])).problems.join(), /^#12 carries the label "semver: patch": it must target main itself/);
+    assert.match((await judge([MINOR], {}, [PATCH])).problems.join(), /^#11 carries the label "semver: patch"/);
+    for (const file of REGISTER_FILES) {
+      for (const number of [11, 12]) {
+        const {problems} = await judge([MINOR], {[number]: ['src/feature.ts', file]});
+        assert.equal(problems.length, 1, file);
+        assert.match(problems[0], new RegExp(`^#${number} changes a CLA register file`));
+      }
+    }
+    for (const labels of [[MINOR], [PATCH]]) {
+      assert.deepEqual(await judge(labels, {12: ['CLA.md']}, [PATCH], 'main'), {problems: [], calls: []}, 'the lowest layer targets main itself');
+    }
+    const layer = {...pull('main', [MINOR]), number: 12, layerBelow: 'topic-below'};
+    const below = async () => ({...pull('main', [MINOR]), number: 11});
+    const fail = async () => { throw new Error('GitHub answered 500'); };
+    await assert.rejects(queuedLayerProblems(layer, fail, below), /answered 500/);
+    await assert.rejects(queuedLayerProblems(layer, async () => [], fail), /answered 500/);
+    await assert.rejects(queuedLayerProblems(layer, async () => [], async () => pull('main', [MINOR])), /has no number/);
+  });
+
+  test('three layers queued together: every defect of any layer fails the group of at least one entry', async () => {
+    // The queue merges a batch only when every group passed (ALLGREEN), so one failing entry stops it.
+    type Layer = {number: number; branch: string; base: string; labels: string[]; files: string[]};
+    const batch = async (change: (layers: Layer[]) => void) => {
+      const layers = [11, 12, 13].map((number, index): Layer => ({number, branch: `layer-${number}`,
+        base: index === 0 ? 'main' : `layer-${number - 1}`, labels: [MINOR], files: ['src/feature.ts']}));
+      change(layers);
+      const factsOf = (layer: Layer): PullRequestFacts => ({...pull(layer.base, layer.labels), number: layer.number, stackBaseRef: 'main'});
+      const failing: number[] = [];
+      for (const {number} of layers) {
+        const facts = await factsFromQueue({merge_group: {head_ref: `refs/heads/gh-readonly-queue/main/pr-${number}-${SHA}`}},
+          async (asked) => factsOf(layers.find((layer) => layer.number === asked)!));
+        const problems = [...semverLabelProblems(facts), ...await queuedLayerProblems(facts,
+          async (asked) => layers.find((layer) => layer.number === asked)!.files,
+          async (branch) => factsOf(layers.find((layer) => layer.branch === branch)!))];
+        if (problems.length > 0) failing.push(number);
+      }
+      return failing;
+    };
+    assert.deepEqual(await batch(() => {}), []);
+    // Each layer is judged by its own entry and by the one directly above; the lowest may hold a
+    // backported change for itself, so there only the entry above it refuses.
+    for (const [index, own] of [[0, [12]], [1, [12, 13]], [2, [13]]] as const) {
+      assert.deepEqual(await batch((layers) => { layers[index].labels = [PATCH]; }), own, `patch in layer ${index}`);
+      assert.deepEqual(await batch((layers) => { layers[index].files = ['CLA.md']; }), own, `register file in layer ${index}`);
+    }
+    for (const [index, own] of [[0, [11, 12]], [1, [12, 13]], [2, [13]]] as const) {
+      assert.deepEqual(await batch((layers) => { layers[index].labels = []; }), own, `no semver label in layer ${index}`);
+    }
+  });
+
+  test('a layer is refused when the one below it carries no semver label', async () => {
+    const layer = {...pull('main', [MINOR]), number: 12, layerBelow: 'topic-below'};
+    const below = (labels: string[]) => queuedLayerProblems(layer, async () => [], async () => ({...pull('topic-lower', labels), number: 11}));
+    assert.deepEqual(await below([MINOR]), []);
+    for (const labels of [[], ['bug']]) assert.match((await below(labels)).join(), /^#11 does not carry the label "semver: minor"/);
+  });
+
+  test('githubLayerLookup finds the one open pull request of a branch, and refuses any other answer', async () => {
+    let url = '';
+    const read = (status: number, json: unknown) => githubLayerLookup('http://x', 'o/r', 't',
+      (async (asked: string) => { url = asked; return new Response(JSON.stringify(json), {status}); }) as unknown as typeof fetch)('topic/a&b');
+    const good = {number: 11, head: {ref: 'topic/a&b'}, base: {ref: 'main'}, labels: [{name: MINOR}], body: null};
+    assert.deepEqual(await read(200, [{...good, number: 9, head: {ref: 'other'}}, good]), {baseRef: 'main', labels: [MINOR], body: '', number: 11});
+    assert.equal(url, 'http://x/repos/o/r/pulls?state=open&per_page=100&head=o%3Atopic%2Fa%26b');
+    for (const bad of [[], [good, good], {}, [{...good, head: null}]]) await assert.rejects(read(200, bad), /exactly one open pull request/, JSON.stringify(bad));
+    await assert.rejects(read(200, [{...good, labels: undefined}]), /unexpected answer/);
+    await assert.rejects(read(500, []), /GitHub answered 500/);
+  });
+
+  test('githubFactsLookup reads the base of a stack, and refuses a stack without one', async () => {
+    const answer = (stack: unknown) => (async () => new Response(JSON.stringify(
+      {number: 12, base: {ref: 'topic-below'}, labels: [], body: '', stack}))) as unknown as typeof fetch;
+    const read = (stack: unknown) => githubFactsLookup('http://x', 'o/r', 't', answer(stack))(12);
+    assert.deepEqual(await read({number: 9, position: 2, size: 3, base: {ref: 'main', sha: SHA}}),
+      {baseRef: 'topic-below', labels: [], body: '', number: 12, stackBaseRef: 'main'});
+    for (const none of [null, undefined]) assert.deepEqual(await read(none), {baseRef: 'topic-below', labels: [], body: '', number: 12});
+    for (const bad of [{}, {base: null}, {base: {}}, {base: {ref: 5}}, 'main', []]) await assert.rejects(read(bad), /unexpected answer/, JSON.stringify(bad));
   });
 
   test('githubFactsLookup reads labels, base and description, and refuses an answer that does not fit', async () => {
@@ -298,6 +401,12 @@ describe('the command line', () => {
     '/repos/owner/repo/pulls/12': {merged: true, base: {ref: 'main'}, labels: [{name: PATCH}]},
     '/repos/owner/repo/pulls/13': {merged: true, base: {ref: 'main'}, labels: [{name: MINOR}]},
     '/repos/owner/repo/pulls/13/files?per_page=100&page=1': [{filename: 'src/feature.ts'}, {filename: 'CLA-SIGNATORIES.md'}],
+    ...Object.fromEntries([50, 51, 52, 53].map((number) => [`/repos/owner/repo/pulls/${number}`,
+      {number, base: {ref: number === 53 ? 'main' : 'topic-below'}, labels: [{name: MINOR}], body: '', stack: {base: {ref: 'main'}}}])),
+    '/repos/owner/repo/pulls?state=open&per_page=100&head=owner%3Atopic-below': [{number: 49, head: {ref: 'topic-below'}, base: {ref: 'main'}, labels: [{name: MINOR}], body: ''}],
+    '/repos/owner/repo/pulls/49/files?per_page=100&page=1': [{filename: 'src/base.ts'}],
+    '/repos/owner/repo/pulls/50/files?per_page=100&page=1': [{filename: 'src/feature.ts'}],
+    '/repos/owner/repo/pulls/51/files?per_page=100&page=1': [{filename: 'docs/people.md', previous_filename: 'CONTRIBUTORS.md'}],
     '/repos/owner/repo/pulls/40/files?per_page=100&page=1': [{filename: 'CLA-SIGNATORIES.md'}],
     '/repos/owner/repo/pulls/41/files?per_page=100&page=1': [{filename: 'CLA-SIGNATORIES.md'}, {filename: 'src/feature.ts'}],
   };
@@ -337,6 +446,21 @@ describe('the command line', () => {
     const bad = await run('semver-label', event('main', []));
     assert.equal(bad.status, 1);
     assert.match(bad.output, /^::error title=semver-label::a pull request to main must carry exactly one of the labels/m);
+  });
+
+  test('semver-label on the queue: a layer of a stack passes unless it changes the register or its files cannot be read', async () => {
+    const queued = (number: number) => run('semver-label', {merge_group: {head_ref: `refs/heads/gh-readonly-queue/main/pr-${number}-${'a'.repeat(40)}`}},
+      {GITHUB_EVENT_NAME: 'merge_group'});
+    const ordinary = await queued(50);
+    assert.equal(ordinary.status, 0, ordinary.output);
+    const renamed = await queued(51);
+    assert.equal(renamed.status, 1, renamed.output);
+    assert.match(renamed.output, /#51 changes a CLA register file: it must target main itself/);
+    const unreadable = await queued(52);
+    assert.equal(unreadable.status, 2, unreadable.output);
+    assert.match(unreadable.output, /GitHub answered 404 for the files of pull request #52/);
+    const lowest = await queued(53);
+    assert.equal(lowest.status, 0, lowest.output);
   });
 
   test('release-guard: a valid backport passes, a minor source and an unknown number fail', async () => {

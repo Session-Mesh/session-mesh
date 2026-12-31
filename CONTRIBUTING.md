@@ -230,15 +230,20 @@ pull requests whose bases already line up, GitHub offers to link them into a sta
 - Make review fixes in the branch that introduces the change, then rebase the branches above it.
   Use **Rebase stack** in GitHub, or `gh stack rebase` followed by `gh stack push`. If a rebase
   conflicts, resolve it locally and continue with `gh stack rebase --continue`.
-- Merge or queue only the lowest open pull request, using **Rebase and merge**. GitHub rebases
-  the remaining branches and retargets the next pull request to `main`. Check its diff, label and
-  fresh checks against `main` before merging or queueing it. Follow the
+- Merge or queue from the bottom of the stack, using **Rebase and merge**: either the lowest open
+  pull request alone, or several consecutive layers that include it when each of them, the lowest
+  included, carries `semver: minor` and changes no CLA register file. Every layer must be approved and have green checks first. After a merge GitHub
+  rebases the remaining branches and retargets the next pull request to `main`: check its diff,
+  label and fresh checks against `main` before merging or queueing it. Follow the
   [merge queue restrictions](#merge-queue) for changes that require an independent maintainer. If you track
   the stack locally with the extension, use `gh stack sync` after the merge.
 
 Selecting a higher pull request to merge or auto-merge can include every open pull request below
-it. Merge one layer at a time here because the queue's branch-policy check reads a single pull
-request and the backport workflows handle individual pull requests merged to `main`.
+it: check each of them before you do. A layer that carries `semver: patch` or changes a
+CLA register file (see "Backport" under [Branches and versions](#branches-and-versions)) must target
+`main` itself and land alone, without the layers above it, because the backport workflows only handle
+pull requests whose own base is `main`. The queue's `semver label` check refuses a layer that still
+targets the one below when either of the two holds such a change.
 
 ### How a pull request is merged
 
@@ -278,8 +283,9 @@ set to a maximum of one concurrent build and a group of one
 is built on the entry ahead of it instead. A change that no longer passes on the tip of `main`
 leaves the queue and the pull request stays open.
 
-For a [stacked pull request](#stacked-pull-requests), queue only the lowest open layer after it
-targets `main` and its checks have run against `main`.
+For a [stacked pull request](#stacked-pull-requests), queue the lowest open layer once it targets
+`main` and its checks have run against `main`. Consecutive layers above it may be queued with
+it when all of them, the lowest included, carry `semver: minor` and change no CLA register file.
 
 For a contributor nothing changes: open the pull request, keep it a straight line of commits
 and wait for the checks. On the queue's commit:
@@ -290,7 +296,10 @@ and wait for the checks. On the queue's commit:
   linear, or by an address that is not covered, is refused there and the entry leaves the queue.
 - `semver label` and `release branch guard` read the queued pull request again (its number is in the
   queue's branch name) and apply the same rule to its labels and base as they are when the queue
-  runs them. The labels are read once, at that point: a label removed or added after the checks
+  runs them. A layer whose own base is the layer below it is accepted only if GitHub reports that
+  its stack targets the queue's branch; the rule of that branch then applies to it, and on `main`
+  neither it nor the layer directly below may carry `semver: patch` or change a CLA register file, and
+  the layer below must carry `semver: minor`. The labels are read once, at that point: a label removed or added after the checks
   have read them does not rerun them and does not fail the queued entry. If GitHub's API cannot be
   read or the branch name does not parse, the check fails rather than passes.
 - `PR description (no personal details)` reports a success without checking anything: the check is
