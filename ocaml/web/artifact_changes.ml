@@ -3,15 +3,18 @@
 
 type entry = { session : string; created : float; revision : int }
 
+type unrecorded = { owner : string; incarnation : float; at : float }
+
 type t = {
   notify : unit -> unit;
   mutable revision : int;
   mutable everyone : int;
   mutable entries : entry list;  (* newest first, one per incarnation *)
+  mutable unrecorded : unrecorded list;  (* the same *)
 }
 
 let capacity = 64
-let create ~notify = { notify; revision = 0; everyone = 0; entries = [] }
+let create ~notify = { notify; revision = 0; everyone = 0; entries = []; unrecorded = [] }
 
 let next t =
   t.revision <- t.revision + 1;
@@ -35,6 +38,25 @@ let all t =
   t.everyone <- next t;
   t.entries <- [];
   t.notify ()
+
+let unrecorded t ~name ~created ~at =
+  let others =
+    List.filter
+      (fun u -> not (String.equal u.owner name && Float.equal u.incarnation created))
+      t.unrecorded
+  in
+  t.unrecorded <-
+    List.filteri (fun i _ -> i < capacity)
+      ({ owner = name; incarnation = created; at } :: others);
+  t.notify ()
+
+let unrecorded_to_json t =
+  `List
+    (List.map
+       (fun u ->
+         `Assoc
+           [ ("session", `String u.owner); ("created", `Float u.incarnation); ("at", `Float u.at) ])
+       t.unrecorded)
 
 let to_json t =
   let row session created revision =

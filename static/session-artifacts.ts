@@ -65,11 +65,20 @@ export function artifactChangeToken(instance: string | null, changes: unknown, s
   return `${instance}:${latest}`;
 }
 
+/** When a Notes operation of this exact session last succeeded without a confirmed catalogue write
+ * (Unix time), or null. */
+export function artifactUnrecordedAt(rows: unknown, session: SessionArtifactTarget): number | null {
+  if (!Array.isArray(rows)) return null;
+  const row = rows.find(r => r && r.session === session.name && r.created === session.created);
+  return row && Number.isFinite(row.at) ? row.at : null;
+}
+
 export function createSessionArtifactsPanel(ports: {
   host: HTMLElement;
   session: SessionArtifactTarget;
   current: () => boolean;
   changeToken: () => string | null;
+  unrecordedAt: () => number | null;
   translate: (key: string) => string;
   request: ProjectHTTP;
 }) {
@@ -84,7 +93,10 @@ export function createSessionArtifactsPanel(ports: {
   const hint = doc.createElement("p");
   hint.textContent = t("artifacts.observedHint");
   const list = doc.createElement("ul");
-  root.append(hint, status, list);
+  const warning = doc.createElement("p");
+  warning.className = "session-artifacts-unrecorded";
+  warning.setAttribute("role", "status");
+  root.append(hint, warning, status, list);
   host.replaceChildren(root);
 
   let pending: AbortController | null = null;
@@ -93,6 +105,18 @@ export function createSessionArtifactsPanel(ports: {
   let shown: string | null = null;   // the rows on screen, to leave them alone when nothing changed
   const say = (text: string) => { if (status.textContent !== text) status.textContent = text; };
   const clear = () => { shown = null; list.replaceChildren(); };
+  // Independent of the catalogue: it must also appear when the catalogue cannot be read.
+  let warned: number | null = null;
+  const warn = (at: number | null) => {
+    if (at === warned) return;
+    warned = at;
+    if (at === null) return warning.replaceChildren();
+    const time = doc.createElement("time");
+    const date = new Date(at * 1000);
+    time.dateTime = date.toISOString();
+    time.textContent = date.toLocaleString(doc.documentElement.lang || undefined, { dateStyle: "short", timeStyle: "short" });
+    warning.replaceChildren(`${t("artifacts.unrecorded")} `, time);
+  };
   const cancel = () => {
     pending?.abort();
     pending = null;
@@ -102,6 +126,7 @@ export function createSessionArtifactsPanel(ports: {
     stale = true;
     cancel();
     clear();
+    warn(null);
     say(t("artifacts.stale"));
     return false;
   };
@@ -165,6 +190,7 @@ export function createSessionArtifactsPanel(ports: {
     if (!validate()) return;
     stale = false;
     seen = ports.changeToken();
+    warn(ports.unrecordedAt());
     if (!background) {
       clear();
       say(t("artifacts.loading"));
@@ -202,8 +228,10 @@ export function createSessionArtifactsPanel(ports: {
     revalidate: () => { if (validate() && stale) void reload(); },
     /** Called on every control message: reads again only if a change was announced for this session. */
     notified: () => {
+      if (stale) return;
+      warn(ports.unrecordedAt());
       const token = ports.changeToken();
-      if (token !== null && token !== seen && !stale && validate()) void load(true);
+      if (token !== null && token !== seen && validate()) void load(true);
     },
     dispose: () => { cancel(); root.remove(); },
   };

@@ -169,6 +169,7 @@
   "artifacts.observedHint": "Note and share states reflect the last confirmed operation. Share links grant access; keep them private.",
   "artifacts.empty": "No confirmed artifact references for this session.",
   "artifacts.restoreIntentUnavailable": "Nothing was created (the restore intent could not be recorded): repeat the same request; if it answers restore-interrupted, discard the offer",
+  "artifacts.unrecorded": "An operation from this session succeeded in Notes, but Mesh failed to save its result here or could not confirm it. A link may be missing or out of date: check in Notes, and do not have the operation repeated. Last occurrence:",
   "artifacts.stale": "This session was replaced or closed. Reopen Artifacts from the current session.",
   "artifacts.unavailable": "Artifact references unavailable. The terminal is unaffected.",
   "artifacts.open": "Open externally",

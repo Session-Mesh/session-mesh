@@ -220,16 +220,20 @@ let handle_notes ~sw ~clock ~host ~run ~slots ~changes agent (ctx : Route_handle
                     (* Published here, not with the answer: the write may end
                        after the caller stopped waiting. An unknown outcome may
                        have been written, so the page reads again. *)
-                    let unchanged =
+                    let changed, confirmed =
                       match recorded with
                       | Ok (Some r) ->
-                          List.mem (A.get "catalogue" r)
-                            [ str "not-applicable"; str "not-recorded" ]
-                      | Ok None | Error `Timeout -> false
+                          let catalogue = A.get "catalogue" r in
+                          ( not (List.mem catalogue [ str "not-applicable"; str "not-recorded" ]),
+                            List.mem catalogue [ str "not-applicable"; str "recorded" ] )
+                      | Ok None | Error `Timeout -> (true, false)
                     in
-                    if not unchanged then
+                    if changed then
                       if tool = str "revoke_share" then Artifact_changes.all changes
                       else Artifact_changes.session changes ~name ~created;
+                    if not confirmed then
+                      Artifact_changes.unrecorded changes ~name ~created
+                        ~at:(Eio.Time.now clock);
                     Eio.Promise.resolve resolve recorded);
                 `Stop_daemon);
             handoff := true;
