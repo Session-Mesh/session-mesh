@@ -197,13 +197,39 @@ let notes_url = raw_setting "MESH_NOTES_MCP_URL" Per_use
 let notes_token_file = raw_setting "MESH_NOTES_TOKEN_FILE" Per_use
     "Required absolute canonical path to a private Notes credential file."
 
+let cache_dir = raw_setting "MESH_CACHE_DIR" Per_use
+    "Update checks ignore relative paths and fall back to an absolute HOME or no cache."
+
+let update_notice = raw_setting "MESH_UPDATE_NOTICE" Per_use
+    "The settings file takes precedence. Missing, blank or unknown levels select all."
+
+let update_check = {
+  name = "MESH_UPDATE_CHECK"; timing = Per_use; default = true;
+  describe = string_of_bool; parse = (fun value -> value <> "0");
+  help = "Only 0 disables checks. The settings file takes precedence and notice level off also disables checks.";
+}
+
+let update_debug = {
+  name = "MESH_UPDATE_DEBUG"; timing = Startup; default = false;
+  describe = string_of_bool; parse = String.equal "1";
+  help = "Only 1 enables diagnostics when the update loop starts.";
+}
+
+(* Keep raw values until the settings file has supplied its overrides. *)
+let update_source ?(getenv = Sys.getenv_opt) name =
+  if List.mem name [home.name; conf_dir.name; cache_dir.name; update_notice.name;
+                    update_check.name; update_debug.name]
+  then getenv name
+  else None
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
                 Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
-                Key port; Key notes_url; Key notes_token_file]
+                Key port; Key notes_url; Key notes_token_file;
+                Key cache_dir; Key update_notice; Key update_check; Key update_debug]
 
 let documentation () =
   let row (Key k) =
